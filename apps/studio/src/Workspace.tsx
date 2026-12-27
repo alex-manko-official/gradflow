@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import * as Blockly from 'blockly';
 import { defineGradflowBlocks } from './blocks';
-import { spawnBlock } from './spawn';
-import { defineTheme, COLORS } from './theme';
+import { buildPaletteToolbox } from './toolbox';
+import { defineTheme } from './theme';
 
-const DRAG_MIME = 'text/gradflow-block';
+/** Preview scale for the palette flyout: readable cards, independent of workspace zoom. */
+const FLYOUT_PREVIEW_SCALE = 0.82;
 
 export interface WorkspaceHandle {
   workspace: Blockly.WorkspaceSvg | null;
@@ -42,6 +43,7 @@ export default function Workspace({ onWorkspaceReady, onHandle, onChanged }: Pro
       blocksDefined = true;
     }
     const theme = defineTheme();
+    const toolbox = buildPaletteToolbox();
 
     try {
       const ws = Blockly.inject(hostRef.current, {
@@ -60,10 +62,65 @@ export default function Workspace({ onWorkspaceReady, onHandle, onChanged }: Pro
         },
         move: { scrollbars: true, drag: true, wheel: true },
         grid: { spacing: 24, length: 2, colour: '#D9D1C2', snap: false },
-        toolbox: { kind: 'categoryToolbox', contents: [] },
+        toolbox,
         media: './blockly-media/',
       });
       wsRef.current = ws;
+
+      // Palette flyout shows real Blockly blocks like Scratch's palette. Two
+      // tweaks make it behave the way a block palette should:
+      // - autoClose stays true so clicking a flyout block adds it to the
+      //   workspace (Blockly's native "click to copy" gesture);
+      // - the flyout keeps a steady preview scale instead of following the
+      //   workspace zoom, so previews stay readable when you zoom in/out.
+      const flyout = ws.getFlyout();
+      // getFlyoutScale exists on Blockly's flyout classes but not on IFlyout.
+      const scaleable = flyout as unknown as { getFlyoutScale?: () => number } | null;
+      if (scaleable) {
+        scaleable.getFlyoutScale = () => FLYOUT_PREVIEW_SCALE;
+      }
+      // Flyout reflows whenever blocks change or the window resizes; re-run
+      // it once after injection so the preview scale applies from the start.
+      requestAnimationFrame(() => {
+        try {
+          ws.getFlyout()?.reflow();
+        } catch {
+          /* flyout not ready */
+        }
+      });
+
+      // Click (not drag) on a flyout block: Blockly's native autoClose creates
+      // the copy at the block's flyout coordinates (near the workspace's
+      // top-left corner). Move that fresh block to the centre of the visible
+      // workspace instead, matching the old palette's "click to add at the
+      // centre" behaviour. A drag moves the block under the cursor within the
+      // same pointer event that created it, so on the next frame a block that
+      // is still at its creation spot and not being dragged was a click.
+      const baseCreateBlock = flyout?.createBlock.bind(flyout);
+      if (flyout && baseCreateBlock) {
+        flyout.createBlock = (original: Blockly.BlockSvg) => {
+          const created = baseCreateBlock(original);
+          const spawnX = created.getRelativeToSurfaceXY().x;
+          const spawnY = created.getRelativeToSurfaceXY().y;
+          requestAnimationFrame(() => {
+            try {
+              if (created.isDeadOrDying() || created.isInFlyout || created.getParent()) return;
+              if (ws.isDragging()) return;
+              const xy = created.getRelativeToSurfaceXY();
+              if (Math.abs(xy.x - spawnX) > 1 || Math.abs(xy.y - spawnY) > 1) return;
+              const m = ws.getMetricsManager().getViewMetrics(true);
+              created.moveTo(
+                new Blockly.utils.Coordinate(m.left + m.width * 0.5, m.top + m.height * 0.28),
+              );
+              created.bumpNeighbours();
+              created.select();
+            } catch {
+              /* block disposed meanwhile */
+            }
+          });
+          return created;
+        };
+      }
 
       const unhighlight = () => {
         ws.highlightBlock(null);
@@ -126,26 +183,5 @@ export default function Workspace({ onWorkspaceReady, onHandle, onChanged }: Pro
       </div>
     );
   }
-  return (
-    <div
-      ref={hostRef}
-      className="workspace-host"
-      aria-label="Block workspace"
-      onDragOver={(e) => {
-        if (e.dataTransfer.types.includes(DRAG_MIME)) {
-          e.preventDefault();
-          e.dataTransfer.dropEffect = 'copy';
-        }
-      }}
-      onDrop={(e) => {
-        const type = e.dataTransfer.getData(DRAG_MIME);
-        if (!type || !wsRef.current) return;
-        e.preventDefault();
-        const id = spawnBlock(wsRef.current, type, { clientX: e.clientX, clientY: e.clientY });
-        if (id) callbacksRef.current.onChanged();
-      }}
-    />
-  );
+  return <div ref={hostRef} className="workspace-host" aria-label="Block workspace" />;
 }
-
-export const BLOCK_COLOURS = COLORS;

@@ -507,8 +507,6 @@ export default function App() {
       </header>
 
       <div className="body">
-        <Palette workspace={ws} onSpawned={refreshPython} />
-
         <main className="stage">
           <div className="stage-toolbar">
             <div className="run-controls">
@@ -575,6 +573,7 @@ export default function App() {
               onHandle={onHandle}
               onChanged={schedulePersist}
             />
+            <Palette workspace={ws} onSpawned={refreshPython} />
             <div className="status-strip">
               <span className={`status-dot is-${runState}`} />
               <span className="status-text">

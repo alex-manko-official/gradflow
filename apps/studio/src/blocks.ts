@@ -74,7 +74,7 @@ export function defineGradflowBlocks(): void {
       args0: [{ type: 'input_value', name: 'COND', check: 'Boolean' }],
       message1: '%1',
       args1: [{ type: 'input_statement', name: 'DO' }],
-      message2: 'else',
+      message2: 'else %1',
       args2: [{ type: 'input_statement', name: 'ELSE' }],
       ...stmt,
       colour: COLORS.control,
@@ -526,7 +526,7 @@ export function defineGradflowBlocks(): void {
 }
 
 /* ------------------------------------------------------------------ */
-/* Palette categories (used by the custom sidebar)                     */
+/* Palette categories (used by the Blockly toolbox / flyout)           */
 /* ------------------------------------------------------------------ */
 
 export interface CategoryDef {

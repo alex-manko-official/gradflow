@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import * as Blockly from 'blockly';
 import { CATEGORIES, type CategoryDef } from './blocks';
 import { spawnBlock } from './spawn';
-import { COLORS } from './theme';
 
 interface Props {
   workspace: Blockly.WorkspaceSvg | null;
@@ -10,43 +9,28 @@ interface Props {
 }
 
 /**
- * Left-hand palette. A category is a sticky vertical tab; hovering/clicking it
- * opens a column of draggable block chips. Dragging a chip onto the workspace
- * or clicking it spawns the block.
+ * Left-hand palette overlay: search box over Blockly's native category toolbox.
  *
- * Chips are real Blockly flyout blocks rendered through a hidden flyout-less
- * approach: we create the Blockly block directly at the cursor on drop/click to
- * keep the implementation simple and reliable.
+ * The categories and the flyout with real rendered blocks are Blockly's own
+ * toolbox (configured in Workspace.tsx via buildPaletteToolbox). This component
+ * only renders the search field and a compact result list. Clicking a result
+ * spawns the block on the workspace; Escape clears the search.
  */
 export default function Palette({ workspace, onSpawned }: Props) {
-  const [active, setActive] = useState<string>('data');
   const [query, setQuery] = useState('');
-  const flyoutRef = useRef<HTMLDivElement | null>(null);
-  const dragRef = useRef<{ category: string; type: string } | null>(null);
-
-  const category = useMemo(() => CATEGORIES.find((c) => c.id === active) ?? CATEGORIES[0], [active]);
 
   const filtered = useMemo(() => {
-    if (!query.trim()) return null;
     const q = query.trim().toLowerCase();
-    const hits: { cat: CategoryDef; type: string }[] = [];
+    if (!q) return null;
+    const hits: { cat: CategoryDef; type: string; label: string }[] = [];
     for (const c of CATEGORIES) {
       for (const t of c.blocks) {
-        const label = blockLabel(t).toLowerCase();
-        if (label.includes(q) || t.toLowerCase().includes(q)) hits.push({ cat: c, type: t });
+        const label = blockLabel(t);
+        if (label.toLowerCase().includes(q) || t.toLowerCase().includes(q)) hits.push({ cat: c, type: t, label });
       }
     }
     return hits;
   }, [query]);
-
-  useEffect(() => {
-    // close search on Escape
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setQuery('');
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
 
   const spawn = (type: string) => {
     if (!workspace) return;
@@ -54,116 +38,58 @@ export default function Palette({ workspace, onSpawned }: Props) {
   };
 
   return (
-    <aside
-      className="palette"
-      aria-label="Block palette"
-      onDragOver={(e) => {
-        // Allow dropping a chip anywhere on the palette too (cancel default)
-        if (dragRef.current) e.preventDefault();
-      }}
-    >
-      <div className="palette-search">
-        <input
-          type="search"
-          placeholder="Search blocks…"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          aria-label="Search blocks"
-        />
+    <div className="palette" aria-label="Block palette">
+      <div className="palette-search-wrap">
+        <div className="palette-search">
+          <input
+            type="search"
+            placeholder="Search blocks…"
+            value={query}
+            onChange={(e) => {
+              const value = e.target.value;
+              setQuery(value);
+              // searching hides the flyout so the results overlay is clean
+              const ws = workspace;
+              if (!ws) return;
+              try {
+                if (value.trim()) ws.getToolbox()?.clearSelection();
+              } catch {
+                /* toolbox not ready yet */
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                setQuery('');
+                e.stopPropagation();
+              }
+            }}
+            aria-label="Search blocks"
+          />
+        </div>
       </div>
 
-      {filtered ? (
+      {filtered && (
         <div className="palette-floating-results">
           <div className="palette-results-title">
             {filtered.length} match{filtered.length === 1 ? '' : 'es'}
           </div>
           {filtered.length === 0 && <p className="palette-empty">No blocks match “{query}”.</p>}
-          {filtered.map(({ cat, type }) => (
-            <button
-              key={type}
-              type="button"
-              className="palette-result"
-              draggable
-              onDragStart={(e) => {
-                dragRef.current = { category: cat.id, type };
-                e.dataTransfer.setData('text/gradflow-block', type);
-                e.dataTransfer.effectAllowed = 'copy';
-              }}
-              onDragEnd={() => {
-                dragRef.current = null;
-              }}
-              onClick={() => spawn(type)}
-            >
+          {filtered.map(({ cat, type, label }) => (
+            <button key={type} type="button" className="palette-result" onClick={() => spawn(type)}>
               <span className="chip-dot" style={{ background: cat.colour }} />
-              <span className="palette-result-label">{blockLabel(type)}</span>
+              <span className="palette-result-label">{label}</span>
               <span className="palette-result-cat">{cat.label}</span>
             </button>
           ))}
-        </div>
-      ) : (
-        <div className="palette-body">
-          <nav className="palette-tabs" role="tablist" aria-label="Categories">
-            {CATEGORIES.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                role="tab"
-                aria-selected={c.id === active}
-                title={c.hint}
-                className={`palette-tab${c.id === active ? ' is-active' : ''}`}
-                style={c.id === active ? { borderLeftColor: c.colour, color: COLORS.ink } : undefined}
-                onClick={() => setActive(c.id)}
-              >
-                <span className="palette-tab-dot" style={{ background: c.colour }} />
-                {c.label}
-              </button>
-            ))}
-          </nav>
-
-          <div className="palette-flyout" ref={flyoutRef}>
-            <div className="palette-flyout-head">
-              <span className="chip-dot" style={{ background: category.colour }} />
-              <div>
-                <h3>{category.label}</h3>
-                <p>{category.hint}</p>
-              </div>
-            </div>
-            <div className="palette-chips">
-              {category.blocks.map((type) => (
-                <button
-                  key={type}
-                  type="button"
-                  className="block-chip"
-                  draggable
-                  onDragStart={(e) => {
-                    dragRef.current = { category: category.id, type };
-                    e.dataTransfer.setData('text/gradflow-block', type);
-                    e.dataTransfer.effectAllowed = 'copy';
-                  }}
-                  onDragEnd={() => {
-                    dragRef.current = null;
-                  }}
-                  onClick={() => spawn(type)}
-                  title={`Add "${blockLabel(type)}" to the workspace`}
-                >
-                  <span className="block-chip-rail" style={{ background: category.colour }} />
-                  <span className="block-chip-label">{blockLabel(type)}</span>
-                  <span className="block-chip-plus" aria-hidden>
-                    +
-                  </span>
-                </button>
-              ))}
-            </div>
-            <p className="palette-hint">Click to add at the centre of the view, or drag onto the workspace.</p>
-          </div>
+          <p className="palette-hint">Click to add at the centre of the view. Drag a block straight from a category flyout to place it.</p>
         </div>
       )}
-    </aside>
+    </div>
   );
 }
 
 /** Friendly palette label derived from the block type. */
-export function blockLabel(type: string): string {
+function blockLabel(type: string): string {
   const map: Record<string, string> = {
     gradflow_when_clicked: 'when ▶ clicked',
     gradflow_show: 'show …',

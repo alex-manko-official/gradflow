@@ -1,15 +1,15 @@
 /**
- * Creating Gradflow blocks from the palette (click or drag-and-drop).
+ * Creating Gradflow blocks from the palette search results.
  *
- * The palette chips are plain HTML buttons; on click or drop we ask Blockly to
- * create the block, attach sensible numeric shadows so the block is usable
- * immediately, and place it at the pointer (drag) or in the middle of the
- * visible workspace (click).
+ * The palette itself is Blockly's native toolbox + flyout (drag or click a
+ * rendered block there). This helper handles the search-result path: create the
+ * block, attach sensible numeric shadows so it is usable immediately, and place
+ * it in the middle of the visible workspace.
  */
 import * as Blockly from 'blockly';
 
 /** Sensible default numbers for empty number slots when a block is added from the palette. */
-const DEFAULT_NUMBERS: Record<string, number> = {
+export const DEFAULT_NUMBERS: Record<string, number> = {
   UNITS: 8,
   LR: 0.01,
   PERCENT: 20,

@@ -32,7 +32,7 @@ No API keys, no server: the studio runs entirely in the browser on TensorFlow.js
 ## What works
 
 - **Visual program = a stack of blocks.** A program starts with `when ▶ clicked` and flows top-to-bottom. Reporters plug into slots: `Dense layer`, `dataset [Iris]`, `features of …`, `labels of …`, `accuracy of model …`.
-- **Palette.** A searchable sidebar (Events, Values, Control, Operators, Datasets, Tensors, Model, Training, Evaluate). Click a chip to drop a block into the workspace, or drag the chip onto the canvas to place it under the pointer; numeric slots come pre-filled with sensible defaults.
+- **Palette.** Scratch-style: the left sidebar is Blockly's native category toolbox (Events, Values, Control, Operators, Datasets, Tensors, Model, Training, Evaluate) with a flyout that shows real rendered blocks — the same shapes, colours and shadowed default slots (`units 8`, `epochs 50`, `dataset Iris`) you get when you drop them. Drag a block from the flyout onto the canvas, or click it to add it at the centre of the view. The search box on top filters all blocks; click a result to add it.
 - **Real training.** `new model` → `add Dense layer` → `compile` (Adam/SGD, learning rate, cross-entropy/MSE) → `train` for N epochs with a batch size. The last Dense layer is the output layer: `softmax` + cross-entropy for classification, a single linear unit + MSE for regression.
 - **Live visuals.** Loss curve (and accuracy) during training, prediction-probability bars, single accuracy bars, and a confusion matrix, all drawn on canvas.
 - **Run controls.** `▶ Run` (Ctrl+Enter), `❚❚ Pause`, `▶ Resume`, `Step` / `▸ Next block` (single-step, one statement at a time with the current block highlighted), `■ Stop` (Esc). Errors highlight the offending block and appear in the console with a hint.
@@ -64,8 +64,10 @@ packages/core/          @gradflow/core — no UI, runs in Node and the browser
   test/                 vitest: engine + interpreter + stepping
 apps/studio/            @gradflow/studio — React 18 + Vite + Blockly 11
   src/blocks.ts         Gradflow block definitions + palette categories
-  src/Workspace.tsx     Blockly inject / load / save / highlight
-  src/Palette.tsx       custom searchable sidebar
+  src/toolbox.ts        category toolbox data (previews serialized with default shadows)
+  src/Workspace.tsx     Blockly inject / load / save / highlight / click-to-add
+  src/Palette.tsx       search box over the toolbox (adds results to the workspace)
+  src/spawn.ts          creates a block with default shadows for search results
   src/Panel.tsx         Visuals / Python / Console tabs
   src/charts.ts         canvas chart renderers
   src/App.tsx           shell, run control, examples, import/export

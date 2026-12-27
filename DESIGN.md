@@ -163,8 +163,8 @@ Color follows role (Scratch-like, muted palette):
 
 - Palette: warm cream paper `#F8F5EF`, ink `#1F1B16`, one accent — deep emerald `#2F6F4E`; block colours are muted classic-scratch-inspired but desaturated.
 - Type: **Space Grotesk** for UI headings, **IBM Plex Mono** for code & numbers (bundled locally via `@fontsource` so it works offline).
-- Feel: *field notebook + technical instrument* — thin rules, small caps labels, tabular numbers. Signature element: the **compute flow** vertical pipeline indicator in the palette (Data → Model → Train → Evaluate → Visualise). No glassmorphism, no purple gradients, no 3D blobs.
-- Layout: palette (left 260px, grouped, searchable) · workspace (centre, Blockly grid) · inspector (right 380px: Python / Visuals / Console tabs) · bottom status bar (Run / Step / Stop, block count, PyTorch badge).
+- Feel: *field notebook + technical instrument* — thin rules, small caps labels, tabular numbers. Signature element: the Scratch-style block palette — Blockly's own category toolbox with a flyout of real rendered blocks (default shadows visible), docked on the left. No glassmorphism, no purple gradients, no 3D blobs.
+- Layout: palette (left 190–244px, Blockly's own category toolbox + flyout of real rendered blocks, search box on top) · workspace (centre, Blockly grid) · inspector (right 380px: Python / Visuals / Console tabs) · bottom status bar (Run / Step / Stop, block count, PyTorch badge).
 - Responsive down to 1024px; touch drag works via Blockly.
 
 ---
@@ -187,8 +187,9 @@ gradflow/
 ├── apps/
 │   └── studio/          React + Vite
 │       ├── src/blocks.ts      Blockly block definitions + generators
-│       ├── src/toolbox.ts     palette JSON
-│       ├── src/toolboxUi.tsx  custom palette sidebar (groups of flyouts)
+│       ├── src/toolbox.ts     category toolbox JSON (block previews with shadows)
+│       ├── src/Palette.tsx    search box over the native toolbox/flyout
+│       ├── src/spawn.ts       search-result block creation with default shadows
 │       ├── src/App.tsx        shell, toolbar, tabs
 │       ├── src/Workspace.tsx  Blockly mount + Python generation + project I/O
 │       ├── src/Panel.tsx      Visuals (canvas) + Python + Console
