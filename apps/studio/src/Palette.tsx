@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as Blockly from 'blockly';
 import { CATEGORIES, type CategoryDef } from './blocks';
+import { spawnBlock } from './spawn';
 import { COLORS } from './theme';
 
 interface Props {
@@ -49,28 +50,18 @@ export default function Palette({ workspace, onSpawned }: Props) {
 
   const spawn = (type: string) => {
     if (!workspace) return;
-    try {
-      Blockly.Events.setGroup(true);
-      const block = workspace.newBlock(type);
-      attachDefaultShadows(block, workspace);
-      block.initSvg();
-      block.render();
-      const metrics = workspace.getMetricsManager().getViewMetrics(true);
-      // Drop the block into the visible part of the workspace, slightly random
-      // so repeated clicks do not pile up in one spot. No view scrolling.
-      const x = metrics.left + metrics.width * 0.5 + Math.random() * 60;
-      const y = metrics.top + metrics.height * 0.25 + Math.random() * 60;
-      block.moveBy(x, y);
-      block.select();
-      Blockly.Events.setGroup(false);
-      onSpawned?.();
-    } catch (e) {
-      console.error('spawn failed', type, e);
-    }
+    if (spawnBlock(workspace, type)) onSpawned?.();
   };
 
   return (
-    <aside className="palette" aria-label="Block palette">
+    <aside
+      className="palette"
+      aria-label="Block palette"
+      onDragOver={(e) => {
+        // Allow dropping a chip anywhere on the palette too (cancel default)
+        if (dragRef.current) e.preventDefault();
+      }}
+    >
       <div className="palette-search">
         <input
           type="search"
@@ -88,7 +79,21 @@ export default function Palette({ workspace, onSpawned }: Props) {
           </div>
           {filtered.length === 0 && <p className="palette-empty">No blocks match “{query}”.</p>}
           {filtered.map(({ cat, type }) => (
-            <button key={type} type="button" className="palette-result" onClick={() => spawn(type)}>
+            <button
+              key={type}
+              type="button"
+              className="palette-result"
+              draggable
+              onDragStart={(e) => {
+                dragRef.current = { category: cat.id, type };
+                e.dataTransfer.setData('text/gradflow-block', type);
+                e.dataTransfer.effectAllowed = 'copy';
+              }}
+              onDragEnd={() => {
+                dragRef.current = null;
+              }}
+              onClick={() => spawn(type)}
+            >
               <span className="chip-dot" style={{ background: cat.colour }} />
               <span className="palette-result-label">{blockLabel(type)}</span>
               <span className="palette-result-cat">{cat.label}</span>
@@ -155,60 +160,6 @@ export default function Palette({ workspace, onSpawned }: Props) {
       )}
     </aside>
   );
-}
-
-/** Sensible default numbers for empty number slots when a block is added from the palette. */
-const DEFAULT_NUMBERS: Record<string, number> = {
-  UNITS: 8,
-  LR: 0.01,
-  PERCENT: 20,
-  RATE: 0.2,
-  EPOCHS: 50,
-  BATCH: 16,
-  SECONDS: 1,
-  TIMES: 3,
-  INDEX: 1,
-  FROM: 0,
-  TO: 5,
-  AMOUNT: 0.1,
-  A: 0,
-  B: 0,
-  DELTA: 1,
-  DIVIDEND: 0,
-  DIVISOR: 1,
-  NUM: 0,
-  NUMBER_TO_CHECK: 0,
-  LOW: 0,
-  HIGH: 1,
-  VALUE: 0,
-};
-
-function attachDefaultShadows(block: Blockly.Block, workspace: Blockly.WorkspaceSvg): void {
-  for (const input of block.inputList) {
-    if (input.type !== Blockly.inputs.inputTypes.VALUE) continue;
-    if (input.connection?.targetConnection) continue;
-    const name = input.name;
-    const conn = input.connection;
-    if (!conn) continue;
-    // text_join: add two default text chunks so the block is usable immediately.
-    if (block.type === 'text_join') {
-      if (name === 'ADD0' || name === 'ADD1') {
-        const shadow = workspace.newBlock('text');
-        shadow.setShadow(true);
-        (shadow as Blockly.BlockSvg).initSvg();
-        conn.connect(shadow.outputConnection!);
-      }
-      continue;
-    }
-    if (name in DEFAULT_NUMBERS) {
-      const shadow = workspace.newBlock('math_number');
-      shadow.setShadow(true);
-      (shadow as Blockly.BlockSvg).initSvg();
-      shadow.setFieldValue(DEFAULT_NUMBERS[name], 'NUM');
-      shadow.render();
-      conn.connect(shadow.outputConnection!);
-    }
-  }
 }
 
 /** Friendly palette label derived from the block type. */

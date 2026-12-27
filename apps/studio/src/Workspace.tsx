@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import * as Blockly from 'blockly';
 import { defineGradflowBlocks } from './blocks';
+import { spawnBlock } from './spawn';
 import { defineTheme, COLORS } from './theme';
+
+const DRAG_MIME = 'text/gradflow-block';
 
 export interface WorkspaceHandle {
   workspace: Blockly.WorkspaceSvg | null;
@@ -123,7 +126,26 @@ export default function Workspace({ onWorkspaceReady, onHandle, onChanged }: Pro
       </div>
     );
   }
-  return <div ref={hostRef} className="workspace-host" aria-label="Block workspace" />;
+  return (
+    <div
+      ref={hostRef}
+      className="workspace-host"
+      aria-label="Block workspace"
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes(DRAG_MIME)) {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'copy';
+        }
+      }}
+      onDrop={(e) => {
+        const type = e.dataTransfer.getData(DRAG_MIME);
+        if (!type || !wsRef.current) return;
+        e.preventDefault();
+        const id = spawnBlock(wsRef.current, type, { clientX: e.clientX, clientY: e.clientY });
+        if (id) callbacksRef.current.onChanged();
+      }}
+    />
+  );
 }
 
 export const BLOCK_COLOURS = COLORS;

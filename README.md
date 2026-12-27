@@ -32,7 +32,7 @@ No API keys, no server: the studio runs entirely in the browser on TensorFlow.js
 ## What works
 
 - **Visual program = a stack of blocks.** A program starts with `when ▶ clicked` and flows top-to-bottom. Reporters plug into slots: `Dense layer`, `dataset [Iris]`, `features of …`, `labels of …`, `accuracy of model …`.
-- **Palette.** A searchable sidebar (Events, Values, Control, Operators, Datasets, Tensors, Model, Training, Evaluate). Click a chip to drop a block into the workspace; numeric slots come pre-filled with sensible defaults.
+- **Palette.** A searchable sidebar (Events, Values, Control, Operators, Datasets, Tensors, Model, Training, Evaluate). Click a chip to drop a block into the workspace, or drag the chip onto the canvas to place it under the pointer; numeric slots come pre-filled with sensible defaults.
 - **Real training.** `new model` → `add Dense layer` → `compile` (Adam/SGD, learning rate, cross-entropy/MSE) → `train` for N epochs with a batch size. The last Dense layer is the output layer: `softmax` + cross-entropy for classification, a single linear unit + MSE for regression.
 - **Live visuals.** Loss curve (and accuracy) during training, prediction-probability bars, single accuracy bars, and a confusion matrix, all drawn on canvas.
 - **Run controls.** `▶ Run` (Ctrl+Enter), `❚❚ Pause`, `▶ Resume`, `Step` / `▸ Next block` (single-step, one statement at a time with the current block highlighted), `■ Stop` (Esc). Errors highlight the offending block and appear in the console with a hint.
