@@ -1,0 +1,22 @@
+{
+  "name": "gradflow",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Gradflow — a block-based visual language for learning machine learning and neural networks.",
+  "license": "MIT",
+  "workspaces": [
+    "packages/core",
+    "apps/studio"
+  ],
+  "scripts": {
+    "dev": "npm --workspace @gradflow/studio run dev",
+    "build": "npm --workspace @gradflow/studio run build",
+    "preview": "npm --workspace @gradflow/studio run preview",
+    "test": "npm --workspace @gradflow/core run test",
+    "typecheck": "npm --workspace @gradflow/core run typecheck && npm --workspace @gradflow/studio run typecheck"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
+  }
+}
