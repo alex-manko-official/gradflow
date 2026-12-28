@@ -1,5 +1,6 @@
 import type { AstBlock as Block, WorkspaceState } from './interpreter';
 import { child, basePlan, makeOp, setArg, blockScalar, stack, automaticShape, shapeBlock, readNetworks, type NetworkNode, type NetworkPlan } from './blueprint';
+import { spatialDefaults } from './spatialLayers';
 import { checkNetwork, inputNode, opKey, ports } from './networkCheck';
 
 export const diagramId = () => 'net_' + crypto.randomUUID();
@@ -37,7 +38,20 @@ export function makeNode(type: string, source?: string, component?: string): Net
   const id = diagramId();
   const values: Record<string,number|string> = {};
   const fields: Record<string,unknown> = {};
+  if (Object.hasOwn(spatialDefaults,type)) Object.assign(values,spatialDefaults[type as keyof typeof spatialDefaults]);
   switch (type) {
+    case 'up2d': case 'resize2d': fields.METHOD='nearest'; break;
+    case 'op_parameter': fields.NAME='W'; fields.INIT='xavier'; fields.TRAINABLE=true;
+      values.SHAPE='in, 8'; values.VALUE=0; values.SEED=0; break;
+    case 'op_scale': values.FACTOR=0.5; break;
+    case 'op_binary': fields.OP='add'; break;
+    case 'op_reduce': fields.OP='mean'; fields.KEEP=false; values.AXIS=-1; break;
+    case 'op_softmax': values.AXIS=-1; break;
+    case 'op_masked_softmax': fields.CAUSAL=false; break;
+    case 'op_slice': values.AXIS=0; values.START=0; values.SIZE=1; break;
+    case 'op_gather': case 'op_expand': case 'op_squeeze': case 'op_stack': values.AXIS=0; break;
+    case 'op_permute': values.ORDER='1, 0'; break;
+    case 'op_broadcast': values.SHAPE='2, in'; break;
     case 'linear': values.UNITS = 8; break;
     case 'dropout': values.RATE=0.2; break;
     case 'reshape': values.SHAPE='2, 2'; break;
@@ -170,7 +184,7 @@ export function writeNetwork(state:WorkspaceState,plan:NetworkPlan):WorkspaceSta
         op=makeOp(opKey(n),diagramId(),{...n.op.fields},{A:parents[0],B:parents[1]});
         const axis=child(n.op,'AXIS');
         if (axis) op=setArg(op,'AXIS',copyExpression(axis));
-      } else if (parents.length===3) {
+      } else if (parents.length===3 && opKey(n)!=='op_where') {
         op=makeOp('graph_attention',diagramId(),{}, {LAYER:copyExpression(n.op),Q:parents[0],K:parents[1],V:parents[2]});
       } else op=makeOp('graph_apply',diagramId(),{}, {LAYER:copyExpression(n.op),SOURCE:group(parents)});
       body.push(statement(variable,op));

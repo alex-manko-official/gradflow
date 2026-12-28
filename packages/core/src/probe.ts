@@ -1,9 +1,10 @@
 import * as tf from '@tensorflow/tfjs-core';
-import { metrics, type LayersModel } from '@tensorflow/tfjs-layers';
-import { classNamesOf, evaluationInputs, evaluationTarget, lossFunction, targetTensor } from './engine';
+import type { LayersModel } from '@tensorflow/tfjs-layers';
+import { classNamesOf, evaluationInputs, evaluationTarget, targetTensor } from './engine';
+import { objective } from './objectives';
 import { asArray, type Batches } from './graph';
 import { GradflowError, isModel, isTensor, layerName, type LayerSpec, type Model, type Tensor } from './ir';
-import { connections, nativeInput, networkLayers } from './nativeNetwork';
+import { connections, nativeInput, networkLayers, outputActivation } from './nativeNetwork';
 import { createTensor } from './tensor';
 
 export interface ProbeOptions {
@@ -115,14 +116,14 @@ export function probeModel(model: Model, inputs: Batches, options: ProbeOptions 
   if (!Number.isInteger(sample) || sample < 0 || sample >= rows) return fail('Choose an existing sample in the input batch.');
   if (!Number.isInteger(output) || output < 0 || output >= graph.outputs.length) return fail('Choose an existing model output.');
   const lossAt = (i: number) => compile.headLosses?.[i] ?? compile.loss;
-  const activated = (i: number) => model.layers[graph.outputs[i]].type === 'activation';
+  const activated = (i: number) => !!outputActivation(model.layers[graph.outputs[i]]);
   // During an epoch callback a fitted network is still marked compiled.
   const view: Model = { ...model, status: 'trained' };
   const xs = evaluationInputs(view, sampleBatch(inputs, sample, rows, id), id);
   const labels = options.targets !== undefined ? sampleBatch(options.targets, sample, rows, id) : undefined;
   if (labels && labels.length !== graph.outputs.length) return fail('Supply one target tensor for each model output.');
   const ys = labels?.map((t, i) => evaluationTarget(view, xs[0], t, i, id));
-  const size = lossAt(output) === 'bce' ? 2 :
+  const size = (lossAt(output) === 'bce' ? 2 : 1) *
     native.outputs[output].shape.slice(1).reduce<number>((n, dim) => n * dim!, 1);
   if (!ys && options.unit !== undefined && (!Number.isInteger(options.unit) || options.unit < 0 || options.unit >= size)) {
     return fail('Choose a unit within the selected output.');
@@ -134,10 +135,6 @@ export function probeModel(model: Model, inputs: Batches, options: ProbeOptions 
       const sources = xs.map(nativeInput);
       const targets = ys?.map((t, i) => targetTensor(t, lossAt(i),
         (model.headClasses?.[i] ?? model.classNames)?.length || 1, native.outputs[i].shape.slice(1) as number[], id));
-      const losses = targets?.map((_, i) => {
-        const fn = lossFunction(lossAt(i), activated(i), compile.customLoss);
-        return typeof fn === 'string' ? metrics[fn] : fn;
-      });
       const trainable = new Set(native.trainableWeights.map(w => w.read() as tf.Variable));
       const slots = new Map<tf.Variable, ProbeWeight>();
       // Preserve the model's application order and the native order within each layer.
@@ -162,22 +159,22 @@ export function probeModel(model: Model, inputs: Batches, options: ProbeOptions 
           if (lossAt(i) === 'crossentropy') return activated(i) ? t : tf.softmax(t);
           if (lossAt(i) === 'bce') {
             const p = activated(i) ? t : tf.sigmoid(t);
-            return tf.concat([tf.sub(1, p), p], 1);
+            return tf.concat([tf.sub(1, p), p], -1);
           }
           return t;
         });
         result.outputs = predictions.map((t, i) => {
           const value = snapshot(t);
           return lossAt(i) === 'crossentropy' || lossAt(i) === 'bce'
-            ? { ...value, classNames: classNamesOf(model, t.size, i) } : value;
+            ? { ...value, classNames: classNamesOf(model, t.shape.at(-1), i) } : value;
         });
-        if (targets && losses) {
+        if (targets) {
           result.objective = targets.length > 1 ? 'Total sample loss' : 'Sample loss';
-          return tf.addN(raw.map((pred, i) => tf.mean(losses[i](targets[i], pred)))) as tf.Scalar;
+          return objective(model, targets, raw);
         }
         const prediction = result.outputs[output];
         const unit = options.unit ?? argmax(prediction);
-        const label = prediction.classNames?.[unit];
+        const label = prediction.classNames?.[unit % prediction.classNames.length];
         result.objective = 'Output ' + (output + 1) + (label !== undefined ? ' · P(' + label + ')' :
           prediction.data.length > 1 ? ' · unit ' + (unit + 1) : '');
         return tf.reshape(tf.slice(tf.reshape(predictions[output], [-1]), [unit], [1]), []) as tf.Scalar;
@@ -215,6 +212,17 @@ export function probeModel(model: Model, inputs: Batches, options: ProbeOptions 
         const args = graph.parents[i].map(n => n < 0 ? xs[-n - 1] : result.layers[n].activation);
         const attention = attentionOf(model.layers[i], args, weights[i]);
         if (attention) layer.attention = attention;
+        // A custom attention block already exposes its exact probabilities as the
+        // left operand of its value product. Preserve masks and head dimensions.
+        if (model.layers[i].type === 'op_matmul') {
+          const scores = model.layers[graph.parents[i][0]];
+          const a = args[0];
+          if (scores?.type === 'op_masked_softmax' || (scores?.type === 'op_softmax' &&
+              (scores.axis === -1 || scores.axis === a.shape.length - 2))) {
+            if (a.shape.length === 3) layer.attention = { ...a, shape: [1, 1, ...a.shape.slice(1)] };
+            if (a.shape.length === 4) layer.attention = a;
+          }
+        }
       });
     });
     return result;

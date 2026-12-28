@@ -75,11 +75,14 @@ describe('portable history archive', () => {
 
   it('rejects malformed or oversized archives and releases each temporary model', async () => {
     const text = packTimeline(await traceData());
+    const masked = await unpackTimeline(JSON.stringify({...JSON.parse(text),
+      targets:[{dtype:'int32',shape:[3],data:'/////wAAAAAAAAAA'}]}));
+    expect(Array.from(masked.targets![0].data)).toEqual([-1,0,0]);
     const corrupt = [
       { version:2 }, { name:null }, { checkpoint:'{}' }, { current:0 }, { stride:0 },
       { frames: Array(1002).fill(null) }, { inputs:[{dtype:'float32',shape:[64,65536],data:''}] },
       { inputs:[{dtype:'int32',shape:[2,3],data:'A'.repeat(32)}] },
-      { targets:[{dtype:'int32',shape:[3],data:'/////wAAAAAAAAAA'}] },
+      { targets:[{dtype:'int32',shape:[3],data:'/v///wAAAAAAAAAA'}] }, // −2 is not the ignored label
       { inputs:[{dtype:'float32',shape:[3,2],data:'A'.repeat(31)+'!'}] },
     ];
     for (const fields of corrupt) {

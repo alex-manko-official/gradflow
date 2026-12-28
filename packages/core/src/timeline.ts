@@ -162,12 +162,12 @@ export class WeightTimeline {
     const inferred:LossName[]=heads.map(i=>{
       const op=m.layers[i];
       if(op.type==='activation' && op.name==='sigmoid')return 'bce';
-      return report.layers[i]?.output?.length===1 && report.layers[i].output![0]>1 ? 'crossentropy':'mse';
+      return (report.layers[i]?.output?.at(-1)??0)>1 ? 'crossentropy':'mse';
     });
     m.compile??={optimizer:'adam',lr:0.001,loss:inferred[0],headLosses:heads.length>1?inferred:undefined};
     const names=heads.map((n,i)=>{
       const loss=m.compile!.headLosses?.[i]??m.compile!.loss;
-      const count=loss==='crossentropy'?report.layers[n]?.output?.[0]??2:loss==='bce'?2:0;
+      const count=loss==='crossentropy'?report.layers[n]?.output?.at(-1)??2:loss==='bce'?2:0;
       if(count>4096)throw new Error('Use up to 4096 classes.');
       return Array.from({length:count},(_,j)=>'class '+j);
     });

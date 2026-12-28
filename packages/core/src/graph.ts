@@ -1,4 +1,5 @@
 import { advancedShape, type AdvancedLayer } from './advancedLayers';
+import { isMathLayer } from './mathLayers';
 import { GradflowError, isLayerGroup, isLayerSpec, isNode, isShapeInfo, isTensor, toNumber, type GraphNode, type LayerSpec,
   type Model, type ModelGraph, type Value, type Tensor } from './ir';
 import { checkedSize } from './tensor';
@@ -30,7 +31,7 @@ export function inferLayer(layer: LayerSpec, shapes: number[][], id?: string): {
   const shape = shapes[0];
   const width = shape.at(-1)!;
   const fail = (message: string): never => { throw new GradflowError(message, { blockId: id }); };
-  if (shapes.length !== 1 && !['merge','attention','multihead_attention','masked_attention','masked_mean'].includes(layer.type)) {
+  if (shapes.length !== 1 && !isMathLayer(layer) && !['merge','attention','multihead_attention','masked_attention','masked_mean'].includes(layer.type)) {
     fail('This layer expects one input. Combine branches with Add or Concat first.');
   }
   switch (layer.type) {

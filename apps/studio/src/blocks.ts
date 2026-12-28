@@ -4,6 +4,9 @@
  */
 import * as Blockly from 'blockly';
 import { defineAdvancedBlocks, ADVANCED_CATEGORIES } from './advancedBlocks';
+import { defineWorkshopBlocks, WORKSHOP_CATEGORIES } from './workshopBlocks';
+import { defineObjectiveBlocks, OBJECTIVE_CATEGORY } from './objectiveBlocks';
+import { defineMathLayerBlocks, MATH_LAYER_CATEGORY } from './mathLayerBlocks';
 import { defineManualBlocks, MANUAL_CATEGORIES } from './manualBlocks';
 import { defineImageBlocks, IMAGE_CATEGORIES } from './imageBlocks';
 import { defineVisualBlocks, VISUAL_CATEGORIES } from './visualBlocks';
@@ -11,6 +14,7 @@ import { defineComposerBlocks, GRAPH_CATEGORY, FIT_CATEGORY, INSPECT_CATEGORY } 
 import { COLORS } from './theme';
 import { defineLanguageBlocks, LANGUAGE_CATEGORIES } from './languageBlocks';
 import { defineNetworkBlocks, NETWORK_CATEGORIES } from './networkBlocks';
+import { defineModuleBlocks, MODULE_CATEGORY } from './moduleBlocks';
 import { defineComponentBlocks, COMPONENT_CATEGORY } from './componentBlocks';
 import { defineFileBlocks, FILE_CATEGORY } from './fileBlocks';
 import { defineTensorBlocks, TENSOR_CATEGORIES } from './tensorBlocks';
@@ -562,11 +566,15 @@ export function defineGradflowBlocks(): void {
   defineLanguageBlocks();
   defineNetworkBlocks();
   defineComponentBlocks();
+  defineModuleBlocks();
   defineFileBlocks();
   defineTensorBlocks();
   defineTableBlocks();
   defineAdvancedBlocks();
   defineManualBlocks();
+  defineWorkshopBlocks();
+  defineObjectiveBlocks();
+  defineMathLayerBlocks();
   defineComposerBlocks();
   defineImageBlocks();
   defineVisualBlocks();
@@ -632,7 +640,11 @@ export const CATEGORIES: CategoryDef[] = [
   GRAPH_CATEGORY,
   ...NETWORK_CATEGORIES,
   COMPONENT_CATEGORY,
+  MODULE_CATEGORY,
   ...ADVANCED_CATEGORIES,
+  MATH_LAYER_CATEGORY,
+  ...WORKSHOP_CATEGORIES,
+  OBJECTIVE_CATEGORY,
   ...MANUAL_CATEGORIES,
   {
     id: 'training',

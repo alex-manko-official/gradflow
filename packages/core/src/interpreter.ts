@@ -79,12 +79,14 @@ import { graphValue, batches, asArray, type Batches } from './graph';
 import { layerData } from './nativeNetwork';
 import { configureTraining, trainingValue } from './training';
 import { autoValue } from './auto';
+import { isWorkshopBlock, workshopValue } from './workshop';
 import { isAdvancedBlock, advancedValue } from './advancedLayers';
 import { isManualStatement, isManualReporter, manualValue } from './manual';
 import { evalImageBlock, isImageBlock, type ImageHost } from './images';
 import { architectureChart, isVisualBlock, VisualCommands, type ChartExtra } from './visuals';
 import { ComponentFrame, componentDefinitions } from './components';
-import { predictHeads } from './engine';
+import { moduleDefinitions, ModuleRuntime } from './modules';
+import { hasStructuredOutput, predictHeads } from './engine';
 import { checkFileName, dataFormat, readProgramFile, writeProgramFile, type FileHost } from './files';
 
 /* ------------------------------------------------------------------ */
@@ -216,6 +218,7 @@ export class WorkspaceRunner {
   private ctx: RunContext;
   private readonly functions = new Map<string, AstBlock>();
   private components = new Map<string, AstBlock>();
+  private modules?: ModuleRuntime;
   private readonly componentFrames: ComponentFrame[] = [];
   private readonly frames: Map<string, Value>[] = [];
   private failedFrame?: Map<string, Value>;
@@ -297,6 +300,7 @@ export class WorkspaceRunner {
         });
       }
       this.components = componentDefinitions(this.topBlocks);
+      this.modules = new ModuleRuntime(moduleDefinitions(this.topBlocks));
       for (const def of this.topBlocks.filter((b) => b.type === 'gradflow_define')) {
         const name = String(def.fields?.NAME ?? '').trim();
         if (!name) throw new GradflowError('Give your function a name.', { blockId: def.id });
@@ -508,6 +512,8 @@ export class WorkspaceRunner {
           if (isModel(loaded) && loaded.history) {
             this.ctx.lastReport = loaded.history;
             this.events.onPrint?.(`Loaded epoch ${loaded.trainedEpoch} · Resume for more epochs`, id);
+            } else if (isModel(loaded) && loaded.warmStart) {
+              this.events.onPrint?.('Loaded transferred weights · Resume to begin training from these parameters', id);
           }
         }
         return loaded;
@@ -896,7 +902,34 @@ export class WorkspaceRunner {
     return this.immediate(this.expression(block), block.id);
   }
 
+  /** Only local assignments and graph expressions belong in a reusable module. */
+  private moduleBody(def: AstBlock): Value {
+    const locals = new Map<string, Value>();
+    this.frames.push(locals);
+    try {
+      let count = 0;
+      for (let line = pickBlock(def.inputs?.BODY); line; line = line.next?.block ?? null) {
+        if (++count > 256) throw new GradflowError('Limit a module to 256 local assignments.', { blockId: def.id });
+        if (line.type !== 'gradflow_set' && line.type !== 'variables_set') {
+          throw new GradflowError('Use Set variable to name a local connection inside a module.', { blockId: line.id });
+        }
+        const child = pickBlock(line.inputs?.VALUE);
+        if (!child) throw new GradflowError('Connect a value to this local variable.', { blockId: line.id });
+        locals.set(this.varName(line.fields?.[line.type === 'gradflow_set' ? 'NAME' : 'VAR']), this.evalBlock(child));
+      }
+      const result = pickBlock(def.inputs?.RESULT);
+      if (!result) throw new GradflowError('Return a graph connection or list of connections.', { blockId: def.id });
+      return this.evalBlock(result);
+    } finally {
+      this.frames.pop();
+    }
+  }
+
   private *expression(block: AstBlock): Execution<Value> {
+    if (block.type.startsWith('gradflow_module_')) {
+      this.modules ??= new ModuleRuntime(moduleDefinitions(this.topBlocks));
+      return this.modules.value(block, yield* this.collectInputs(block), def => this.moduleBody(def));
+    }
     if (block.type === 'gradflow_component_width') {
       const current = this.componentFrames.at(-1);
       if (!current) throw new GradflowError('Use component width inside a component definition.', { blockId: block.id });
@@ -930,6 +963,7 @@ export class WorkspaceRunner {
     }
     if (block.type === 'gradflow_choose_file') return '';
     if (isManualReporter(block.type)) return manualValue(block, yield* this.collectInputs(block));
+    if (isWorkshopBlock(block.type)) return workshopValue(block, yield* this.collectInputs(block));
     if (isAdvancedBlock(block.type)) return advancedValue(block, yield* this.collectInputs(block));
     if (block.type.startsWith('gradflow_graph_')) return graphValue(block, yield* this.collectInputs(block));
     if (isImageBlock(block.type)) {
@@ -938,7 +972,7 @@ export class WorkspaceRunner {
       if (isDataset(value)) this.emitChart(datasetPreview(value));
       return value;
     }
-    if (['gradflow_three_way','gradflow_final_metric','gradflow_metric_history','gradflow_best_epoch'].includes(block.type)) {
+    if (['gradflow_three_way','gradflow_mask_targets','gradflow_final_metric','gradflow_metric_history','gradflow_best_epoch'].includes(block.type)) {
       const value = trainingValue(block, yield* this.collectInputs(block), this.ctx.lastReport);
       if (isSplit(value) && value.validation) this.emitChart({
         kind: 'bars', title: 'split · train, validation and test', blockId: block.id,
@@ -1422,7 +1456,8 @@ export class WorkspaceRunner {
         const model = yield* input('MODEL');
         const x = batches(yield* input('X'), id);
         if (!isModel(model)) return fail('Connect a trained model.');
-        if (block.type === 'gradflow_predict_head' || (model.graph?.outputs.length ?? 1) > 1 || (model.graph && isRegression(model))) {
+        if (block.type === 'gradflow_predict_head' || (model.graph?.outputs.length ?? 1) > 1 || hasStructuredOutput(model) ||
+            (model.graph && isRegression(model))) {
           const values = predictHeads(model, x, id);
           if (block.type === 'gradflow_predict_head') {
             const index = toNumber(yield* input('INDEX', 1), id);

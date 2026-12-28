@@ -1,5 +1,7 @@
 import * as tf from '@tensorflow/tfjs-core';
-import { metrics, type LayersModel } from '@tensorflow/tfjs-layers';
+import type { LayersModel } from '@tensorflow/tfjs-layers';
+import { objective } from './objectives';
+import { inspectModel } from './network';
 import type { AstBlock } from './interpreter';
 import {
   GradflowError, isModel, isTensor, toNumber, type Model, type Tensor, type Value,
@@ -8,7 +10,7 @@ import { checkedSize, createTensor } from './tensor';
 import { asArray, batches } from './graph';
 import { checkBatches, connections, nativeInput } from './nativeNetwork';
 import {
-  buildCompiled, disposeModel, evaluationInputs, evaluationTarget, lossFunction, targetTensor, validateOutput, validateTrainingInputs,
+  buildCompiled, disposeModel, evaluationInputs, evaluationTarget, targetTensor, validateOutput, validateTrainingInputs,
 } from './engine';
 import { codeOf, parseFormula, runFormula, type FormulaCode } from './formula';
 import { alignPaddedInputs, sequenceBatch } from './sequenceBatch';
@@ -65,15 +67,14 @@ function initialize(m: Model, xs: Tensor[], ys: Tensor[], id: string) {
   const shape = m.graph?.inputs[0] ?? xs[0].shape.slice(1);
   checkBatches({ ...m, inputShape: shape }, xs, id);
   const c = m.compile!;
+  const inspection = inspectModel({ ...m, inputShape: shape });
   const names = ys.map((target, i) => {
     const loss = c.headLosses?.[i] ?? c.loss;
     const { classes } = validateTrainingInputs(xs[0], target, loss, id, !!m.graph);
     if (loss !== 'bce' && loss !== 'crossentropy') return [];
     const labels = target.classNames ?? (i === 0 ? xs[0].classNames : undefined);
     const output = connections(m).outputs[i];
-    const last = m.layers[output];
-    const dense = last.type === 'activation' ? m.layers[m.graph?.parents[output][0] ?? output - 1] : last;
-    const width = loss === 'bce' ? 2 : Math.max(classes, labels?.length ?? 0, dense?.type === 'linear' ? dense.units : 0);
+    const width = loss === 'bce' ? 2 : Math.max(classes, labels?.length ?? 0, inspection.layers[output].output?.at(-1) ?? 0);
     if (width < 2 || width > 4096) fail('Use 2 to 4096 classes for this output.', id);
     return labels?.length === width ? labels.slice() : Array.from({ length: width }, (_, j) => 'class ' + j);
   });
@@ -112,10 +113,6 @@ function backward(model: Model, rawX: Value, rawY: Value, id: string) {
     const params = variables(net);
     if (!params.length) fail('This model has no trainable parameters.', id);
     const c = model.compile!;
-    const losses = connections(model).outputs.map((n, i) => {
-      const loss = lossFunction(c.headLosses?.[i] ?? c.loss, model.layers[n].type === 'activation', c.customLoss);
-      return typeof loss === 'string' ? metrics[loss] : loss;
-    });
     tf.tidy(() => {
       const inputs = xs.map(nativeInput);
       const ys = labels.map((target, i) => {
@@ -125,7 +122,7 @@ function backward(model: Model, rawX: Value, rawY: Value, id: string) {
       });
       const { value, grads } = tf.variableGrads(() => {
         const out = asArray(net.apply(inputs.length === 1 ? inputs[0] : inputs, { training: true }) as tf.Tensor | tf.Tensor[]);
-        return tf.addN(out.map((pred, i) => tf.mean(losses[i](ys[i], pred)))) as tf.Scalar;
+        return objective(model, ys, out);
       }, params);
       const loss = snapshot(value, id)[0];
       const gradients = params.map(p => {
@@ -176,15 +173,20 @@ function applyStep(model: Model, id: string, net: LayersModel, guard: ReturnType
     slots.step = 0;
   } else {
     // All proposals must be finite before changing even one parameter.
+    const clipped = guard && model.training?.clipNorm ? tf.tidy(() => {
+      const list = params.map((weight, i) => guard.gradient(weight.name, tf.tensor(gradients[i], weight.shape)));
+      return guard.clip(list).map(g => snapshot(g, id));
+    }) : gradients;
     const next = params.map((weight, i) => tf.tidy(() => {
-      const grad = tf.tensor(gradients[i], weight.shape);
+      const grad = tf.tensor(clipped[i], weight.shape);
       const state = slots.state ? tf.tensor(slots.state[i], weight.shape) : tf.zerosLike(weight);
       const args = { weight, grad, state, lr: tf.scalar(rule.lr), step: tf.scalar(slots.step + 1) };
       const full = (x: tf.Tensor) => x.rank ? x : tf.mul(tf.onesLike(weight), x);
       const fresh = full(runFormula(rule.state, args));
       const proposed = full(runFormula(rule.update, { ...args, state: fresh }));
+      const scaled = guard?.scaleUpdate(weight.name, weight, proposed) ?? proposed;
       return {
-        data: snapshot(guard?.protect(weight.name, proposed) ?? proposed, id),
+        data: snapshot(guard?.protect(weight.name, scaled) ?? scaled, id),
         state: snapshot(guard?.protect(weight.name, fresh, state) ?? fresh, id),
       };
     }));

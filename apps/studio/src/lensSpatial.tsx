@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { Heat, Measure, Slider, bounds, clamp, fmt, signColor, slot, useIndex, type LensProps, type Values } from './lensShared';
 
-type Spatial = Extract<LensProps['layer'], {stride: number}> |
+type Spatial = Extract<LensProps['layer'], {stride: number; padding:string}> |
   { type: 'globalavgpool1d' | 'globalavgpool2d' };
 
 function channelMap(data: Values, length: number, channels: number, channel: number) {

@@ -7,9 +7,13 @@
  * it in the middle of the visible workspace.
  */
 import * as Blockly from 'blockly';
+import { WORKSHOP_CATEGORIES, workshopShadow } from './workshopBlocks';
+import { OBJECTIVE_CATEGORY, objectiveShadow } from './objectiveBlocks';
+import { MATH_LAYER_CATEGORY, mathLayerShadow } from './mathLayerBlocks';
 import { advancedShadow } from './advancedBlocks';
 import { MANUAL_CATEGORIES, manualShadow } from './manualBlocks';
 import { visualShadow } from './visualBlocks';
+import { newModuleBlock } from './moduleBlocks';
 import { newComponentBlock } from './componentBlocks';
 import { imageShadow } from './imageBlocks';
 import { composerShadow, GRAPH_CATEGORY, FIT_CATEGORY, INSPECT_CATEGORY } from './composerBlocks';
@@ -48,6 +52,9 @@ type BlockState = Blockly.serialization.blocks.State;
 
 function shadow(type: string, name: string, checks: string[] | null): BlockState | undefined {
   if (MANUAL_CATEGORIES.some(c => c.blocks.includes(type))) return manualShadow(type, name);
+  if (MATH_LAYER_CATEGORY.blocks.includes(type)) return mathLayerShadow(type, name);
+  if (OBJECTIVE_CATEGORY.blocks.includes(type)) return objectiveShadow(type, name);
+  if (WORKSHOP_CATEGORIES.some(c => c.blocks.includes(type))) return workshopShadow(type, name);
   if (isAdvancedBlock(type) || ['gradflow_pad_sequences', 'gradflow_sequence_lengths', 'gradflow_sequence_mask'].includes(type)) {
     return advancedShadow(type, name);
   }
@@ -94,7 +101,7 @@ function shadow(type: string, name: string, checks: string[] | null): BlockState
 // variable IDs from a preview workspace into the user's project.
 const templates = new Map<string, BlockState>();
 export function paletteBlock(type: string): BlockState {
-  const component = newComponentBlock(type);
+  const component = newModuleBlock(type) ?? newComponentBlock(type);
   if (component) return component;
   const cached = templates.get(type);
   if (cached) return structuredClone(cached);
@@ -134,7 +141,7 @@ export function spawnBlock(
 ): string | null {
   try {
     Blockly.Events.setGroup(true);
-    const svg = Blockly.serialization.blocks.append(state ?? newComponentBlock(type, workspace) ?? paletteBlock(type), workspace, { recordUndo: true }) as Blockly.BlockSvg;
+    const svg = Blockly.serialization.blocks.append(state ?? newModuleBlock(type, workspace) ?? newComponentBlock(type, workspace) ?? paletteBlock(type), workspace, { recordUndo: true }) as Blockly.BlockSvg;
     const block = svg;
     let x: number;
     let y: number;

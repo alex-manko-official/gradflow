@@ -2,6 +2,7 @@ import * as tf from '@tensorflow/tfjs-core';
 import type { LayersModel } from '@tensorflow/tfjs-layers';
 import { weightSlots } from './engine';
 import { GradflowError, type Model } from './ir';
+import { connections, networkLayers } from './nativeNetwork';
 
 type Mask = Record<string, number[]>;
 type Slots = ReturnType<typeof weightSlots>;
@@ -72,23 +73,47 @@ interface Lock {
   mask: tf.Tensor;
 }
 
+/** A disabled head can share an encoder with other heads. Only protect weights
+ * unreachable from all enabled outputs, including buffers updated on forward. */
+function disabledLayers(model: Model, net: LayersModel) {
+  const weights = model.compile?.lossWeights;
+  if (!weights?.includes(0)) return;
+  const { outputs, parents } = connections(model);
+  const seen = new Set<number>();
+  const visit = (n: number) => {
+    if (n < 0 || seen.has(n)) return;
+    seen.add(n);
+    parents[n].forEach(visit);
+  };
+  outputs.forEach((n, i) => { if (weights[i]) visit(n); });
+  const layers = networkLayers(net);
+  const enabled = new Set([...seen].map(i => layers[i]));
+  return layers.map(layer => !enabled.has(layer));
+}
+
 /** One scope per fit epoch or manual operation. No masks or snapshots are kept on the GPU between calls. */
 export function freezeScope(model: Model, net: LayersModel) {
-  if (!model.frozen || !Object.keys(model.frozen).length) return;
+  const { clipNorm, layerRates } = model.training ?? {};
+  const disabled = disabledLayers(model, net);
+  if (!model.frozen && !layerRates && !clipNorm && !disabled) return;
   const slots = weightSlots(net);
   checkMask(model.frozen, slots);
   const locked = new Map<string, Lock>();
+  const rates = new Map<string, { variable: Slots[number]['variable']; scale: number }>();
   const dispose = () => {
     for (const { original, mask } of locked.values()) { original.dispose(); mask.dispose(); }
     locked.clear();
   };
   try {
-    for (const [key, indices] of Object.entries(model.frozen)) {
-      if (!indices.length) continue;
-      const variable = slots[Number(key)].variable;
+    for (const [key, { layer, variable }] of slots.entries()) {
+      const indices = model.frozen?.[key];
+      const scale = disabled?.[layer] ? 0 : layerRates?.[layer] ?? 1;
       const tensor = variable.read() as tf.Variable;
+      if (scale > 0 && scale !== 1 && variable.trainable) rates.set(tensor.name, { variable, scale });
+      if (scale && !indices?.length) continue;
       const bits = new Uint8Array(tensor.size);
-      for (const n of indices) bits[n] = 1;
+      if (!scale) bits.fill(1);
+      else if (indices) for (const n of indices) bits[n] = 1;
       const snapshot = tf.tidy(() => ({ original: tensor.clone(), mask: tf.tensor(bits, tensor.shape, 'bool') }));
       locked.set(tensor.name, { variable, ...snapshot });
     }
@@ -100,6 +125,16 @@ export function freezeScope(model: Model, net: LayersModel) {
   }
   function gradient(name: string, value: tf.Tensor) {
     return locked.has(name) ? protect(name, value, tf.zerosLike(value)) : value;
+  }
+  function clip(grads: tf.Tensor[]) {
+    if (!clipNorm) return grads;
+    const norm = tf.sqrt(tf.addN(grads.map(g => tf.sum(tf.square(g)))));
+    const factor = tf.div(clipNorm, tf.maximum(clipNorm, norm));
+    return grads.map(g => tf.mul(g, factor));
+  }
+  function scaleUpdate(name: string, before: tf.Tensor, after: tf.Tensor) {
+    const scale = rates.get(name)?.scale;
+    return scale === undefined ? after : tf.add(before, tf.mul(tf.sub(after, before), scale));
   }
   function restore() {
     tf.tidy(() => {
@@ -117,15 +152,22 @@ export function freezeScope(model: Model, net: LayersModel) {
   const apply = optimizer.applyGradients;
   optimizer.applyGradients = function (grads) {
     tf.tidy(() => {
-      const masked = Array.isArray(grads)
-        ? grads.map(({ name, tensor }) => ({ name, tensor: gradient(name, tensor) }))
-        : Object.fromEntries(Object.entries(grads).map(([name, value]) => [name, gradient(name, value)]));
-      try { apply.call(this, masked); }
+      const list = Array.isArray(grads) ? grads : Object.entries(grads).map(([name, tensor]) => ({ name, tensor }));
+      const values = clip(list.map(({ name, tensor }) => gradient(name, tensor)));
+      // Scaling gradients would cancel under Adam's normalization. Scale the
+      // resulting parameter deltas instead, including decoupled weight decay.
+      const previous = [...rates.entries()].map(([name, { variable }]) => ({ name, variable, before: variable.read().clone() }));
+      try {
+        apply.call(this, list.map(({ name }, i) => ({ name, tensor: values[i] })));
+        for (const { variable, before, name } of previous) {
+          variable.write(scaleUpdate(name, before, variable.read()));
+        }
+      }
       finally { restore(); }
     });
   };
   return {
-    gradient, protect, restore,
+    gradient, protect, restore, clip, scaleUpdate,
     release() {
       if (descriptor) Object.defineProperty(optimizer, 'applyGradients', descriptor);
       else Reflect.deleteProperty(optimizer, 'applyGradients');

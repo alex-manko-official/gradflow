@@ -1,6 +1,6 @@
 import * as tf from '@tensorflow/tfjs-core';
 import type { LayersModel } from '@tensorflow/tfjs-layers';
-import { GradflowError, isDataset, isModel, isReport, toNumber,
+import { GradflowError, isDataset, isModel, isReport, isTensor, toNumber,
   type Model, type Report, type Value, type Dataset } from './ir';
 import { batches, type Batches } from './graph';
 import { seededRandom, shuffleDataset } from './datasets';
@@ -9,6 +9,8 @@ import type { TrainOptions } from './engine';
 import { checkFileName } from './files';
 import { installOptimizer, optimizerState, type OptimizerState } from './optimizerState';
 import { freezeScope, validateFrozen } from './freeze';
+import { weightLinks } from './components';
+import { controlledFit, controlledEpoch, scoreBatch } from './objectives';
 
 export const MAX_HISTORY_EPOCHS = 100_000;
 
@@ -16,6 +18,9 @@ export const monitors = ['val_loss', 'val_acc', 'loss', 'acc'] as const;
 type Monitor = typeof monitors[number];
 export type Schedule = { kind: 'step' | 'exponential' | 'plateau' | 'cosine'; factor: number; period: number; minimum: number; monitor: Monitor };
 export interface TrainingPlan {
+  clipNorm?: number;
+  accumulate?: number;
+  layerRates?: number[];
   validationSeed?: number;
   validation?: { x: Batches; y: Batches } | number;
   stopping?: { monitor: Monitor; patience: number; delta: number; restore: boolean };
@@ -50,7 +55,36 @@ export function configureTraining(block: AstBlock, input: Input) {
     const n = num(name, fallback);
     return Number.isInteger(n) && n >= 1 ? n : fail('Choose a positive whole number of epochs.');
   };
-  if (type === 'gradflow_fit_validation') {
+  const nonNegative = (name: string, fallback: number) => {
+    const n = num(name, fallback);
+    return Number.isFinite(n) && n >= 0 ? n : fail('Choose a non-negative ' + name.toLowerCase() + '.');
+  };
+  if (type === 'gradflow_fit_weight') {
+    if (!model.compile) return fail('Compile the model before setting output loss weights.');
+    const width = model.graph?.outputs.length ?? 1;
+    const index = num('INDEX', 1);
+    if (!Number.isInteger(index) || index < 1 || index > width) fail('Choose an output from 1 to ' + width + '.');
+    const lossWeights = model.compile.lossWeights?.slice() ?? Array<number>(width).fill(1);
+    lossWeights[index - 1] = nonNegative('WEIGHT', 1);
+    model.compile = { ...model.compile, lossWeights };
+  } else if (type === 'gradflow_fit_gradient') {
+    const steps = num('ACCUMULATE', 1);
+    if (!Number.isSafeInteger(steps) || steps < 1) fail('Accumulate a positive whole number of batches.');
+    plan.clipNorm = nonNegative('CLIP', 1);
+    plan.accumulate = steps;
+  } else if (type === 'gradflow_fit_group') {
+    const first = num('FIRST', 1), last = num('LAST', 1);
+    const count = model.layers.length;
+    if (!Number.isInteger(first) || !Number.isInteger(last) || first < 1 || first > last || last > count) {
+      fail('Choose a range from layer 1 to ' + count + ' in order.');
+    }
+    const scale = nonNegative('SCALE', 0.1);
+    const rates = plan.layerRates?.slice() ?? Array<number>(count).fill(1);
+    const links = weightLinks(model);
+    const selected = new Set<number>();
+    for (let i = first - 1; i < last; i++) selected.add(links?.[i] ?? i);
+    plan.layerRates = rates.map((old, i) => selected.has(links?.[i] ?? i) ? scale : old);
+  } else if (type === 'gradflow_fit_validation') {
     const percent = num('PERCENT', 20);
     if (percent <= 0 || percent >= 100) fail('Choose a validation percentage between 0 and 100.');
     plan.validation = percent / 100;
@@ -66,6 +100,10 @@ export function configureTraining(block: AstBlock, input: Input) {
     plan.checkpoint = { name, monitor };
   } else if (type === 'gradflow_fit_reset') {
     model.training = undefined;
+    if (model.compile?.lossWeights) {
+      const { lossWeights, ...compile } = model.compile;
+      model.compile = compile;
+    }
   } else {
     const kind = type.slice('gradflow_fit_'.length) as Schedule['kind'];
     if (!['step', 'exponential', 'plateau', 'cosine'].includes(kind)) fail('Unknown learning rate schedule.');
@@ -103,6 +141,18 @@ export function splitThree(ds: Dataset, validation: number, test: number, id?: s
 
 export function trainingValue(block: AstBlock, input: Input, last?: Report): Value {
   const { id, type } = block;
+  if (type === 'gradflow_mask_targets') {
+    const targets = input('TARGETS'), mask = input('MASK');
+    if (!isTensor(targets) || !isTensor(mask) || targets.shape.join() !== mask.shape.join()) {
+      throw new GradflowError('Use target and mask tensors with matching shapes.', { blockId: id });
+    }
+    if (!mask.data.every(n => n === 0 || n === 1)) {
+      throw new GradflowError('Use 1 to keep a target and 0 to ignore it.', { blockId: id });
+    }
+    const data = targets.data.slice();
+    for (let i = 0; i < data.length; i++) if (!mask.data[i]) data[i] = -1;
+    return { ...targets, data };
+  }
   if (type === 'gradflow_three_way') {
     const ds = input('DATASET');
     if (!isDataset(ds)) throw new GradflowError('Connect a dataset to split.', { blockId: id });
@@ -164,6 +214,7 @@ export async function fitNetwork(
     while (validationLosses.length < start) { validationLosses.push(NaN); validationAccs.push(NaN); }
   }
   const initial = model.compile!.lr;
+  const controlled = controlledFit(model, ys, validation?.[1]);
   const notify = async (epoch: number, info: EpochInfo) => {
     if (!opts.beforeEpochReport) return;
     const previous = model.status;
@@ -222,17 +273,22 @@ export async function fitNetwork(
       }
       if (i > 0 && (schedule || i === start)) setRate(seq.optimizer, rate);
       const guard = freezeScope(model, seq);
-      let result: Awaited<ReturnType<LayersModel['fit']>>;
+      let loss: number, acc: number, valLoss = NaN, valAcc = NaN;
       try {
-        result = await seq.fit(xs, ys, { epochs: 1, batchSize, shuffle: true, verbose: 0,
-          ...(validation && ys.length === 1 && { validationData: validation }) });
+        if (controlled) {
+          ({ loss, acc } = controlledEpoch(model, seq, xs, ys, batchSize, opts.blockId));
+          if (validation) ({ loss: valLoss, acc: valAcc } = scoreBatch(model, seq, ...validation));
+        } else {
+          const result = await seq.fit(xs, ys, { epochs: 1, batchSize, shuffle: true, verbose: 0,
+            ...(validation && ys.length === 1 && { validationData: validation }) });
+          const logs = result.history;
+          loss = Number(logs.loss?.[0]);
+          valLoss = validation && ys.length > 1 ? totalLoss(seq, ...validation) : Number(logs.val_loss?.[0]);
+          const metric = ys.length === 1 && model.classNames ? seq.metricsNames[1] : undefined;
+          acc = metric ? Number(logs[metric]?.[0]) : NaN;
+          valAcc = metric ? Number(logs['val_' + metric]?.[0]) : NaN;
+        }
       } finally { guard?.release(); }
-      const logs = result.history;
-      const loss = Number(logs.loss?.[0]);
-      const valLoss = validation && ys.length > 1 ? totalLoss(seq, ...validation) : Number(logs.val_loss?.[0]);
-      const metric = ys.length === 1 && model.classNames ? seq.metricsNames[1] : undefined;
-      const acc = metric ? Number(logs[metric]?.[0]) : NaN;
-      const valAcc = metric ? Number(logs['val_' + metric]?.[0]) : NaN;
       if (!Number.isFinite(loss) || (validation && !Number.isFinite(valLoss))) fail('Training loss is not finite. Lower the learning rate or scale the inputs.');
       losses.push(loss);
       accs.push(acc);

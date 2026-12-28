@@ -10,6 +10,7 @@ import { pickBlock } from './interpreter';
 import { arity, pairCount } from './language';
 import { networkCompile, networkExpression } from './networkPython';
 import { sequentialCount } from './network';
+import { workshopPython } from './workshop';
 import { advancedPython } from './advancedLayers';
 import { manualPython } from './manualPython';
 import { imagePython } from './images';
@@ -53,6 +54,22 @@ class PyEmitter {
       this.line('module = ' + body.replaceAll('\n', '\n    '));
       this.line('if shared: _instances["module"] = module');
       this.line('return module');
+      this.indent--;
+      this.line('');
+    }
+    for (const def of this.state.blocks?.blocks ?? []) {
+      if (def.type !== 'gradflow_module_define') continue;
+      this.imports.add('helpers');
+      const width = Number(def.fields?.DEFAULT_WIDTH ?? 8);
+      this.line('@graph_module');
+      this.line('def ' + this.moduleName(def) + '(*_ports, _width=' + width + '):');
+      this.indent++;
+      this.line('_width = _width or _ports[0].shape[-1]');
+      for (let local = pickBlock(def.inputs?.BODY); local; local = local.next?.block ?? null) {
+        const target = this.varField(local.fields?.[local.type === 'gradflow_set' ? 'NAME' : 'VAR'], 'x');
+        this.line(target + ' = ' + this.expr(pickBlock(local.inputs?.VALUE)));
+      }
+      this.line('return ' + this.expr(pickBlock(def.inputs?.RESULT)));
       this.indent--;
       this.line('');
     }
@@ -129,6 +146,10 @@ class PyEmitter {
 
   private componentName(block: AstBlock) {
     return 'component_' + this.varName(String(block.fields?.NAME ?? 'Feature block').trim());
+  }
+
+  private moduleName(block: AstBlock) {
+    return 'module_' + this.varName(String(block.fields?.NAME ?? 'Residual').trim());
   }
 
   private varName(name: string): string {
@@ -547,12 +568,31 @@ class PyEmitter {
     const field = (n: string, d = '') => String(b.fields?.[n] ?? d);
     const inp = (n: string) => pickBlock(b.inputs?.[n]);
     const expr = (child: AstBlock | null) => this.expr(child);
+    if (b.type === 'gradflow_module_width') return '_width';
+    if (b.type === 'gradflow_module_port') return '_ports[' + (Number(field('INDEX', '1')) - 1) + ']';
+    if (b.type === 'gradflow_module_output') return expr(inp('SOURCE')) + '[' + (Number(field('INDEX', '1')) - 1) + ']';
+    if (b.type.startsWith('gradflow_module_')) {
+      this.imports.add('helpers');
+      const source = expr(inp('SOURCE'));
+      const options = (inp('WIDTH') ? ', width=' + expr(inp('WIDTH')) : '') +
+        ', shared=' + (field('WEIGHTS') === 'shared' ? 'True' : 'False');
+      const name = this.moduleName(b);
+      if (b.type === 'gradflow_module_scan') {
+        return 'scan_cell(' + name + ', ' + source + ', initial=' + expr(inp('STATE')) +
+          ', mask=' + expr(inp('MASK')) + ', return_mode=' + JSON.stringify(field('RETURN', 'last')) +
+          ', detach=' + (field('DETACH').toLowerCase() === 'true' ? 'True' : 'False') + options + ')';
+      }
+      if (b.type === 'gradflow_module_repeat') {
+        return 'repeat_module(' + name + ', ' + source + ', times=' + expr(inp('TIMES')) + options + ')';
+      }
+      return name + '(' + source + options + ')';
+    }
     if (b.type === 'gradflow_component_width') return 'width';
     if (b.type === 'gradflow_component') {
       const width = inp('WIDTH');
       return `${this.componentName(b)}(${width ? this.expr(width) : '8'}, shared=${field('WEIGHTS') === 'shared' ? 'True' : 'False'})`;
     }
-    const extra = manualPython(b, expr) ?? composerPython(b, expr) ?? advancedPython(b, expr) ?? imagePython(b, expr);
+    const extra = manualPython(b, expr) ?? composerPython(b, expr) ?? workshopPython(b, expr) ?? advancedPython(b, expr) ?? imagePython(b, expr);
     if (extra !== undefined) {
       this.imports.add('helpers');
       this.imports.add('torch');

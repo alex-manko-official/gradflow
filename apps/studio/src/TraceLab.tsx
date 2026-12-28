@@ -6,9 +6,11 @@ import type { LabMode } from './NetworkWorkbench';
 import NeuronMap from './NeuronMap';
 import ParameterGrid from './ParameterGrid';
 import LayerLens from './LayerLens';
+import TransferPanel from './TransferPanel';
+import type { StudioFile } from './fileLibrary';
 
 type Props={ trace:WeightTrace; mode:LabMode; show:(mode:LabMode)=>void; busy:boolean;
-  onDirty:(value:boolean)=>void; save:(text:string, trace:WeightTrace, custom?:Tensor[])=>Promise<void> };
+  files:StudioFile[]; onDirty:(value:boolean)=>void; save:(text:string, trace:WeightTrace, custom?:Tensor[],transfer?:boolean)=>Promise<void> };
 type Draft={weights:ModelWeight[]; frozen:Model['frozen']};
 function fmt(n?:number) {
   return n==null||!Number.isFinite(n)?'—':Math.abs(n)<0.0001 && n!==0?n.toExponential(3):String(+n.toPrecision(6));
@@ -33,7 +35,7 @@ function rawText(ts:Tensor[]) {
   return ts.map(t=>Array.from(t.data.slice(0,t.data.length/t.shape[0]),n=>String(n)).join(', '));
 }
 
-export default function TraceLab({trace,mode,show,busy,onDirty,save}:Props){
+export default function TraceLab({trace,mode,show,busy,onDirty,save,files}:Props){
   const {model,frames}=trace;
   const graph=connections(model);
   const [picked,pick]=useState<WeightFrame>();
@@ -47,6 +49,7 @@ export default function TraceLab({trace,mode,show,busy,onDirty,save}:Props){
   const [cell,selectCell]=useState(0);
   const [draft,edit]=useState<Draft>();
   const [saving,setSaving]=useState(false);
+  const [transfer,openTransfer]=useState(false);
   const [error,warn]=useState('');
   const [objective,setObjective]=useState(-1);
   const [unit,setUnit]=useState<number>();
@@ -155,10 +158,13 @@ export default function TraceLab({trace,mode,show,busy,onDirty,save}:Props){
         <b>Prediction</b> {before&&before!==predictions&&<s>{before}</s>} <strong>{predictions}</strong>
       </div>}
       <div className="lab-buttons">
+        {matrix&&<button disabled={blocked||!weights.length} onClick={()=>openTransfer(true)}>Transfer weights</button>}
         {draft&&<button disabled={saving} onClick={cancel}>Discard edits</button>}
         <button className="lab-commit" disabled={blocked||!weights.length} onClick={commit}>{saving?'Saving…':'Save copy'}</button>
       </div>
     </div>
+    {transfer&&<TransferPanel model={model} weights={weights} frozen={frozen} files={files} title={trace.name+' · '+time+' '+frame.epoch}
+      save={text=>save(text,trace,custom,true)} close={()=>openTransfer(false)}/>}
     {inputFields&&<div className="lab-inputs">{inputFields.map((v,i)=><label key={i}>Input {i+1} · [{graph.inputs[i].join(' × ')}]
       <textarea rows={2} value={v} onChange={e=>fields(inputFields.map((s,k)=>k===i?e.target.value:s))}/></label>)}
       <button onClick={testInput}>Predict</button></div>}

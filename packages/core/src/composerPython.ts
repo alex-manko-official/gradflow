@@ -14,6 +14,7 @@ export function composerPython(block: AstBlock, expr: Expr): string | undefined 
     case 'auto_shape': return 'sample_shape_of(' + arg('DATA') + ')';
     case 'auto_size': return 'infer_size(' + arg('DATA') + ', ' + JSON.stringify(block.fields?.MODE ?? 'output') + ')';
     case 'graph_input': return 'Input(sample_shape(' + arg('SHAPE') + '))';
+    case 'mask_targets': return arg('TARGETS') + '.masked_fill(~' + arg('MASK') + '.bool(), -1)';
     case 'graph_apply': return arg('LAYER') + '(' + arg('SOURCE') + ')';
     case 'graph_pair': return '[' + arg('A') + ', ' + arg('B') + ']';
     case 'graph_attention': return arg('LAYER') + '(' + ['Q','K','V'].map(k => arg(k)).join(', ') + ')';
@@ -32,7 +33,7 @@ export function composerPython(block: AstBlock, expr: Expr): string | undefined 
     case 'layer_values': return 'layer_parameter(' + arg('MODEL') + ', ' + index() + ', ' + JSON.stringify(block.fields?.KEY ?? 'weights') + ')';
     case 'layer_activation': return 'layer_output(' + arg('MODEL') + ', ' + index() + ', ' + arg('X') + ')';
     case 'predict_head': return 'predict_heads(' + arg('MODEL') + ', ' + arg('X') + ')[' + index() + ']';
-    case 'accuracy_head': return '(predict_heads(' + arg('MODEL') + ', ' + arg('X') + ')[' + index() + '].argmax(1) == ' + arg('Y') + ').float().mean().item()';
+    case 'accuracy_head': return 'masked_accuracy(predict_heads(' + arg('MODEL') + ', ' + arg('X') + ')[' + index() + '].argmax(-1), ' + arg('Y') + ', ignore_index=-1)';
     case 'confusion_head': return 'confusion_matrix(' + arg('MODEL') + ', ' + arg('X') + ', ' + arg('Y') + ', output=' + index() + ')';
   }
 }
@@ -43,6 +44,10 @@ export function optionPython(block: AstBlock, expr: Expr, options: string) {
   const mode = monitor.includes('acc') ? '"max"' : '"min"';
   const scheduler = options + '["scheduler"] = optim.lr_scheduler.';
   switch (block.type) {
+    case 'gradflow_fit_weight': return options + '.setdefault("loss_weights", {})[' + arg('INDEX') + ' - 1] = ' + arg('WEIGHT');
+    case 'gradflow_fit_gradient': return options + '.update(clip_norm=' + arg('CLIP') + ', accumulation_steps=' + arg('ACCUMULATE') + ')';
+    case 'gradflow_fit_group': return options + '.setdefault("layer_rates", {}).update(dict.fromkeys(range(' +
+      arg('FIRST') + ' - 1, ' + arg('LAST') + '), ' + arg('SCALE') + '))';
     case 'gradflow_fit_validation': return options + '["validation_split"] = ' + arg('PERCENT') + ' / 100';
     case 'gradflow_fit_holdout': return options + '["validation"] = (' + arg('X') + ', ' + arg('Y') + ')';
     case 'gradflow_fit_stopping': return options + '["early_stopping"] = EarlyStopping(monitor=' + monitor + ', patience=' + arg('PATIENCE') +

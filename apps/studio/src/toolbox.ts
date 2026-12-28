@@ -1,10 +1,12 @@
 import { CATEGORIES, type CategoryDef } from './blocks';
 import { paletteBlock } from './spawn';
+import { reusableModules } from './moduleBlocks';
 import { reusableComponents } from './componentBlocks';
 import * as Blockly from 'blockly';
 
 /** Rebuild variable reporters and function calls from the active project on demand. */
 export function registerProjectToolbox(ws: Blockly.WorkspaceSvg) {
+  ws.registerToolboxCategoryCallback('GF_MODULES', reusableModules);
   ws.registerToolboxCategoryCallback('GF_COMPONENTS', reusableComponents);
   ws.registerButtonCallback('GF_NEW_VARIABLE', () => {
     Blockly.Variables.createVariableButtonHandler(ws, () => ws.getToolbox()?.refreshSelection());
@@ -49,7 +51,7 @@ export function buildPaletteToolbox(categories: CategoryDef[] = CATEGORIES) {
       colour: cat.colour,
       tooltip: cat.hint,
       cssconfig: { icon: `gf-cat-dot gf-cat-${cat.id}` },
-      ...(cat.id === 'variables' || cat.id === 'functions' || cat.id === 'components'
+      ...(cat.id === 'variables' || cat.id === 'functions' || cat.id === 'components' || cat.id === 'modules'
         ? { custom: 'GF_' + cat.id.toUpperCase() }
         : { contents: cat.blocks.map((type) => ({ kind: 'block', ...paletteBlock(type) })) }),
     })),

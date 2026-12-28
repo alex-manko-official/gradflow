@@ -30,6 +30,12 @@ export function connections(model: Model) {
   };
 }
 
+/** Classification losses, prediction and the sample probe must agree on logits vs probabilities. */
+export function outputActivation(spec: LayerSpec) {
+  if (spec.type === 'op_softmax' || spec.type === 'op_masked_softmax') return 'softmax';
+  return spec.type === 'activation' ? spec.name : undefined;
+}
+
 function nativeLayer(spec: LayerSpec, shape: number[], first: boolean) {
   const options = first ? { inputShape: shape } : {};
   switch (spec.type) {
@@ -69,7 +75,10 @@ export function wireModel(model: Model, classes: number, blockId?: string): tfl.
     const id = model.layerIds?.[i] ?? blockId;
     const { shape, params } = inferLayer(spec, sources, id);
     incoming.push(sources);
-    if (checkWeightLink(links, i, specs, incoming, id) === undefined) parameters += params;
+    if (checkWeightLink(links, i, specs, incoming, id) === undefined) {
+      // Frozen parameters occupy memory too, but are omitted from trainable parameter counts.
+      parameters += spec.type === 'op_parameter' ? checkedSize(shape, id) : params;
+    }
     if (checkedSize(shape, id) > 1_000_000 || parameters > 5_000_000) {
       throw new GradflowError('This network is too large for the browser. Reduce the layer width or input size.', { blockId: id });
     }
@@ -80,14 +89,19 @@ export function wireModel(model: Model, classes: number, blockId?: string): tfl.
     const width = loss === 'crossentropy' ? model.headClasses?.[i]?.length || classes : 1;
     const result = shapes[index];
     const last = specs[index];
-    if (last.type === 'activation' && ((loss === 'bce' && last.name !== 'sigmoid') ||
-        (loss === 'crossentropy' && last.name !== 'softmax'))) {
+    const activation = outputActivation(last);
+    if (loss === 'crossentropy' && last.type === 'op_softmax' && last.axis !== -1 && last.axis !== result.length - 1) {
+      throw new GradflowError('CrossEntropy needs Softmax along the last axis (−1).', { blockId: model.layerIds?.[index] ?? blockId });
+    }
+    if (activation && ((loss === 'bce' && activation !== 'sigmoid') ||
+        (loss === 'crossentropy' && activation !== 'softmax'))) {
       throw new GradflowError('Output ' + (i + 1) + ' needs logits or a final ' + (loss === 'bce' ? 'Sigmoid.' : 'Softmax.'), {
         blockId: model.layerIds?.[index] ?? blockId,
         hint: 'Use the Dense output directly or change the final activation.',
       });
     }
-    if ((!model.graph || loss === 'bce' || loss === 'crossentropy') && (result.length !== 1 || result[0] !== width)) {
+    const classification = loss === 'bce' || loss === 'crossentropy';
+    if (classification ? result.at(-1) !== width : !model.graph && (result.length !== 1 || result[0] !== width)) {
       throw new GradflowError('Output ' + (i + 1) + ' needs [' + width + '], got [' + result + '].', {
         blockId: model.layerIds?.[index] ?? blockId, hint: 'Use Flatten or global pooling before the final Dense layer.',
       });

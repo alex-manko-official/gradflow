@@ -6,6 +6,10 @@ import { GradflowError, isDictionary, toNumber, type Dictionary, type Value } fr
 import { checkedSize } from './tensor';
 import { codeOf, parseFormula, runFormula, type FormulaCode } from './formula';
 import type { AstBlock } from './interpreter';
+import { createMathLayer, isMathLayer, mathLabels, mathLayout, mathPython, mathValue,
+  parseMathLayer, type MathLayer } from './mathLayers';
+import { createSpatialLayer, isSpatialLayer, spatialLabels, spatialLayout, spatialPython, spatialValue,
+  parseSpatialLayer, type SpatialLayer } from './spatialLayers';
 
 type Padding = 'valid' | 'same';
 type Convolution = {
@@ -27,11 +31,12 @@ type Attention = { type: 'attention' | 'self_attention' } | { type: 'multihead_a
 type Custom = { type: 'formula_activation'; formula: FormulaCode } |
   { type: 'masked_attention'; heads: number; causal: boolean } | { type: 'masked_mean' };
 export type AdvancedLayer =
-  | Convolution | Pool | Recurrent | Attention | Custom
+  | Convolution | Pool | Recurrent | Attention | Custom | MathLayer | SpatialLayer
   | { type: 'embedding'; vocab: number; dim: number }
   | { type: 'globalavgpool1d' | 'globalavgpool2d' | 'positional_encoding' | 'layernorm' };
 
 const labels: Record<AdvancedLayer['type'], string> = {
+  ...mathLabels, ...spatialLabels,
   formula_activation: 'Custom activation', masked_attention: 'Masked attention', masked_mean: 'Masked mean',
   conv1d: 'Conv1D', conv2d: 'Conv2D', maxpool1d: 'MaxPool1D', maxpool2d: 'MaxPool2D',
   avgpool1d: 'AvgPool1D', avgpool2d: 'AvgPool2D', globalavgpool1d: 'GlobalAvgPool1D',
@@ -48,6 +53,8 @@ export function isAdvancedLayer(v: unknown): v is AdvancedLayer {
 export function advancedName(l: AdvancedLayer): string {
   const name = labels[l.type];
   switch (l.type) {
+    case 'op_parameter': return name + '(' + l.name + (l.trainable ? '' : ', frozen') + ')';
+    case 'op_binary': case 'op_reduce': return name + '(' + l.op + ')';
     case 'conv1d': case 'conv2d':
       return `${name}(${l.filters}, k=${l.kernel}, s=${l.stride}, ${l.padding}${l.bias ? '' : ', no bias'})`;
     case 'maxpool1d': case 'maxpool2d': case 'avgpool1d': case 'avgpool2d':
@@ -68,6 +75,8 @@ function ensure(condition: unknown, message: string, hint?: string): asserts con
 /** Rebuild a canonical object from the whitelist. Unknown config is never forwarded to TF.js. */
 export function parseAdvancedLayer(raw: unknown): AdvancedLayer {
   ensure(isAdvancedLayer(raw) && !Array.isArray(raw), 'Unknown advanced layer.');
+  if (isMathLayer(raw)) return parseMathLayer(raw);
+  if (isSpatialLayer(raw)) return parseSpatialLayer(raw);
   const source: Record<string, unknown> = raw;
   const type = raw.type;
   const name = labels[type];
@@ -120,6 +129,8 @@ const count = (shape: number[]) => shape.reduce((a, b) => a * b, 1);
 /** Infer weights in the same order used by Layer.weights, including recurrent gates. */
 function layout(layer: AdvancedLayer, inputs: number[][]) {
   const l = parseAdvancedLayer(layer);
+  if (isMathLayer(l)) return mathLayout(l, inputs);
+  if (isSpatialLayer(l)) return spatialLayout(l, inputs);
   const name = labels[l.type];
   if (l.type === 'masked_attention' || l.type === 'masked_mean') {
     ensure(inputs.length === 2 || (l.type === 'masked_attention' && inputs.length === 4),
@@ -398,6 +409,8 @@ class SequenceLayer extends tfl.layers.Layer {
 /** Input rank and parameter limits are checked by advancedShape before graph construction. */
 export function createAdvancedLayer(layer: AdvancedLayer): tfl.layers.Layer {
   const l = parseAdvancedLayer(layer);
+  if (isMathLayer(l)) return createMathLayer(l);
+  if (isSpatialLayer(l)) return createSpatialLayer(l);
   switch (l.type) {
     case 'conv1d': case 'conv2d': {
       const config = {
@@ -507,6 +520,8 @@ export function advancedValue(block: AstBlock, input: Input): Value {
     }
   }
   const type = block.type.slice('gradflow_'.length);
+  if (Object.hasOwn(mathLabels, type)) return mathValue(block, input);
+  if (Object.hasOwn(spatialLabels, type)) return spatialValue(block, input);
   const number = (key: string) => toNumber(input(key, defaults(type, key)), block.id, key.toLowerCase());
   const fields = block.fields;
   const padding = fields?.PADDING ?? (type.includes('pool') ? 'valid' : 'same');
@@ -541,6 +556,8 @@ export function advancedValue(block: AstBlock, input: Input): Value {
 export function advancedPython(block: AstBlock, expr: (b: AstBlock | null) => string): string | undefined {
   if (!isAdvancedBlock(block.type)) return undefined;
   const type = block.type.slice('gradflow_'.length);
+  if (Object.hasOwn(mathLabels, type)) return mathPython(block, expr);
+  if (Object.hasOwn(spatialLabels, type)) return spatialPython(block, expr);
   const arg = (key: string) => {
     const raw = block.inputs?.[key] as { block?: AstBlock; shadow?: AstBlock } | undefined;
     const value = raw?.block ?? raw?.shadow;

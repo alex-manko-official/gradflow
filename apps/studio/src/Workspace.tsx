@@ -3,6 +3,7 @@ import * as Blockly from 'blockly';
 import { defineGradflowBlocks } from './blocks';
 import { buildPaletteToolbox, registerProjectToolbox } from './toolbox';
 import { defineTheme } from './theme';
+import { moduleMenu } from './moduleBlocks';
 import { componentMenu } from './componentBlocks';
 import ComponentDialog from './ComponentDialog';
 
@@ -70,6 +71,7 @@ export default function Workspace({ onWorkspaceReady, onHandle, onChanged }: Pro
       });
       wsRef.current = ws;
       registerProjectToolbox(ws);
+      const unregisterModules = moduleMenu(ws);
       const unregisterComponents = componentMenu(ws, setComponentSource);
 
       // Palette flyout shows real Blockly blocks like Scratch's palette. Two
@@ -221,6 +223,7 @@ export default function Workspace({ onWorkspaceReady, onHandle, onChanged }: Pro
 
       return () => {
         unregisterComponents();
+        unregisterModules();
         ws.removeChangeListener(onChange);
         ws.dispose();
         wsRef.current = null;

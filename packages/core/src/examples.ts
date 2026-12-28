@@ -2,6 +2,9 @@
  * Built-in example workspaces. They are plain Blockly workspace JSON, loaded
  * via Blockly.serialization.workspaces.load and saved the same way.
  */
+import { MODULE_EXAMPLES } from './moduleExamples';
+import { WORKSHOP_EXAMPLES } from './workshopExamples';
+import { MATH_EXAMPLES } from './mathExamples';
 import type { AstBlock, WorkspaceState } from './interpreter';
 import { ADVANCED_EXAMPLES } from './advancedExamples';
 import { MANUAL_EXAMPLES } from './manualExamples';
@@ -705,4 +708,7 @@ export const EXAMPLES: ExampleInfo[] = [
       blurb: 'Make a neuron subtract two numbers. Set its connections and bias in Network, then test your own inputs.',
       workspace: handWeightsExample,
     },
+  ...MATH_EXAMPLES,
+  ...MODULE_EXAMPLES,
+  ...WORKSHOP_EXAMPLES,
 ];

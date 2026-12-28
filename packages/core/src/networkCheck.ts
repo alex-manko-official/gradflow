@@ -26,6 +26,10 @@ export function ports(node: NetworkNode): string[] {
   if (inputNode(node)) return [];
   const type = opKey(node);
   if (type === 'graph_merge' || type === 'graph_concat') return ['A','B'];
+  if (['op_binary','op_stack','op_matmul'].includes(type)) return ['A','B'];
+  if (type === 'op_gather') return ['X','IDs'];
+  if (type === 'op_where') return ['Mask','A','B'];
+  if (type === 'op_masked_softmax') return ['Scores','Mask'];
   if (type === 'masked_mean') return ['X','Mask'];
   if (type === 'masked_attention') return node.parents.length === 4 ? ['Q','K','V','Mask'] : ['X','Mask'];
   if (node.parents.length === 3) return ['Q','K','V'];
@@ -212,8 +216,14 @@ export function checkNetwork(plan: NetworkPlan): NetworkCheck {
       const shape = result.shape;
       const target = safeFacts(ys[i],plan);
       const classification = loss === 'crossentropy' || loss === 'bce';
-      const expected = loss === 'crossentropy' ? target?.classes || undefined : loss === 'bce' ? 1 : undefined;
-      if (classification && (shape.length !== 1 || (expected && shape[0] !== expected) || (loss === 'crossentropy' && shape[0] < 2))) {
+      const expected = loss === 'crossentropy' && shape.length===1 ? target?.classes || undefined : loss === 'bce' ? 1 : undefined;
+      const classes = shape.at(-1) ?? 0;
+      const prefix = shape.slice(0,-1);
+      const badTarget = target?.target && shape.length>1 && target.target.join()!==prefix.join() &&
+        !(loss==='bce' && target.target.join()===shape.join());
+      if (classification && badTarget) {
+        problem(id,'Expected one label per position ['+prefix+'], received ['+target?.target+'].','Choose matching labels or reduce the sequence or image before classification.');
+      } else if (classification && ((expected && classes !== expected) || (loss === 'crossentropy' && classes < 2))) {
         problem(id,'Output ' + (i+1) + ' has shape [' + shape + ']. Expected ' + (expected ? '[' + expected + '].' : 'one value per class.'),
           shape.length > 1 ? 'Insert Flatten or global pooling before Dense.' : 'Set the final Dense width to Auto or choose matching units.');
       } else if (classification && Object.hasOwn(ACTIVATIONS,opKey(node)) && opKey(node) !== (loss === 'bce' ? 'sigmoid' : 'softmax')) {

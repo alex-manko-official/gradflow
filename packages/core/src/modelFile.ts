@@ -102,6 +102,7 @@ function layersOf(value: unknown): LayerSpec[] {
 function compileOf(value: unknown): CompileSpec {
   const c = object(value);
   fields(c, 'optimizer', 'lr', 'loss', ...(c.headLosses === undefined ? [] : ['headLosses']),
+    ...(c.lossWeights === undefined ? [] : ['lossWeights']),
     ...(c.loss === 'custom' ? ['customLoss'] : []));
   if (c.headLosses !== undefined) {
     check(Array.isArray(c.headLosses) && c.headLosses[0] === c.loss &&
@@ -110,7 +111,11 @@ function compileOf(value: unknown): CompileSpec {
   check(typeof c.optimizer === 'string' && Object.hasOwn(OPTIMIZERS, c.optimizer), 'Unknown optimizer.');
   check(typeof c.loss === 'string' && (c.loss === 'custom' || Object.hasOwn(LOSSES, c.loss)), 'Unknown loss function.');
   check(typeof c.lr === 'number' && Number.isFinite(c.lr) && c.lr > 0, 'Invalid learning rate.');
+  if (c.lossWeights !== undefined) {
+    check(Array.isArray(c.lossWeights) && c.lossWeights.every(w => Number.isFinite(w) && w >= 0), 'Invalid loss weights.');
+  }
   return { optimizer: c.optimizer as OptimizerName, lr: c.lr, loss: c.loss as LossName,
+    ...(c.lossWeights && { lossWeights: c.lossWeights as number[] }),
     ...(c.loss === 'custom' && { customLoss: parseFormula(c.customLoss, 'loss') }),
     ...(c.headLosses ? { headLosses: c.headLosses as LossName[] } : {}) };
 }
@@ -189,6 +194,7 @@ function weightPlan(model: Model): WeightInfo[] {
   }
   const losses = model.compile!.headLosses;
   check(!losses || losses.length === graph.outputs.length, 'Wrong number of output losses.');
+  check(!model.compile!.lossWeights || model.compile!.lossWeights.length === graph.outputs.length, 'Wrong number of loss weights.');
   check(!model.headClasses || model.headClasses.length === graph.outputs.length, 'Wrong number of class sets.');
   graph.outputs.forEach((index, i) => {
     const shape = info.layers[index]?.output;
@@ -196,7 +202,7 @@ function weightPlan(model: Model): WeightInfo[] {
     const count = model.headClasses?.[i]?.length ?? classes;
     check(type === 'crossentropy' ? count >= 2 : type === 'bce' ? count === 2 : count === 0, 'Invalid output classes.');
     if (model.graph && type === 'regression') return;
-    check(shape?.length === 1 && shape[0] === (type === 'crossentropy' ? count : 1),
+    check((type !== 'regression' || shape?.length === 1) && shape?.at(-1) === (type === 'crossentropy' ? count : 1),
       'Output width does not match the saved classes or loss.');
   });
   return plan;
@@ -300,13 +306,13 @@ async function loadOptimizer(model: Model, state: Json) {
 }
 
 async function saveTraining(model: Model) {
-  const { validation, validationSeed, schedule, stopping } = model.training ?? {};
+  const { validation, validationSeed, schedule, stopping, clipNorm, accumulate, layerRates } = model.training ?? {};
   return {
     epoch: model.trainedEpoch, history: model.history, ...await saveOptimizer(model),
     // Explicit validation tensors and output file destinations belong to the program.
     validation: typeof validation === 'number' ? validation : undefined,
     validationSeed: typeof validation === 'number' ? validationSeed : undefined,
-    schedule, stopping,
+    schedule, stopping, clipNorm, accumulate, layerRates,
   };
 }
 
@@ -333,6 +339,18 @@ async function loadTraining(model: Model, value: unknown) {
   check(model.history.validationLosses!.length === model.history.validationAccs!.length &&
     model.history.learningRates!.every(x => x >= 0), 'Invalid validation history or learning rates.');
   const plan: TrainingPlan = {};
+  if (s.clipNorm !== undefined) {
+    check(typeof s.clipNorm === 'number' && Number.isFinite(s.clipNorm) && s.clipNorm >= 0, 'Invalid gradient norm limit.');
+    plan.clipNorm = s.clipNorm;
+  }
+  if (s.accumulate !== undefined) plan.accumulate = dimension(s.accumulate, Number.MAX_SAFE_INTEGER);
+  if (s.layerRates !== undefined) {
+    const links = weightLinks(model);
+    const rates = s.layerRates;
+    check(Array.isArray(rates) && rates.length === model.layers.length &&
+      rates.every((v, i) => Number.isFinite(v) && v >= 0 && v === rates[links?.[i] ?? i]), 'Invalid layer learning rates.');
+    plan.layerRates = rates.slice();
+  }
   if (s.validation !== undefined) {
     check(typeof s.validation === 'number' && s.validation > 0 && s.validation < 1, 'Invalid validation split.');
     plan.validation = s.validation;
@@ -380,7 +398,9 @@ async function save(model: Model, format: Format, blockId?: string): Promise<str
       checkWeight(tensors[i], info);
       return { ...info, data: encode(tensors[i]) };
     });
-    const details = format === 'gradflow.model' ? { layers, compile, frozen: encodeFrozen(model) }
+    const details = format === 'gradflow.model' ? { layers, compile, frozen: encodeFrozen(model),
+      layerIds: model.layerIds?.some(Boolean) ? model.layerIds : undefined,
+      warmStart: model.warmStart || undefined }
       : { signature: signature(layers), task: task(compile.loss) };
     const links = weightLinks(model);
     const extended = links || model.graph || model.layers.some(isAdvancedLayer) || (model.inputShape?.length ?? 0) > 1;
@@ -432,6 +452,8 @@ function parseFile(text: string, format: Format): Json {
   check(file.version === 1 || file.version === 2, 'Unsupported Gradflow model file version.');
   check(file.encoding === ENCODING, 'Unsupported model weight encoding.');
   const details = format === 'gradflow.model' ? ['layers', 'compile'] : ['signature', 'task'];
+  if (format === 'gradflow.model' && file.layerIds !== undefined) details.push('layerIds');
+  if (format === 'gradflow.model' && file.warmStart !== undefined) details.push('warmStart');
   if (format === 'gradflow.model' && file.trainingState !== undefined) details.push('trainingState');
   if (format === 'gradflow.model' && file.frozen !== undefined) details.push('frozen');
   if (format === 'gradflow.model' && file.customStep !== undefined) details.push('customStep');
@@ -463,6 +485,11 @@ async function restore(text: string, format: Format, target?: Model, blockId?: s
     const meta = metadata(file.inputDim, file.featureNames, file.classNames);
     const c = compileOf(target ? target.compile : file.compile);
     candidate.layers.push(...layersOf(target ? target.layers : file.layers));
+    if (file.layerIds !== undefined) {
+      check(Array.isArray(file.layerIds) && file.layerIds.length === candidate.layers.length &&
+        file.layerIds.every(v => v === null || (typeof v === 'string' && v.length <= 1024)), 'Invalid layer references.');
+      candidate.layerIds = file.layerIds.map(id => id ?? undefined);
+    }
     if (file.version === 2) {
       if (file.weightLinks !== undefined) {
         const links = file.weightLinks;
@@ -510,6 +537,10 @@ async function restore(text: string, format: Format, target?: Model, blockId?: s
       return { ...info, values: decode(w.data, info) };
     });
     installModelWeights(candidate, weights, blockId);
+    if (file.warmStart !== undefined) {
+      check(file.warmStart === true && !file.trainingState, 'Invalid transfer starting point.');
+      candidate.warmStart = true;
+    }
     if (file.frozen !== undefined) decodeFrozen(candidate, file.frozen);
     if (target?.frozen) validateFrozen({ ...candidate, frozen: target.frozen });
     if (file.trainingState !== undefined) await loadTraining(candidate, file.trainingState);
@@ -529,6 +560,7 @@ async function restore(text: string, format: Format, target?: Model, blockId?: s
     target.native = candidate.native;
     target.history = undefined;
     target.trainedEpoch = undefined;
+    delete target.warmStart;
     target.inputDim = candidate.inputDim;
     target.inputShape = candidate.inputShape;
     target.headClasses = candidate.headClasses;

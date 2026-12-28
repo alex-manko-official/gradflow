@@ -89,15 +89,15 @@ function Browser({timeline,files,put,busy,dirty,onDirty,mode,show}:Props & {mode
     }catch(e){warn((e as Error).message);}
     finally{wait(false);}
   };
-  const save=async(text:string,t:WeightTrace,custom?:Tensor[])=>{
+  const save=async(text:string,t:WeightTrace,custom?:Tensor[],transfer=false)=>{
     let n=1;
     const stem=t.name.replace(/\.gradflow\.model\.json$/i,'').replace(/[^a-zA-Z0-9_-]+/g,'-').slice(0,56)||'model';
-    const name=()=>stem+'-edit-'+n+'.gradflow.model.json';
+    const name=()=>stem+(transfer?'-transfer-':'-edit-')+n+'.gradflow.model.json';
     while(files.some(f=>f.name===name()))n++;
     const file=put({name:name(),text},'result');
     const saved=await timeline.open(text,file.name);
     saved.inputs=custom??t.inputs;saved.targets=custom?undefined:t.targets;
-    onDirty(false);choose(saved.id);notify('Saved '+file.name+' in Files. Use + Read block to load it in your program.');
+    onDirty(false);choose(saved.id);notify('Saved '+file.name+' in Files. '+(transfer?'Load model and Resume to train.':'Use + Read block to load it in your program.'));
   };
   return <div className="lab">
     <div className="lab-picker">
@@ -133,6 +133,6 @@ function Browser({timeline,files,put,busy,dirty,onDirty,mode,show}:Props & {mode
         </>:<><p>Run a program that builds or trains a model. Try XOR to follow individual connections, or Digits CNN to explore filters. You can also open a saved model above.</p>
           <div><button onClick={()=>show('architecture')}>View architecture</button></div></>}
       </div>
-    </div>:<TraceLab key={trace.id} trace={trace} mode={mode} show={show} busy={busy||pending} onDirty={onDirty} save={save}/>}
+    </div>:<TraceLab key={trace.id} trace={trace} mode={mode} show={show} busy={busy||pending} files={models} onDirty={onDirty} save={save}/>}
   </div>;
 }

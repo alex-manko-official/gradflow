@@ -94,6 +94,8 @@ export interface CompileSpec {
   readonly lr: number;
   readonly loss: LossName;
   readonly headLosses?: LossName[];
+  /** One non-negative coefficient per output. A zero disables its contribution. */
+  readonly lossWeights?: number[];
   readonly customLoss?: FormulaCode;
 }
 
@@ -129,6 +131,8 @@ export interface Model {
   /** Complete metrics and epoch represented by the current weights (may be the best epoch). */
   history?: Report;
   trainedEpoch?: number;
+  /** Transferred parameters can start a new history without reinitializing. */
+  warmStart?: boolean;
   headClasses?: string[][];
   featureNames?: string[];
   /** Created lazily when compiling. Kept external to core types to allow test fakes. */
