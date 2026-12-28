@@ -16,7 +16,7 @@ beforeAll(async () => {
  * of pausing inside it or hanging on the awaited promise.
  */
 describe('single stepping', () => {
-  it('walks XOR statement by statement and finishes after 8 releases', async () => {
+  it('walks XOR statement by statement and includes the standalone activation', async () => {
     const state = EXAMPLES.find((e) => e.id === 'xor')!.workspace();
     let release: (() => void) | null = null;
     const steps: string[] = [];
@@ -50,8 +50,8 @@ describe('single stepping', () => {
     }
     await done;
     const plainSteps = steps.filter((s) => s !== 'FINISH');
-    // start hat is not a statement; the XOR example has 8 statements in its body
-    expect(plainSteps.length).toBeGreaterThanOrEqual(8);
+    // start hat is not a statement; the XOR example has 10 statements in its body
+    expect(plainSteps).toHaveLength(10);
     expect(steps[steps.length - 1]).toBe('FINISH');
   }, 30000);
 });

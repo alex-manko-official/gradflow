@@ -81,8 +81,10 @@ describe('WorkspaceRunner', () => {
     expect(res.finished).toBe(true);
     const loss = Number(res.prints.find((p) => /^0\./.test(p) || p.includes('e-')) ?? 'NaN');
     expect(loss).toBeLessThan(0.05);
-    const pred = res.prints.find((p) => p.startsWith('prediction'));
-    expect(pred).toBeDefined();
+    const predictions = JSON.parse(res.prints.at(-1)!);
+    expect(predictions).toHaveLength(6);
+    expect(predictions[0]).toBeCloseTo(1, 1);
+    expect(predictions[5]).toBeCloseTo(11, 1);
   });
 
   it('reports a friendly error when there is no start block', async () => {
@@ -264,7 +266,7 @@ describe('PyTorch preview', () => {
     expect(py).toContain('import torch.nn as nn');
     expect(py).toContain('import torch.optim as optim');
     expect(py).toContain('load_dataset("XOR")');
-    expect(py).toContain('nn.Linear');
+    expect(py).toMatch(/nn\.(Lazy)?Linear/);
     expect(py).toContain('nn.ReLU()');
     expect(py).toContain('optim.Adam');
     expect(py).toContain('CrossEntropyLoss');

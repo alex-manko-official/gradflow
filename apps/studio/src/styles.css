@@ -79,7 +79,7 @@ input {
   background: var(--paper-hi);
   border-bottom: 1px solid var(--rule);
   position: relative;
-  z-index: 30;
+  z-index: 90;
 }
 
 .brand {
@@ -197,6 +197,10 @@ input {
 }
 
 .menu {
+  max-height: calc(100dvh - var(--topbar-h) - 14px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   position: absolute;
   right: 0;
   top: calc(100% + 6px);
@@ -208,6 +212,29 @@ input {
   padding: 6px;
   z-index: 60;
   animation: menu-in 120ms ease-out;
+}
+
+.example-search {
+  flex: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink);
+  background: var(--paper-hi);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  padding: 8px 10px;
+  margin: 3px 3px 6px;
+}
+
+.example-search:focus {
+  outline: 1px solid var(--accent);
+  border-color: var(--accent);
+}
+
+.example-scroll {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 
 @keyframes menu-in {
@@ -609,6 +636,10 @@ input {
   white-space: nowrap;
 }
 
+@media (max-width: 760px) {
+  .status-right { display: none; }
+}
+
 .mono {
   font-family: var(--font-mono);
 }
@@ -633,7 +664,9 @@ input {
 .blocklyToolboxDiv {
   background: var(--paper-deep) !important;
   border-right: 1px solid var(--rule);
-  padding: 44px 0 8px !important; /* top inset leaves room for the search box */
+  margin-top: 40px;
+  height: calc(100% - 40px) !important;
+  padding: 4px 0 8px !important;
   overflow-x: hidden !important;
   overflow-y: auto;
   width: var(--palette-w) !important;
@@ -642,6 +675,22 @@ input {
 
 .blocklyToolboxDiv .blocklyToolboxContents {
   gap: 1px;
+}
+
+.blocklyToolboxDiv .gf-group {
+  border-left: none !important;
+  margin-top: 4px !important;
+}
+
+.blocklyToolboxDiv .gf-group-label {
+  color: var(--ink-faint) !important;
+  font-size: 10px !important;
+  letter-spacing: 0.075em;
+  text-transform: uppercase;
+}
+
+.blocklyToolboxDiv .blocklyTreeRowContentContainer {
+  padding-left: 0 !important;
 }
 
 .blocklyTreeRow {
@@ -704,6 +753,48 @@ input {
 .gf-cat-dot.gf-cat-layers { background-color: #7a5aa6; }
 .gf-cat-dot.gf-cat-training { background-color: #b8537e; }
 .gf-cat-dot.gf-cat-evaluation { background-color: #2e7ea6; }
+.gf-cat-dot.gf-cat-io, .gf-cat-dot.gf-cat-variables { background-color: #6b6558; }
+.gf-cat-dot.gf-cat-math { background-color: #3f8f8c; }
+.gf-cat-dot.gf-cat-text { background-color: #5e8c61; }
+.gf-cat-dot.gf-cat-lists { background-color: #b0603a; }
+.gf-cat-dot.gf-cat-dictionaries { background-color: #99712a; }
+.gf-cat-dot.gf-cat-functions { background-color: #955782; }
+.gf-cat-dot.gf-cat-model { background-color: #7a5aa6; }
+.gf-cat-dot.gf-cat-activations { background-color: #7a539a; }
+.gf-cat-dot.gf-cat-optimizers { background-color: #9d527e; }
+.gf-cat-dot.gf-cat-losses { background-color: #aa4a5d; }
+.gf-cat-dot.gf-cat-graph { background-color: #715591; }
+.gf-cat-dot.gf-cat-fit { background-color: #a7476d; }
+.gf-cat-dot.gf-cat-manual-training { background-color: #a7476d; }
+.gf-cat-dot.gf-cat-formulas { background-color: #805178; }
+.gf-cat-dot.gf-cat-inspect { background-color: #397490; }
+.gf-cat-dot.gf-cat-images { background-color: #366f9a; }
+.gf-cat-dot.gf-cat-augmentation { background-color: #438378; }
+.gf-cat-dot.gf-cat-visuals { background-color: #397a77; }
+.gf-cat-dot.gf-cat-convolution { background-color: #775491; }
+.gf-cat-dot.gf-cat-recurrent { background-color: #705790; }
+.gf-cat-dot.gf-cat-attention { background-color: #695381; }
+.gf-cat-dot.gf-cat-text-data { background-color: #53707f; }
+.gf-cat-dot.gf-cat-files { background-color: #527568; }
+.gf-cat-dot.gf-cat-tables { background-color: #416d96; }
+.gf-cat-dot.gf-cat-preprocessing { background-color: #3b827a; }
+.gf-cat-dot.gf-cat-tensor-shapes { background-color: #367e80; }
+.gf-cat-dot.gf-cat-tensor-math { background-color: #487f6c; }
+
+@media (max-width: 590px) {
+  :root { --palette-w: 136px; }
+  .blocklyToolboxDiv .gf-group-label { font-size: 9px !important; }
+  .blocklyToolboxDiv .blocklyTreeRow { padding-inline: 5px !important; }
+  .blocklyTreeRowContentContainer { gap: 5px; }
+  .palette-floating-results { width: min(250px, 85vw); }
+  .status-strip { padding-inline: 6px; }
+  .menu-wrap .menu {
+    left: 0;
+    right: auto;
+    width: min(340px, calc(100vw - 20px));
+    min-width: 0;
+  }
+}
 
 .blocklyTreeSelected .gf-cat-dot {
   opacity: 1;
@@ -760,8 +851,16 @@ input {
   font-family: var(--font-ui) !important;
 }
 
-.blocklyFlyoutButton {
-  display: none !important;
+.blocklyFlyout .blocklyFlyoutButton {
+  fill: var(--accent);
+  cursor: pointer;
+}
+
+.blocklyFlyout .blocklyFlyoutButton:hover { fill: #285d43; }
+.blocklyFlyout .blocklyFlyoutButtonShadow { display: none; }
+.blocklyFlyout .blocklyFlyoutButton .blocklyText {
+  font-family: var(--font-ui);
+  fill: var(--paper-hi);
 }
 
 /* warning icon on erroneous block */
@@ -1235,7 +1334,7 @@ input {
 
 @media (max-width: 960px) {
   :root {
-    --palette-w: 190px;
+    --palette-w: clamp(136px, 25vw, 190px);
   }
   .panel-wrap {
     position: absolute;

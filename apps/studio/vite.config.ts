@@ -26,6 +26,15 @@ export default defineConfig({
   },
   build: {
     target: 'es2022',
+    rollupOptions: {
+      output: {
+        // Cache the editor and ML runtime across changes to studio code.
+        manualChunks(id) {
+          if (id.includes('/node_modules/blockly/')) return 'blockly';
+          if (id.includes('/node_modules/@tensorflow/')) return 'tensorflow';
+        },
+      },
+    },
     chunkSizeWarningLimit: 2500,
   },
 });

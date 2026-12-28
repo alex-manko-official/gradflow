@@ -1,0 +1,129 @@
+import digits from './data/digits.txt?raw';
+import type { AstBlock } from './interpreter';
+import { GradflowError, isDataset, isTensor, type Dataset, type Tensor, type Value } from './ir';
+import { checkedSize } from './tensor';
+import { dimension, imageOp, type ImageInput } from './imageOps';
+
+export type ImageRequest =
+  | { kind: 'image' | 'camera'; blockId: string }
+  | { kind: 'dataset'; blockId: string; width: number; height: number };
+
+export interface ImageHost {
+  onImages?: (request: ImageRequest) => Promise<Value>;
+}
+
+const operations = new Set([
+  'load', 'camera', 'dataset', 'digits', 'resize', 'grayscale', 'to_tensor', 'from_tensor',
+  'normalize', 'rotate', 'flip', 'crop', 'brightness', 'noise',
+]);
+
+export function isImageBlock(type: string): boolean {
+  return type.startsWith('gradflow_image_') && operations.has(type.slice('gradflow_image_'.length));
+}
+
+/** Balanced subset of the UCI Optical Digits training data. See data/DIGITS.md. */
+export function loadDigits(): Dataset {
+  const samples = digits.trim().split(/\r?\n/);
+  const featureNames = Array.from({ length: 64 }, (_, i) => `pixel_${Math.floor(i / 8)}_${i % 8}`);
+  return {
+    kind: 'dataset', id: 'digits', name: 'Digits', sampleShape: [8, 8, 1],
+    classes: Array.from('0123456789'), featureNames,
+    labels: samples.map(s => Number(s[0])),
+    features: samples.map(s => Array.from(s.slice(1), pixel => Number.parseInt(pixel, 17) / 16)),
+  };
+}
+
+export interface ImageGroup {
+  label: string;
+  images: Tensor[];
+}
+
+function checkDatasetSize(width: number, height: number, count: number, blockId?: string) {
+  checkedSize([count, height, width, 3], blockId);
+  if (width * height * 3 > 65536) {
+    throw new GradflowError('Use up to 65,536 values per RGB sample. Try 32 × 32 or 128 × 128.', { blockId });
+  }
+}
+
+/** A labeled collection stores one normalized RGB row per sample. */
+export function imageDataset(groups: ImageGroup[], width: number, height: number, blockId?: string): Dataset {
+  const classes = groups.map(group => group.label.trim());
+  if (classes.length < 2 || classes.some(name => !name) || new Set(classes).size !== classes.length) {
+    throw new GradflowError('Use at least two classes with distinct, non-empty names.', { blockId });
+  }
+  if (groups.some(group => !group.images.length)) throw new GradflowError('Add images to each class.', { blockId });
+  const count = groups.reduce((sum, group) => sum + group.images.length, 0);
+  const sampleShape = [height, width, 3];
+  checkDatasetSize(width, height, count, blockId);
+  const labels: number[] = [];
+  const features: number[][] = [];
+  for (const [label, group] of groups.entries()) {
+    for (const image of group.images) {
+      if (image.shape.length !== 3 || sampleShape.some((n, i) => image.shape[i] !== n)) {
+        throw new GradflowError(`Each example must be an RGB image of size ${width} × ${height}.`, { blockId });
+      }
+      const normalized = imageOp('normalize', () => image, blockId ?? '');
+      features.push(Array.from(normalized.data));
+      labels.push(label);
+    }
+  }
+  const featureNames = Array.from({ length: width * height * 3 }, (_, i) => 'pixel_' + i);
+  return { kind: 'dataset', id: 'images', name: 'Images', sampleShape, classes, features, labels, featureNames };
+}
+
+async function requestImages(request: ImageRequest, host: ImageHost): Promise<Value> {
+  const { blockId } = request;
+  if (!host.onImages) throw new GradflowError('Open this program in Studio to choose images.', { blockId });
+  const value = await host.onImages(request);
+  if (request.kind === 'dataset') {
+    if (!isDataset(value) || !value.sampleShape) throw new GradflowError('Choose a labeled set of images.', { blockId });
+  } else if (!isTensor(value) || value.shape.length !== 3) {
+    throw new GradflowError('Choose a single image.', { blockId });
+  }
+  return value;
+}
+
+export function evalImageBlock(block: AstBlock, input: ImageInput, host: ImageHost): Value | Promise<Value> {
+  const { type, id } = block;
+  const op = type.slice('gradflow_image_'.length);
+  if (!isImageBlock(type)) throw new GradflowError('Unknown image operation.', { blockId: id });
+  if (op === 'digits') return loadDigits();
+  if (op === 'load' || op === 'camera') {
+    return requestImages({ kind: op === 'load' ? 'image' : 'camera', blockId: id }, host);
+  }
+  if (op === 'dataset') {
+    const width = dimension(input('WIDTH', 16), 'width', id);
+    const height = dimension(input('HEIGHT', 16), 'height', id);
+    checkDatasetSize(width, height, 2, id);
+    return requestImages({ kind: 'dataset', width, height, blockId: id }, host);
+  }
+  return imageOp(op, input, id, block.fields);
+}
+
+export function imagePython(block: AstBlock, expr: (b: AstBlock | null) => string): string | undefined {
+  if (!isImageBlock(block.type)) return undefined;
+  const arg = (key: string, fallback = 'None') => {
+    const input = block.inputs?.[key];
+    if (!input) return fallback;
+    const value = Array.isArray(input) ? input[0] : 'type' in input ? input : input.block ?? input.shadow;
+    return value ? expr(value as AstBlock) : fallback;
+  };
+  const x = arg('IMAGE');
+  switch (block.type.slice('gradflow_image_'.length)) {
+    case 'digits': return 'load_dataset("Digits")';
+    case 'load': return 'choose_image(mode="RGB")';
+    case 'camera': return 'capture_frame()';
+    case 'dataset': return `choose_labeled_images(width=${arg('WIDTH', '16')}, height=${arg('HEIGHT', '16')})`;
+    case 'resize': return `resize_image(${x}, width=${arg('WIDTH', '32')}, height=${arg('HEIGHT', '32')})`;
+    case 'grayscale': return `grayscale(${x})`;
+    case 'normalize': return `normalize_pixels(${x})`;
+    case 'to_tensor': return `image_batch(${x})`;
+    case 'from_tensor': return `image_batch(${arg('TENSOR')})[${arg('INDEX', '0')}]`;
+    case 'flip':
+      return `random_flip(${x}, axis="${block.fields?.AXIS === 'vertical' ? 'vertical' : 'horizontal'}", p=${arg('PERCENT', '50')} / 100)`;
+    case 'rotate': return `random_rotation(${x}, degrees=${arg('DEGREES', '15')})`;
+    case 'crop': return `random_resized_crop(${x}, keep=${arg('PERCENT', '85')} / 100)`;
+    case 'brightness': return `random_brightness(${x}, amount=${arg('PERCENT', '15')} / 100)`;
+    case 'noise': return `uniform_noise(${x}, amount=${arg('PERCENT', '5')} / 100)`;
+  }
+}

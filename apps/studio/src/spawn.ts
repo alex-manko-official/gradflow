@@ -7,6 +7,16 @@
  * it in the middle of the visible workspace.
  */
 import * as Blockly from 'blockly';
+import { advancedShadow } from './advancedBlocks';
+import { MANUAL_CATEGORIES, manualShadow } from './manualBlocks';
+import { visualShadow } from './visualBlocks';
+import { newComponentBlock } from './componentBlocks';
+import { imageShadow } from './imageBlocks';
+import { composerShadow, GRAPH_CATEGORY, FIT_CATEGORY, INSPECT_CATEGORY } from './composerBlocks';
+import { isTableBlock, isTensorOp, isAdvancedBlock, isImageBlock, isVisualBlock } from '@gradflow/core';
+import { tensorShadow } from './tensorBlocks';
+import { tableShadow } from './tableBlocks';
+import { fileShadow, FILE_CATEGORY } from './fileBlocks';
 
 /** Sensible default numbers for empty number slots when a block is added from the palette. */
 export const DEFAULT_NUMBERS: Record<string, number> = {
@@ -34,31 +44,78 @@ export const DEFAULT_NUMBERS: Record<string, number> = {
   VALUE: 0,
 };
 
-function attachDefaultShadows(block: Blockly.Block, workspace: Blockly.WorkspaceSvg): void {
-  for (const input of block.inputList) {
-    if (input.type !== Blockly.inputs.inputTypes.VALUE) continue;
-    if (input.connection?.targetConnection) continue;
-    const name = input.name;
-    const conn = input.connection;
-    if (!conn) continue;
-    // text_join: add two default text chunks so the block is usable immediately.
-    if (block.type === 'text_join') {
-      if (name === 'ADD0' || name === 'ADD1') {
-        const shadow = workspace.newBlock('text');
-        shadow.setShadow(true);
-        (shadow as Blockly.BlockSvg).initSvg();
-        conn.connect(shadow.outputConnection!);
-      }
-      continue;
+type BlockState = Blockly.serialization.blocks.State;
+
+function shadow(type: string, name: string, checks: string[] | null): BlockState | undefined {
+  if (MANUAL_CATEGORIES.some(c => c.blocks.includes(type))) return manualShadow(type, name);
+  if (isAdvancedBlock(type) || ['gradflow_pad_sequences', 'gradflow_sequence_lengths', 'gradflow_sequence_mask'].includes(type)) {
+    return advancedShadow(type, name);
+  }
+  if (isVisualBlock(type)) return visualShadow(type, name);
+  if (isImageBlock(type)) return imageShadow(type, name);
+  if (type === 'gradflow_three_way' || [GRAPH_CATEGORY, FIT_CATEGORY, INSPECT_CATEGORY].some(c => c.blocks.includes(type))) {
+    return composerShadow(type, name);
+  }
+  if (isTensorOp(type)) return tensorShadow(type, name);
+  if (isTableBlock(type)) return tableShadow(type, name);
+  if (FILE_CATEGORY.blocks.includes(type)) return fileShadow(type, name);
+  const num = (NUM: number) => ({ type: 'math_number', fields: { NUM } });
+  const str = (TEXT: string) => ({ type: 'text', fields: { TEXT } });
+  if (name === 'PROMPT') return str('Enter a value');
+  if (type === 'gradflow_show') return str('Hello!');
+  if (type === 'gradflow_change') return num(1);
+  if (type === 'text_join' || name === 'TEXT') return str('text');
+  if (name === 'KEY') return str('key');
+  if (/^KEY\d+$/.test(name)) return str('key' + (Number(name.slice(3)) + 1));
+  if (/^VALUE\d+$/.test(name)) return num(0);
+  if (name === 'SEP') return str(' ');
+  if (name === 'FIND') return str('a');
+  if (name === 'WITH') return str('b');
+  if (name === 'STEP' || name === 'START') return num(1);
+  if (name === 'END') return num(3);
+  if (type === 'gradflow_for' && name === 'FROM') return num(1);
+  if (type === 'gradflow_compile_network') {
+    if (name === 'LOSS') return { type: 'gradflow_loss_crossentropy' };
+    if (name === 'OPTIMIZER') return { type: 'gradflow_optimizer_adam', inputs: { LR: { shadow: num(0.01) } } };
+  }
+  if (type === 'gradflow_sequential') {
+    if (name === 'LAYER1') return { type: 'gradflow_relu' };
+    return { type: 'gradflow_linear', inputs: { UNITS: { shadow: num(name === 'LAYER0' ? 8 : 2) } } };
+  }
+  if (checks?.includes('Boolean')) return { type: 'logic_boolean', fields: { BOOL: 'TRUE' } };
+  if (checks?.includes('String')) return str('text');
+  if (checks && !checks.includes('Number')) return;
+  if (name === 'VALUE' && type === 'gradflow_shape') return;
+  if (name in DEFAULT_NUMBERS) return num(DEFAULT_NUMBERS[name]);
+  if (checks?.includes('Number')) return num(1);
+}
+
+// The flyout and search use identical serialised defaults. Do not copy field
+// variable IDs from a preview workspace into the user's project.
+const templates = new Map<string, BlockState>();
+export function paletteBlock(type: string): BlockState {
+  const component = newComponentBlock(type);
+  if (component) return component;
+  const cached = templates.get(type);
+  if (cached) return structuredClone(cached);
+  const workspace = new Blockly.Workspace();
+  Blockly.Events.disable();
+  try {
+    const block = workspace.newBlock(type);
+    const inputs: NonNullable<BlockState['inputs']> = {};
+    for (const input of block.inputList) {
+      if (input.type !== Blockly.inputs.inputTypes.VALUE || !input.connection) continue;
+      const child = shadow(type, input.name, input.connection.getCheck());
+      if (child) inputs[input.name] = { shadow: child };
     }
-    if (name in DEFAULT_NUMBERS) {
-      const shadow = workspace.newBlock('math_number');
-      shadow.setShadow(true);
-      (shadow as Blockly.BlockSvg).initSvg();
-      shadow.setFieldValue(DEFAULT_NUMBERS[name], 'NUM');
-      shadow.render();
-      conn.connect(shadow.outputConnection!);
-    }
+    const state: BlockState = { type, inputs };
+    if (['gradflow_train', 'gradflow_resume', 'gradflow_compile_network', 'gradflow_predict', 'gradflow_show_probs',
+      'gradflow_accuracy', 'gradflow_confusion', 'gradflow_loss'].includes(type)) state.inline = false;
+    templates.set(type, state);
+    return structuredClone(state);
+  } finally {
+    workspace.dispose();
+    Blockly.Events.enable();
   }
 }
 
@@ -73,15 +130,12 @@ export function spawnBlock(
   workspace: Blockly.WorkspaceSvg,
   type: string,
   at?: SpawnPoint,
+  state?: BlockState,
 ): string | null {
   try {
     Blockly.Events.setGroup(true);
-    const block = workspace.newBlock(type);
-    attachDefaultShadows(block, workspace);
-    const svg = block as Blockly.BlockSvg;
-    svg.initSvg();
-    svg.render();
-
+    const svg = Blockly.serialization.blocks.append(state ?? newComponentBlock(type, workspace) ?? paletteBlock(type), workspace, { recordUndo: true }) as Blockly.BlockSvg;
+    const block = svg;
     let x: number;
     let y: number;
     if (at) {

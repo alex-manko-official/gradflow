@@ -1,98 +1,293 @@
-# Gradflow
+# Gradflow 0.6.0
 
-**A block-based visual language for learning machine learning and neural networks.**
-
-Snap Scratch-style blocks together, train real neural networks in the browser, and watch every number — loss curves, accuracy, confusion matrices and class probabilities — live. Every program also reads as PyTorch-style Python in the side panel.
-
-The product and language specification lives in [`DESIGN.md`](DESIGN.md).
-
----
+Gradflow is a visual programming environment for exploring machine learning. Connect blocks, run a program one statement at a time and inspect the values it computes. TensorFlow.js trains models in the browser using hardware WebGL when available, with a CPU fallback for browsers without GPU acceleration. No API key or separate training service is required.
 
 ## Quick start
 
-Requirements: Node.js 20+ (tested on Node 24) and npm.
+Install Node.js 20+ and npm. From the repository root, run
 
-```bash
-npm install
-npm run dev          # http://localhost:5173
+```sh
+npm ci
+npm run dev
 ```
 
-| Command | What it does |
-|---|---|
-| `npm run dev` | Start the studio at `http://localhost:5173` (strict port) |
-| `npm run build` | Type-check and build the studio into `apps/studio/dist` |
-| `npm run preview` | Serve the production build at `http://localhost:4173` |
-| `npm test` | Run the core unit tests (Vitest, CPU backend) |
-| `npm run typecheck` | Type-check both packages |
+Open [the studio](http://localhost:5173). Vite requires port 5173 to be free.
 
-No API keys, no server: the studio runs entirely in the browser on TensorFlow.js (WebGL when available, CPU otherwise) and loads the Iris dataset from a bundled CSV.
+**Export your current project before loading an example.** Gradflow autosaves one workspace in browser storage. Loading another project replaces it. Use **Export** and **Import** to move a `.gradflow.json` project between browsers. Export includes the program, variable definitions and **all files in the current tab**, including training snapshots. Review **Files** in the top toolbar before sharing a project. Remove any private data, including files left by earlier examples.
 
----
+### Choose an example
 
-## What works
+Open **Examples**, search by name or description, choose a program and press **Run**. Use **Step** to follow a value through the blocks.
 
-- **Visual program = a stack of blocks.** A program starts with `when ▶ clicked` and flows top-to-bottom. Reporters plug into slots: `Dense layer`, `dataset [Iris]`, `features of …`, `labels of …`, `accuracy of model …`.
-- **Palette.** Scratch-style: the left sidebar is Blockly's native category toolbox (Events, Values, Control, Operators, Datasets, Tensors, Model, Training, Evaluate) with a flyout that shows real rendered blocks — the same shapes, colours and shadowed default slots (`units 8`, `epochs 50`, `dataset Iris`) you get when you drop them. Drag a block from the flyout onto the canvas, or click it to add it at the centre of the view. The search box on top filters all blocks; click a result to add it.
-- **Real training.** `new model` → `add Dense layer` → `compile` (Adam/SGD, learning rate, cross-entropy/MSE) → `train` for N epochs with a batch size. The last Dense layer is the output layer: `softmax` + cross-entropy for classification, a single linear unit + MSE for regression.
-- **Live visuals.** Loss curve (and accuracy) during training, prediction-probability bars, single accuracy bars, and a confusion matrix, all drawn on canvas.
-- **Run controls.** `▶ Run` (Ctrl+Enter), `❚❚ Pause`, `▶ Resume`, `Step` / `▸ Next block` (single-step, one statement at a time with the current block highlighted), `■ Stop` (Esc). Errors highlight the offending block and appear in the console with a hint.
-- **Console.** Timestamped `show` output; click a line to jump to the block that printed it.
-- **PyTorch preview.** The blocks you see are translated live into `torch.nn` / `torch.optim` code.
-- **Examples.** *XOR* (16 ReLU → 2 linear, Adam 0.03, 400 epochs, reaches 100%), *Iris* (80/20 split, 100% test accuracy), *Linear regression* (`y = 2x + 1`, MSE), and an empty starter.
-- **Projects.** The current workspace autosaves to `localStorage`; `Export` downloads a `.gradflow.json` file and `Import` opens one.
+| Example | What to try |
+| --- | --- |
+| **Number list** | Enter `3 4 5` in Terminal. Step into `summarize` and watch `total` in Variables. The result is `{"count": 3, "sum": 12}`. |
+| **Ask XOR** | Enter `0` and `1` separately. The expected class is `1`. Answer `yes` for another pair or `no` to finish. |
+| **XOR**, **Iris**, **Linear regression** | Compare nonlinear classification, a held-out test set and a scalar prediction for `y = 2x + 1`. |
+| **Tensor math** | Compare matrix shapes and download a product from Files. |
+| **CSV workshop** | Open the sample table and trace a missing value through imputation, standardization and one-hot encoding. |
+| **Save & reload** | Compare predictions before and after a model round trip. Download the model from Files. |
+| **Resume training** | Save at epoch 4, load the checkpoint and train for 6 more epochs. Inspect all 10 epochs in Visuals. |
+| **Digits CNN** | Train on handwritten digits. Compare a test image with its expected label and the model's probabilities. |
+| **Image Classifier** | Label your photos, train a network and classify a new picture. |
+| **Time Series** | Forecast the next point in a repeating wave with an LSTM. |
+| **Text Classification** | Inspect the vocabulary built from short reviews and try a new phrase with the GRU. |
+| **Attention Demo** | Compare two reversed token sequences with and without positional encoding. |
+| **Encoder–decoder** | Ask for the first or second bit in a pair. Follow the query, keys and values through cross-attention in Visuals. |
+| **Live curves**, **Plot gallery** | Add points to two lines while a loop runs. Compare multiple views of a dataset side by side. |
+| **Residual network**, **Two inputs · two outputs** | Trace a shortcut connection. Predict a sum and an XOR result with one loss per output. |
+| **Inside the network** | Inspect the weights and intermediate outputs of a trained model. |
+| **Overfitting**, **Learning rate** | Track validation loss and save the best model. Compare a cosine schedule with the loss curve. |
+| **Reusable layers**, **Shared encoder** | Change a component's width, then compare independent copies with two branches that reuse one set of parameters. |
+| **Dynamic network** | Enter a depth in Terminal and inspect the resulting layers in Network. Run again with a different depth. |
+| **Manual training** | Follow a differentiable activation, a numeric loss and a custom momentum update through a loop. |
+| **Masked attention** | Compare batches with different sequence lengths and see which positions the mask excludes. |
+| **Set weights by hand** | Initialize a single neuron, set its weights to 1 and −1 and its bias to 0. Test subtraction without any training. |
 
-> Note on datasets: Iris ships as a bundled CSV; XOR, Spiral and Blobs are generated deterministically in code. (`DESIGN.md` also sketches a Digits dataset on the backlog.)
-- **Bundled datasets.** Iris (150 rows × 4 features, 3 classes), XOR, Spiral (150 points, 3 classes) and Blobs (90 points, 3 clusters). Iris ships as a CSV; the synthetic sets are generated deterministically in code. *Shuffle* and *split* randomise the order (splits stay class-balanced).
+**Empty program** starts with a single event block. Accuracy and loss can vary from one run to the next because of random initialization, shuffling and data splits.
 
-### Data model in one paragraph
+## Write and run a program
 
-Values are typed: `dataset`, `split`, `tensor {shape, data}`, `model`, `layer`, `report`, `prediction`, plus plain numbers, strings, booleans and lists. `show` prints tensors with their shape and first rows (`[150, 4] [[5.1, 3.5, …], …]`). Labels are integer class indices; training reports carry the per-epoch loss history. Wrong shapes produce a readable error naming the block, not a stack trace.
+Attach statements below `when ▶ clicked`. Drop value blocks into their input slots. Search above the toolbox or expand either group and drag blocks from a category.
 
----
+- **Programming** includes Events, Input / Output, Variables, Control, Operators, Math, Text, Lists, Dictionaries, Functions and Files. The Variables and Functions categories also show blocks from the current project.
+- **Machine Learning** groups datasets, preprocessing, images, tensors, model construction, layers, training, inspection, evaluation and plots. Search for a block such as `Conv2D` to jump directly to it.
 
-## Repository layout
+Use **Run** (Ctrl+Enter), **Pause**, **Resume** and **Stop** (Esc). **Step** highlights the first statement. **Next block** executes the highlighted statement. Training counts as one statement, and an input statement waits for a valid reply before stepping onward.
 
-```
-packages/core/          @gradflow/core — no UI, runs in Node and the browser
-  src/ir.ts             value types, GradflowError, value formatting
-  src/tensor.ts         tensor helpers
-  src/datasets.ts       bundled datasets + iris.csv
-  src/engine.ts         tfjs-layers: build, compile, train, evaluate, confusion
-  src/interpreter.ts    WorkspaceRunner: generator-based AST interpreter (pause/step/stop)
-  src/python.ts         workspace → PyTorch preview
-  src/examples.ts       starter / XOR / Iris / regression workspaces
-  test/                 vitest: engine + interpreter + stepping
-apps/studio/            @gradflow/studio — React 18 + Vite + Blockly 11
-  src/blocks.ts         Gradflow block definitions + palette categories
-  src/toolbox.ts        category toolbox data (previews serialized with default shadows)
-  src/Workspace.tsx     Blockly inject / load / save / highlight / click-to-add
-  src/Palette.tsx       search box over the toolbox (adds results to the workspace)
-  src/spawn.ts          creates a block with default shadows for search results
-  src/Panel.tsx         Visuals / Python / Console tabs
-  src/charts.ts         canvas chart renderers
-  src/App.tsx           shell, run control, examples, import/export
-  src/styles.css        "field notebook" visual language
-  public/blockly-media/ Blockly sprites and sounds (Apache-2.0, bundled for offline use)
-```
+### Terminal and inspection
 
-The interpreter is **not** a code generator: it walks the Blockly JSON AST with a generator, so pausing, single-stepping and stopping in the middle of training work natively.
+- **Terminal** opens by default. Use `print` for output and `ask` to store a reply in a variable. The input field appears only when the program requests a value. Press Enter or **Send**. Invalid replies leave the prompt open. Switching tabs preserves your draft. Stop cancels a pending question. Click an output or error line to find its block.
+- **Visuals** keeps a gallery of up to 24 figures per run, with list and grid views.
+- **Python** shows a live PyTorch-style translation. It is an educational preview. Some operations use Gradflow helpers, so copied snippets may require additional code. The interpreter executes the blocks directly.
+- **Variables** shows globals and the current function's locals. Changed values briefly highlight. Expand collections, tensors and models to inspect their contents, shapes, trainable parameter counts, optimizer and loss. A `?` marks a size that depends on the training input. Large or deeply nested values have bounded previews.
 
-### Adding a block
+| Input type | Example replies |
+| --- | --- |
+| Text | `hello world` |
+| Integer | `-4`, `12` |
+| Number | `3.5`, `1e-3` |
+| Boolean | `yes` / `no`, `true` / `false`, `1` / `0` |
+| List | `3 4 5`, `3,4,5`, `["red", "blue"]`, `[[1, 2], [3, 4]]` |
 
-1. Add its JSON definition to `apps/studio/src/blocks.ts` and list its type in `CATEGORIES`.
-2. Implement its semantics in `packages/core/src/interpreter.ts` (statement → `execStatement`, reporter → `evalExpr`).
-3. Optional: translate it in `packages/core/src/python.ts`, and add a test in `packages/core/test/`.
+### Language conventions
 
----
+List and text positions start at **1**. Slices include both endpoints. Dictionary keys are strings. Check `has key` before reading an optional key. Updating a shared list or dictionary changes the same collection wherever it is referenced.
 
-## Design notes
+Control blocks support conditions, counted loops, `while`, `until`, `forever`, iteration over lists and dictionaries, `break` and `continue`. Place a function definition in its own top-level stack. Set its name and parameters, call it as a statement or use its return value in an input slot. Functions read globals and keep assignments local. A function accepts up to 16 arguments. Calls are limited to 100 nested levels. Right-click a definition to create a matching call, or open Functions to choose from the current definitions.
 
-The look is a *field notebook* rather than a typical dark AI dashboard: warm paper (`#F8F5EF`), ink (`#1F1B16`), a single emerald accent (`#2F6F4E`), tabular monospace for numbers and code, Space Grotesk UI type. Block colours follow Scratch's convention (events amber, control orange, operators green) but muted to sit on paper.
+## Work with tensors
 
-Keyboard: `Ctrl+Enter` run, `Esc` stop. Clicking a console line or a palette search result focuses its block.
+**Tensor axes and coordinates start at 0.** Use `-1` for the last axis or position. A tensor slice includes its start and excludes its end. List and text blocks use one-based positions and include the end.
 
----
+In **Shape & slice**, create `arange 0 to 6 step 1` and reshape it to `2, 3`. The two rows are `[0, 1, 2]` and `[3, 4, 5]`. Try these **Tensor math** operations on the result.
+
+| Operation | Result | Why |
+| --- | --- | --- |
+| Sum on axis `0` | `[3, 5, 7]` | Adds the rows column by column |
+| Mean on axis `-1` | `[1, 4]` | Averages each row |
+| Mean on axis `all` | `2.5` | Reduces the entire tensor to a number |
+| Matmul with its transpose | `[[5, 14], [14, 50]]` | Multiplies a 2 × 3 matrix by a 3 × 2 matrix |
+
+Elementwise operations align shapes from the right. Adding a vector of length 3 to the matrix adds the vector to each row. Use **concat** to extend an existing axis or **stack** to introduce a new one. Reshape accepts a single `-1` to infer a missing dimension.
+
+## Use your own data
+
+1. Click **Files** in the top toolbar. In the drawer on the left, click **Add files** or drop a UTF-8 CSV, JSON or TXT file into the panel. Click the filename to open its preview. A CSV needs a header with distinct column names.
+2. Click **+ Read block** and connect the resulting statement under the start block. A named file can be reused across runs in this tab. To select a file each time, use **Programming → Files → read** with **choose at run**. When the program pauses, click **Use file** beside a compatible file or add one. **Stop** cancels the request.
+3. CSV produces a table. JSON produces values, lists or dictionaries. TXT produces text. For a JSON list of records, connect **table from rows** and enter `*` for the columns.
+4. Choose **Tables → dataset from table**, select classification or regression and enter the target column. Use `*` for every other column or enter feature names in order, separated by commas. Features must be numeric. Classification assigns integer IDs to classes. Regression keeps fractional targets.
+5. To save data, predictions or a training report, use **export** in the Files category. Open **Files → Results** and click **Download**. A later write to the same result name replaces that result.
+
+CSV prediction exports include the winning label and each class probability for every input row. The chart samples large batches for readability. When evaluating a second dataset, Gradflow matches named classes to the trained output order.
+
+**Preprocessing** can drop incomplete rows, fill missing values, one-hot encode categories, standardize columns or scale them by their minimum and maximum. To avoid learning from test rows, provide the training table in **fit on (optional)** when transforming held-out data. An unseen category produces zeros in that feature's indicator columns.
+
+Files stay in memory until you refresh or close the tab. Each data file may use up to 8 MiB, each model or weights file up to 32 MiB. The tab holds up to 100 files and 96 MiB in total. Download individual items or export the whole project to keep them. Importing a project with files replaces the library. Importing a blocks-only project keeps the current library.
+
+## Build a network
+
+### Start on the canvas
+
+1. Choose **Examples → Empty program**, open **Network** and select **XOR**. This creates a draft with data, layers, a loss, an optimizer and training settings. **Blank graph** starts with a single input for your own data.
+2. Select a layer to edit its properties. **Insert** places a layer after the selection. **Branch** starts a parallel path. Drag a layer from the library onto a node to choose the starting point directly.
+3. Join branches with **Add branches** or **Concat**. Drag from a bottom port to a top port, click the two ports in turn, or choose sources in the properties. Mark the final layers as **Model output**. Drag a card to move it. **Fit** brings the diagram into view.
+4. Check sample shapes and parameter counts. Select a warning to locate the problem. **Apply to blocks** writes the model to the program. **Discard** cancels the draft. Apply before switching to Blocks, running, or exporting. Card positions are temporary.
+5. Press **Run** and open **Visuals** for the training curve. Use **Show block** on a saved layer to inspect its definition.
+
+**Network** recognizes simple layer stacks and functional models. For models assembled inside loops or functions, keep the construction logic in **Blocks**. After running, choose **Last run** to inspect the concrete layers and connections for that execution. A snapshot is read-only. You can still move cards, zoom, and follow source links where available.
+
+### Explore individual neurons and weights
+
+Run **XOR** and open **Network → Neurons**. Choose a sample or enter a new one with **Edit input**. For several input tensors, enter one flat list per input in the displayed order. Classification predictions show probabilities. Regression predictions show the model outputs.
+
+| View | What to try |
+| --- | --- |
+| **Architecture** | Edit layer blocks and connections. Apply a draft before opening other views. |
+| **Neurons** | Choose a Dense connection for its weight, gradient, input and contribution. Select a Dense neuron for its bias. Green means positive, red means negative and thickness follows absolute magnitude. Rings indicate bias and fills encode activations. Gray connections indicate data flow. |
+| **Weights** | Select a layer and tensor, inspect a heatmap and choose an element. Change slice axes for filters and larger tensors. Use the arrow keys to move between elements. |
+| **Activations** | Follow one example through the network. Explore a convolution window, pooling, activation functions, recurrent states, embeddings or a head of attention. |
+| **Gradients** | See parameter derivatives for the selected sample loss. Select a specific output and unit to differentiate its prediction instead. Independent output branches can have zero gradients. |
+
+Use the sign, minimum magnitude and strongest-link filters to simplify a dense graph. **Selected links** follows immediate neighbors and **Trace paths** follows upstream and downstream connections. Zoom out to group units. A grouped circle shows the mean activation and a bundle shows the connection with the largest absolute value. Choose **Individual units** to move through a wide layer. **Show flow** highlights successive layers. **Reverse flow** follows the gradient direction.
+
+For **Digits CNN**, open **Activations**, select Conv2D and choose a feature map and output pixel. The input window, filter and contributions move together. Each kernel value applies to every position using that filter and input channel. Attention maps show coefficients for the current sample. The learned projection matrices are in **Weights**. Probes run in inference mode. Dropout's optional training preview samples a new mask without changing the model.
+
+### Change a model without writing code
+
+1. Run **Set weights by hand** and open **Network → Neurons → Initialize**. For a stack without a declared input, enter the shape of one sample. Initialization creates a separate copy at epoch zero.
+2. Select a line or an element in **Weights**, enter a number and press **Apply**. The prediction changes immediately. **Reset value** restores that element and **Discard edits** restores the whole frame.
+3. **Freeze value** fixes one parameter. **Freeze neuron** fixes a Dense neuron's incoming weights and bias. A shared parameter is fixed at every use. The gradient view still shows the mathematical derivative.
+4. **Save copy** writes a new model to **Files**. Load it with **+ Read block** to use the changes in a program. To continue a fitted checkpoint, connect **Resume**. A new run of the original blocks still builds the original model. Project export includes saved copies.
+
+The final checkpoint retains its optimizer state and recorded metrics. A copy made from a different historical frame is an inference model with the selected weights. Only the final checkpoint has matching optimizer state. If early stopping restored an earlier epoch, **Latest** returns to the restored weights.
+
+### Replay training
+
+The bottom slider follows the current run. Step through snapshots, choose playback speed or return to **Live**. For manual optimizers the slider follows update steps. The selected sample stays fixed during playback. Predictions, activations and gradients are recomputed from each recorded set of weights. The displayed sample gradient can differ from a training batch gradient.
+
+**History → Save history** saves a separate `.gradflow.history.json` archive. Open it later with **History → Open history**. Clear **Include sample inputs and targets** before sharing if these rows are private. A replay without samples can use your own input. Regular project export preserves model checkpoints and metrics. Save a separate history file before starting a new run to keep the entire slider.
+
+The studio keeps up to eight recent models, 1,001 frames per trace and 48 MiB of frame weights in total. Large models use a wider interval. Older traces can shrink to the final checkpoint or be evicted. Sample storage is limited to the first 64 rows and 2 MiB per trace. History files have a 112 MiB limit.
+
+### Shapes and automatic sizes
+
+Badges beside blocks show the input and output shapes without the batch axis. Unknown dimensions display as `?` in Network. Checks use information available before execution. Some values, such as a file's contents or a user's reply, become available only at runtime.
+
+Use **Auto** on an eligible input or Dense layer to derive its size from training data. **Manual** turns the suggested size into an editable value. The automatic size blocks also support feature width, class count, binary and regression targets, hidden width, attention heads and vocabulary size. Hidden width is a starting suggestion. A Sequential model takes its input shape from the training batch.
+
+### Build with blocks
+
+Choose Iris, XOR, Spiral, Blobs or Digits, build your own dataset or construct tensors from lists. The first input axis counts samples. For tabular data, use finite values of shape `[rows, features]` and one target per row. For one prediction with two features, use `[[0, 1]]` to keep the batch dimension.
+
+1. Store a **Sequential** block in a variable and fill its slots in order. Alternatively, start with **new model** and use **add layer** statements.
+2. Choose layers from Dense, BatchNorm, Dropout, Flatten and Reshape. Dense is linear with bias. Insert ReLU, LeakyReLU, Tanh, Sigmoid, Softmax, GELU or ELU as separate blocks. An XOR model can use `Dense(16) → ReLU → Dense(2)`.
+3. Connect an optimizer (Adam, AdamW, SGD or RMSprop) and a loss to **compile**. Set the learning rate on the optimizer. Match the output width and activation to the task.
+4. **Train** with inputs, targets, epochs and batch size. Inspect the training report, evaluate on held-out data or use **predict**.
+
+| Task | Output blocks | Loss | Targets |
+| --- | --- | --- | --- |
+| Classification with K classes | `Dense(K)` or `Dense(K) → Softmax` | CrossEntropy | Integer class IDs from 0 to K−1, shape `[rows]` |
+| Binary classification | `Dense(1)` or `Dense(1) → Sigmoid` | BCE | 0 or 1, shape `[rows]` or `[rows, 1]` |
+| Scalar regression | Usually `Dense(1)` | MSE, MAE or Huber | Numeric targets, shape `[rows]` or `[rows, 1]` |
+
+For classification, a bare output Dense produces logits. Gradflow uses the corresponding logits loss and converts predictions to probabilities. With explicit Softmax or Sigmoid, it uses those probabilities directly. A single-output Softmax is invalid for regression. New Dense blocks keep the width you select. Legacy compound Dense blocks in older projects retain their automatic final-layer sizing.
+
+### Reuse a group of layers
+
+Right-click a **Sequential** block and choose **Save layers as component…**. Name the component, select its first and last layer, and choose whether matching Dense widths become a parameter. Use **Components** to insert the definition into another Sequential stack or apply it to a branch. You can also build a definition directly and use **component width** in number inputs.
+
+Choose **own** for separate weights on each use. Choose **shared** for a common encoder with matching input shapes and widths. The shared parameters receive gradients from both paths and count once in the model total.
+
+### Connect branches
+
+In **Functional model**, create an **Input** with the shape of one sample. Leave out the batch axis. For example, enter `4` for a row of four features. Save the input in a variable so that each use refers to the same node.
+
+A residual network can start with this stack.
+
+1. Store the input in `x`. Apply `Dense(4)` to `x` and apply `ReLU` to that result.
+2. Add the result to `x` with **add branches**. Both branches have width 4. To join features instead, use **concat** on axis `-1` to produce width 8.
+3. Apply `Dense(3)` to the result. Connect `x` and the last output to **Model from inputs … to outputs …**. Compile with CrossEntropy for three classes.
+
+For several inputs or outputs, use **pair** or a list. Keep the same order for graph nodes, input tensors, targets and per-output losses. The batch size must match across tensors. **Inside the network → predict output** selects one output by number. Layers and outputs start at **1**.
+
+In **Two inputs · two outputs**, the first branch predicts a sum and the second predicts XOR. Use **Inside the network → accuracy of output** or **confusion matrix of output** with output 2 and the XOR labels. To measure total loss, connect both targets to **Evaluate → loss**. The resulting number is the sum of the two losses.
+
+### Images and camera
+
+- **Digits** loads 800 labeled grayscale images locally. Each sample has shape `[8, 8, 1]` and pixels in `[0, 1]`.
+- **Image Classifier** opens **Files** during execution. Give each class a distinct name and add several PNG or JPEG files. You can also select a parent folder with one subfolder per class. Choose **Use dataset**. The example fits a CNN on 16 × 16 RGB samples and then asks for a new image. Keep the test photo separate from the training set.
+- **Load image** reads one local file. **Take photo with camera** waits for **Start camera** and browser permission on localhost or HTTPS. Choose **Take photo** to send a single frame to the program. Capture or cancellation stops the video tracks. The block requests no audio.
+- Convert a single RGB image to a model input with **resize → normalize pixels → image to tensor batch**. This produces `[1, height, width, 3]`. Use grayscale for one channel. To inspect a batch, choose a zero-based index in **tensor to image** and connect it to **show image**.
+- **Augmentation** offers random rotation, reflection, crop with resize, brightness shifts and pixel noise. Apply these blocks to the training batch. Each execution samples new transformations. Keep the validation and test images unchanged.
+
+### Sequences and attention
+
+**Convolution** includes 1D and 2D filters, max pooling, average pooling and global average pooling. Samples use channels last. A time series has shape `[steps, features]` and an image has shape `[height, width, channels]`. Flatten or pool the output before a scalar or class prediction.
+
+**Text data** builds a vocabulary from training texts. Encode new texts with that same vocabulary and length. Padding uses ID `0`, unknown words use `1` and learned word IDs start at `2`. Use **Embedding** to turn each ID into a feature vector. RNN, LSTM and GRU can return their final output or all steps.
+
+**Attention** includes LayerNorm, positional encoding, Attention, SelfAttention and MultiHeadAttention. Choose a number of heads that divides the feature width. For separate query, key and value sequences, use the three-input attention block in **Functional model**.
+
+Use sequence lengths to build padded inputs and a mask. Connect the sequence and mask to **Masked attention**. Enable causal masking when a position may attend only to itself and earlier positions. **Masked mean** averages the valid steps. With the paired sequence and mask inputs, shorter batches can be padded to the declared maximum length. For separate query, key and value inputs, align the key and mask lengths.
+
+### Define a training step
+
+In **Formulas**, build an activation using `x` and arithmetic or unary functions. Including `weight` creates a trainable coefficient per channel, initialized to 1. Inspect a value or derivative at a chosen input. For a custom numeric loss, combine `prediction` and `target`. The loss block takes the mean of the result.
+
+In **Manual training**, put **compute gradients** inside a loop on a compiled model. Read the batch loss, parameter values or gradients before adding **optimizer step** or **custom step**. A custom step updates one state tensor per parameter, then computes the next weight using the updated state. For momentum, try `0.9 × state + gradient` and `weight − learning rate × state`. Each step consumes the gradients. **Clear gradients** discards a pending step. Save after completing a step to retain the learned values and optimizer state.
+
+### Validation, stopping and schedules
+
+Before **train**, add blocks from **Training controls** for the same model.
+
+- Reserve a fraction of the training rows or supply separate validation inputs and targets. A three-way split gives training, validation and test datasets. Use the test set for final evaluation.
+- **Early stopping** tracks loss or accuracy. Choose the minimum improvement that resets the waiting period and how many epochs to wait. **Restore best** keeps the best weights even if the improvement was smaller than that minimum. **Save best** writes a checkpoint to **Files** whenever its own metric improves.
+- Choose one learning-rate schedule. StepLR changes the rate at intervals, ExponentialLR changes it each epoch, CosineAnnealingLR follows a cosine curve and ReduceLROnPlateau reacts to a stalled metric.
+- Inspect metric history, the last recorded value or the best epoch. Validation metrics require validation data. Accuracy monitoring requires a single classification output. **Reset training options** clears these settings.
+- Export the training report as CSV to compare epochs, losses, accuracy when available, validation metrics and learning rates.
+
+### Plot and inspect
+
+In **Visuals**, draw line charts, scatter plots, histograms, bars, heatmaps, matrices and images. Give lines the same chart name and different series names to compare them. Use **add point** inside a loop. Chart settings cover titles, axis labels, colors, grids and legends where applicable. Open a chart full screen or download it as a PNG. The training chart can show loss, accuracy and the learning rate.
+
+Use **show architecture** to trace connections, sample shapes and parameter counts. Select a layer to find its block. After training, **Inside the network** exposes weights, biases and layer outputs. Try a histogram of weights or a heatmap of activations for a small input batch.
+
+### Reuse a trained network
+
+After a run, **Files → Snapshots** contains trained models, available global dictionaries and tables, and reports stored in variables. Look under **Results** for files already saved explicitly by the program. Snapshots with the same name are replaced on later runs. Click **Export** to bundle these files with the blocks. Terminal history and original images from the picker stay outside this bundle.
+
+To keep a named copy during a run, add **save model** or **save weights**. Select **Download** to keep an individual file. You can import the project or add a downloaded file to **Files** in another tab.
+
+| File | How to use it |
+| --- | --- |
+| `.gradflow.model.json` | **Load model** into a variable and connect that variable to **predict**. The file includes layers, connections, compile settings, input shapes, available feature and class names, and learned weights. |
+| `.gradflow.weights.json` | Build and compile a matching architecture, including activation blocks and branch connections. **Load weights** into the model. The optimizer and learning rate can differ. |
+
+Run the same preprocessing on new inputs and keep the original column order. Gradflow checks names when both the model and inputs supply them. Both formats preserve BatchNorm running statistics.
+
+### Continue training
+
+1. In **Files**, preview a model and check its saved epoch. Click **+ Read block** and connect **Load model** after the data preparation statements. A loaded model can immediately predict or evaluate.
+2. Connect **Training → Resume** to the loaded model, inputs and targets in the original order. Set the **additional** epochs and batch size. Replace the old build, compile and train steps if you want to skip the initial fit.
+3. If the model used a separate validation dataset, supply it again before Resume. To reuse a saved vocabulary, read its JSON snapshot. To apply learned transformations, read the corresponding training table and use it in **fit on**.
+
+**Resume** continues with the saved weights, optimizer state, epoch and metric history. When early stopping restores the best weights, Resume continues from that best epoch. **Train** starts a fresh fit. Legacy models without training state and weights-only files support inference. Training supports up to 2,000 additional epochs per call and 100,000 recorded epochs per model.
+
+## Practical limits
+
+Use small models and batches for classroom experiments. Training happens on the current device. CPU fallback can take longer, particularly for convolutions and recurrent layers. Pause and Stop take effect between training epochs.
+
+| Resource | Limit |
+| --- | --- |
+| Tensor | 16 axes, 4,194,304 values |
+| Table | 200,000 rows, 4,096 columns, 2,000,000 cells |
+| Functional model | Up to 64 inputs and 64 outputs, 256 layers |
+| Formula | Up to 96 terms and operations |
+| Custom optimizer | One state tensor per trainable parameter tensor |
+| Input sample | Up to 65,536 values for a functional input or labeled RGB image |
+| Training | Up to 2,000 epochs per fit |
+| Recurrent layer | 1,024 steps per sample |
+
+## Development
+
+| Command | Purpose |
+| --- | --- |
+| `npm test` | Run core Vitest tests on the CPU backend |
+| `npm run typecheck` | Check both TypeScript workspaces |
+| `npm run build` | Build the studio in `apps/studio/dist` |
+| `npm run preview` | Serve that build at [localhost:4173](http://localhost:4173) |
+
+- [Core](packages/core/src) contains the interpreter (`interpreter.ts`), value types (`ir.ts`), input parsing (`input.ts`), language operations (`language.ts`), model inspection (`network.ts`), TensorFlow.js execution (`engine.ts`), datasets, tensors and examples. `python.ts` and `networkPython.ts` generate the preview.
+- [Studio](apps/studio/src) uses React, Vite and Blockly. `App.tsx` and `RunControl.ts` manage execution. `Panel.tsx`, `Variables.tsx`, `charts.ts` and `terminal.css` implement the side panel. `Workspace.tsx` manages the canvas.
+- Tensor operations live in `tensorOps.ts`. Tables and file formats use `table.ts`, `dataFiles.ts`, `files.ts` and `modelFile.ts`. `project.ts` packages workspace state and files. Studio manages the library through `fileLibrary.ts`, `FilesDrawer.tsx` and `FilesPanel.tsx`.
+- `images.ts`, `imageOps.ts` and `ImagePicker.tsx` handle pixels, labeled samples and explicit image requests. `graph.ts`, `advancedLayers.ts` and `nativeNetwork.ts` build and inspect the network. `training.ts` handles validation and schedules. `visuals.ts` and the studio's chart components connect plot blocks to the gallery.
+- To add a block, register it in `blocks.ts` or the relevant `*Blocks.ts` module. Check the category, defaults and search in `toolbox.ts`, `spawn.ts` and `Palette.tsx`. Implement the operation and preview in core and add [tests](packages/core/test).
+
+See [DESIGN.md](DESIGN.md) for the product and language design.
 
 ## License
 
-MIT (see [`LICENSE`](LICENSE)). Bundled Blockly media assets are Apache-2.0.
+Gradflow code is licensed under [MIT](LICENSE). The bundled [Blockly media](apps/studio/public/blockly-media) is licensed under Apache-2.0.
+
+[Digits](packages/core/src/data/DIGITS.md) adapts [Optical Recognition of Handwritten Digits](https://doi.org/10.24432/C50P49) by E. Alpaydin and C. Kaynak (1998), UCI Machine Learning Repository, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The bundled sample contains 80 training images per class. Gradflow scales the 8 × 8 pixels to 0–1 and makes its own split.

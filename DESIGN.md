@@ -1,245 +1,154 @@
-# Gradflow — design & mechanics
+# Gradflow 0.6.0 — design and runtime
 
-> A block-based visual language for learning ML and neural networks.
-> Drag blocks together like Scratch; train real neural networks in the browser; watch every number.
+Gradflow teaches programming and machine learning with Blockly. Students write a vertical stack of statements, step through an example and inspect the numbers that changed. A network can branch even though its construction reads from top to bottom. Training runs locally with TensorFlow.js.
 
-Gradflow is an **educational, block-based language** for machine learning. Programs are vertical stacks of interlocking blocks (not node graphs). It runs fully in the browser (TensorFlow.js, WebGL / CPU), needs no install and no server, and every program can be read as PyTorch-style Python in the side panel.
+See [the example guide](README.md#choose-an-example) for starting programs and [the quick start](README.md#quick-start) for setup.
 
----
+## The studio
 
-## 1. Product principles
+The interface uses English labels. The left palette groups blocks under **Programming** and **Machine Learning**. Search finds individual blocks. The flyout shows rendered blocks with editable defaults. Variables and Functions also offer shortcuts for the current workspace.
 
-1. **Blocks are real ML, not a toy.** Every block maps 1:1 to a real operation (`Dense`, `ReLU`, `Adam`, `cross-entropy`, `train epochs`). The Python panel shows the equivalent code.
-2. **Shape hints everywhere.** Every reporter block shows the tensor shape it produces (`[150,4]`, `[120]`, `[3]`). Wrong shapes give a clear human error before the run: *"Dense expects a 1-D or 2-D tensor, got [4,4,4]"*.
-3. **Textbook ML in one stack.** The palette is organised in the compute graph order: **Data → Model → Train → Evaluate → Visualise**.
-4. **Step-by-step execution.** Run, pause, stop, single-step. The currently executing block is highlighted; the console prints each `show` with a timestamp.
-5. **Learn by experimenting.** Real datasets (Iris, XOR, Spiral, Digits) and real training, with live loss curves, probability bars and accuracy.
+The workspace switches between **Blocks** and **Network**. In Blocks, a hat starts a program, interlocking statements specify order, and reporter blocks supply values to input slots. Separate top-level stacks define functions and components. Network shows the connections between layer blocks. Visuals expands components into their individual layers during execution. On narrow screens the inspector opens over the workspace.
 
-**Audience:** students who have never trained a network, and teachers who want a visual intro to ML. Interface is **English-only**.
+| Inspector | What it shows |
+| --- | --- |
+| Terminal | Default tab, recent output, errors and a prompt while the program waits for a reply |
+| Variables | Globals, current locals, recently changed values, collection items, tensor shapes and model summaries |
+| Visuals | Training curves, evaluation results, plots, images and network structure |
+| Python | A live PyTorch-style reading of the blocks |
 
-### Positioning vs. similar tools
-| Tool | What it does | What Gradflow does differently |
-|---|---|---|
-| Scratch | event-driven stories & games | ML-first: the program *is* a pipeline, and the blocks are data/model ops |
-| Blockly / Made-with-Code | generic block programming | domain blocks for tensors, datasets, layers, optimisers |
-| Teachable Machine | train a classifier from images, no code | Gradflow shows the *algorithm*: layers, loss, epochs, learning rate |
-| Keras / PyTorch | real libraries | Gradflow shows the equivalent Python side-by-side |
-| Node-graph NN builders | connect nodes on a canvas | Gradflow uses Scratch-like stacks, which are far easier for beginners |
+**Files** in the top toolbar opens a left drawer for data previews, imports, snapshots and downloads. A file or image request opens the same drawer. A valid selection resumes execution. **Stop & close** or Escape cancels a pending request and stops the program.
 
----
+The studio uses warm paper (`#F8F5EF`), dark ink (`#1F1B16`) and an emerald accent (`#2F6F4E`). Muted category colors distinguish families of blocks. Space Grotesk and IBM Plex Mono are bundled locally. Use the same numeric type and units across block labels, tables and plots.
 
-## 2. Language mechanics
+## Execution
 
-### 2.1 Kinds of blocks
-- **Hat block** — starts a program: `when ▶ clicked`.
-- **Statement block** — does something: `set x to …`, `train model …`.
-- **Reporter block** — produces a value and plugs into a slot: `load dataset [Iris]`, `accuracy of model …`.
-- **Value block** — a derived reporter: `<tensor>.shape`, `<split>.train`, `<report>.final loss`.
+1. **Run** starts a fresh `WorkspaceRunner` from serialized Blockly state. It enters the first `when ▶ clicked` stack. The generator-based evaluator can suspend a statement or an expression, including a nested function call.
+2. **Step** pauses before the first statement. Advancing executes the highlighted statement and pauses at the next statement. Loops yield to the browser. Training is one statement with progress and pause checks between epochs.
+3. **Ask** emits the requested type, prompt and block ID. The host opens Terminal and returns a promise. Invalid input keeps the prompt active. A valid reply assigns the value once and resumes the same run. Changing tabs preserves a terminal draft.
+4. **Read** and image requests also suspend execution. The browser owns file choice, camera access and downloads. Core receives a value or a cancellation.
+5. **Stop** cancels a pending request and unblocks a paused run. Errors carry a message and, where available, a source block and hint. The host flushes the last variable preview and disposes the runner's model resources on exit.
 
-Color follows role (Scratch-like, muted palette):
+Terminal keeps up to 400 lines. Variables samples updates to avoid rendering on every loop iteration. Its previews bound depth and item counts and handle shared or cyclic collections. An unknown model dimension appears as `?` until enough shape information is available.
 
-| Role | Color | Examples |
-|---|---|---|
-| Events | amber | `when ▶ clicked` |
-| Control | orange | `wait`, `if`, `repeat` |
-| Operators | green | `+ - × ÷`, comparisons, `random`, `round` |
-| Data (tensors) | teal | `tensor`, `[[1,2],[3,4]]`-style list, `shape of`, `normalise`, `slice`, `add noise` |
-| Dataset | blue | `dataset [Iris]`, `shuffle`, `split`, `train part`, `features`, `column`, `classes` |
-| Model | violet | `new model`, `Dense`, `Dropout`, `add layer`, `compile` |
-| Training | pink | `train`, `final loss`, `final accuracy`, `loss history` |
-| Evaluate | cyan | `accuracy`, `predict`, `confusion`, `show probabilities` |
-| Output / values | slate | `show`, `print`, `set`, `change`, `named`, `x`, `list`, `item` |
+The Python panel translates the workspace for study. It uses helper calls for operations such as image transforms, graph composition and training callbacks. Copying a preview may require supporting code and local data. The runner evaluates the original blocks and never executes the Python text.
 
-### 2.2 Value types (runtime)
+## Values and positions
 
-| Type | Description | `shape` |
-|---|---|---|
-| `number` | JS number | — |
-| `string` | text | — |
-| `boolean` | flag | — |
-| `list` | JS array (strings allowed) | — |
-| `tensor` | `{dtype: float32,int32; shape: number[]; data: Float32Array}` | e.g. `[120,4]` |
-| `dataset` | `{rows, columns, labels, names}` — tabular, features numeric, one label column | — |
-| `split` | `{train: dataset, test: dataset}` | — |
-| `model` | `{layers: LayerSpec[], compiled?: CompileSpec, tf?: tf.LayersModel}` | — |
-| `report` | `{losses: number[], accs: number[], epochs: number}` | — |
-| `prediction` | `{probs: number[], index: number}` | — |
+- Scalars include finite numbers, booleans, text and null. Terminal accepts text, safe integers, decimal or exponential numbers, boolean replies and lists. Lists can use spaces, commas or JSON array syntax.
+- Lists preserve order. Dictionaries use string keys. Collections passed into functions share their underlying values, so mutations remain visible to the caller.
+- Functions accept up to 16 positional arguments. Calls can nest 100 levels. A function reads local variables first, then globals. Assignments within a call stay local. Falling through a definition returns null.
+- Control flow covers conditions, loops, inclusive ranges with signed steps, collection iteration, break and continue. Iterating over a collection uses a snapshot of the iteration order.
 
-`shape` is a language feature: a **Shape** block reports it for any value: tensor → `[150,4]`, number → `scalar`, dataset → `120 rows`.
+| Operation | Convention |
+| --- | --- |
+| Text and list positions | Start at 1, inclusive slice end |
+| Layer and prediction output selectors | Start at 1 |
+| Epoch numbers | Start at 1 |
+| Tensor axes, tensor coordinates and batch image positions | Start at 0, negative values count from the end, slice end excluded |
+| Class IDs | Start at 0 in the dataset's class order |
 
-### 2.3 Built-in blocks (MVP)
+A Gradflow tensor stores its shape and a flat `Float32Array` or `Int32Array`. The shape determines how the same values form rows, sequences or images. An individual tensor can have up to 16 dimensions and 4,194,304 values. Reshape preserves the element count and can infer one dimension from `-1`.
 
-**Start**
-- `when ▶ clicked` — the entry point.
+Elementwise arithmetic broadcasts from the trailing axes. Matrix multiplication contracts the last matrix dimensions and broadcasts leading batches. Reductions accept a chosen axis or all values. Concat extends an existing axis. Stack inserts one.
 
-**Output & values**
-- `show [value]` — prints to console; for a tensor shows first rows and shape.
-- `say [value]` — same, semantic sugar for learners.
-- `set [name] to [value]` / `change [name] by [n]` / `[name]` reporter.
-- `[<tensor>] shape` — reporter.
-- `list of [a] [b]`-style: `[ ][ ][ ]` (Blockly `lists_create_with`).
-- `item [i] of [list/tensor]`.
-- `length of [list/tensor]`.
+## Data preparation
 
-**Control**
-- `wait [n] seconds` (also yields to UI).
-- `if [cond] then [do]`.
-- `repeat [n] times [do]`.
-- `stop` — halt the program.
-- Program-wide **Run / Pause / Step / Stop**. Execution is a generator-based interpreter, so it's resumable.
+**Tables.** CSV accepts comma, semicolon or tab separators and quoted fields. Headers must be distinct. JSON arrays and objects become lists and dictionaries. TXT produces text. A table holds up to 200,000 rows, 4,096 columns and 2,000,000 cells. Preserve the selected column order when preparing new examples.
 
-**Operators**
-- arithmetic `+ - × ÷ mod`, comparisons `= ≠ < ≤ > ≥`, `and/or/not`, `random from a to b`, `round`.
-- `join [a] [b]` (strings), `[number] + [number]` etc. — Blockly `math_*` and `logic_*`.
+**Preprocessing.** Drop incomplete rows, fill missing values with a constant or column mean, one-hot encode categories, standardize by population standard deviation or scale by the observed range. Use the training table as `fit on` for validation and test transformations. Unknown categories then produce zeroes in the training table's indicator columns.
 
-**Data (blue)**
-- `dataset [Iris]` → built-in: **Iris** (150×4, 3 classes), **XOR** (4×2, 2 classes), **Spiral** (150×2, 3 classes), **Random blobs** (90×2, 3 classes).
-- `shuffle [dataset]`.
-- `split [dataset] test [p] %` → `split`.
-- `[split] train part` / `[split] test part` → dataset.
-- `features of [dataset] (label column [name])` → tensor `[n, f]`.
-- `column [name] of [dataset]` → tensor `[n]` (labels encoded as indices 0..k-1).
-- `classes of [dataset]` → list of class names.
-- `normalise [tensor]` → z-score tensor (2-D: per column).
-- `slice [tensor] rows [a] to [b]` → tensor.
+**Datasets.** A dataset carries feature rows, labels, feature names and class names. An optional `sampleShape` restores each flat row to a higher-dimensional sample. The leading batch axis counts examples. Classification maps labels to class IDs. Regression keeps numeric targets and an empty class list. A two-way split stratifies classification and shuffles regression rows. A three-way split reserves separate validation and test rows and keeps a training example from each class.
 
-**Model (violet)**
-- `new model` → empty sequential model.
-- `layer Dense [units] activation [relu|tanh|sigmoid|linear]` → layer spec (reporter).
-- `layer Dropout [rate]` → layer spec.
-- `add [layer] to [model]` → statement (mutates the model).
-- `compile [model] optimiser [SGD|Adam] lr [0.01] loss [MSE|Cross-entropy]` → model.
-- `model info of [model]` → block count / "not compiled".
+Iris, XOR, Spiral and Blobs cover small tabular tasks. Digits contains 800 grayscale samples of shape `[8, 8, 1]`, adapted from the [UCI Optical Digits training data](https://doi.org/10.24432/C50P49) by E. Alpaydin and C. Kaynak (1998) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [Selection and encoding notes](packages/core/src/data/DIGITS.md) describe the subset and its separate split.
 
-**Training (pink)**
-- `train [model] on inputs [tensor] labels [tensor] epochs [n] batch [b]` → `report`.
-  - Runs the training loop **incrementally** (one epoch at a time) so the UI stays responsive, updates a live loss curve, and respects Pause/Stop.
-  - History keeps `loss` and `acc` per epoch.
-- `final loss of [report]`, `final accuracy of [report]`, `losses of [report]` (list). 
-- `plot [report]` → draws the loss curve in the visual panel.
+### Images
 
-**Evaluate (cyan)**
-- `accuracy of [model] on inputs [tensor] labels [tensor]` → number (fraction).
-- `confusion of [model] on inputs [tensor] labels [tensor]` → matrix list.
-- `show probabilities [model] on [tensor]` → bar chart of class probabilities for the **first** row of the tensor (or all rows if small).
-- `predict class of [model] on [tensor]` → number (predicted index for the first row).
-- `k classes of [model]`? not needed.
+The image picker accepts PNG and JPEG. A single image is scaled down to at most 1,024 pixels on its longest side. For a dataset, students add named groups of files or select a parent folder of labeled subfolders. Each of at least two distinct classes needs one or more images. The picker resizes samples to a common RGB shape and normalizes their pixels to 0–1. Each sample has at most 65,536 values. The whole batch must fit the tensor limit.
 
-**Control of display**: `clear visuals` (clears charts/bars), `print shape`? use `show`.
+**Start camera** requests video only, following an explicit action in a secure browser context. **Take photo** returns one frame. The picker stops the stream after capture, cancellation, page hiding or unmount. If a permission request finishes after cancellation, the arriving tracks are immediately released.
 
-### 2.4 Runtime semantics
+Image operations use `[height, width, channels]` or `[batch, height, width, channels]`. A single image can be wrapped in a batch for prediction or selected from a batch for inspection. Resize, grayscale and normalization prepare pixels. Random rotation, flip, crop with resize, brightness changes and noise are sampled each time the blocks run. Apply augmentation only to training data.
 
-- **AST** comes straight from Blockly (`Blockly.serialization.workspaces.save(ws)`), executed by our own interpreter — no JS codegen.
-- **Interpreter** is an async state machine over the block stack: supports `pause`, `resume`, `step`, `stop`, bubbling of `stop` (exception).
-- **Training** calls a per-epoch callback (`tick()`), which checks pause/stop and updates history + live chart. Between epochs it yields to the event loop (`setTimeout(0)`) so the UI repaints.
-- **Values & errors**: every error is wrapped as `GradflowError` with block id; the UI highlights the block in red and prints a friendly message in the console. Common cases handled:
-  - model not compiled before `train`
-  - no layers added
-  - label tensor length ≠ input rows
-  - label tensor non-integer / out of range
-  - `classes != max index + 1` (sparse CE needs class count) → message explains.
-- **Serialisation**: workspace JSON saved to `localStorage['gradflow:project']`, export/import as `*.gradflow.json`. Template examples are loaded from `examples/` and stored in the same format.
-- **Python panel**: pure function `workspaceToPython(workspace)` reads the Blockly AST and emits a PyTorch-style script:
-  ```python
-  import torch, torch.nn as nn
-  train = load_iris() ; train, test = split(train, 0.2)
-  model = nn.Sequential(nn.Linear(4, 8), nn.ReLU(), nn.Linear(8, 3))
-  opt = torch.optim.Adam(model.parameters(), lr=0.01)
-  for epoch in range(60):
-      ...  # forward/backward/step
-  print(accuracy(model, test))
-  ```
-  Unknown blocks become comments; it covers the blocks used in the examples.
+### Sequences
 
-### 2.5 Visualisation panel (right side, tabbed with Python)
-- **Loss chart** — drawn on `<canvas>`, updates every epoch during training.
-- **Probability bars** — per-sample class probabilities with class names.
-- **Shape badge** — the `shape` reporter always shows it; `show` prints tensors nicely.
-- **Console** — timestamped log of `show`/`say`, errors in red, links to blocks.
+The text blocks tokenize training examples and assign vocabulary IDs. Padding uses `0`, unknown words use `1` and learned words start at `2`. Encoding truncates long sequences and pads short ones on the right. Reuse the vocabulary and sequence length at inference time.
 
----
+Embedding maps IDs to vectors. RNN, LSTM and GRU accept samples shaped `[steps, features]` and return either the last result or all steps. Recurrent inputs are capped at 1,024 steps. Positional encoding adds sinusoidal features. Attention, SelfAttention, MultiHeadAttention and LayerNorm operate on sequence features. For multiple heads the feature width must divide evenly among heads. Separate keys and values need equal sequence lengths. The attention score budget is 1,000,000 entries per sample across all heads.
 
-## 3. UX / visual direction (handmade, not "default AI")
+## Network editing
 
-- Palette: warm cream paper `#F8F5EF`, ink `#1F1B16`, one accent — deep emerald `#2F6F4E`; block colours are muted classic-scratch-inspired but desaturated.
-- Type: **Space Grotesk** for UI headings, **IBM Plex Mono** for code & numbers (bundled locally via `@fontsource` so it works offline).
-- Feel: *field notebook + technical instrument* — thin rules, small caps labels, tabular numbers. Signature element: the Scratch-style block palette — Blockly's own category toolbox with a flyout of real rendered blocks (default shadows visible), docked on the left. No glassmorphism, no purple gradients, no 3D blobs.
-- Layout: palette (left 190–244px, Blockly's own category toolbox + flyout of real rendered blocks, search box on top) · workspace (centre, Blockly grid) · inspector (right 380px: Python / Visuals / Console tabs) · bottom status bar (Run / Step / Stop, block count, PyTorch badge).
-- Responsive down to 1024px; touch drag works via Blockly.
+The applied Blockly workspace is the program saved to disk. Network reads a bounded snapshot of declarations and edits a local draft. Shape inference uses known data, literals and model definitions without executing functions, file reads, input or training. The same check feeds the diagram and the badges drawn beside Blockly statements.
 
----
+Apply validates the draft and checks the original declaration against the current blocks. It replaces a contiguous set of model statements in a copy of the workspace. A simple chain can become Sequential. Branching models get named connections in dependency order. The model variable and downstream training statements remain connected. If another stack uses those connections or a loop determines the topology, the source stays in Blocks. An observed network is a read-only record of one execution with links back to available block IDs.
 
-## 4. Architecture
+Components expand into layer groups. Independent uses own their parameters. Shared uses refer to the same trainable tensors and accumulate contributions from all paths. Shape and parameter accounting follow the same grouping. Formula blocks describe bounded expression trees for activations, numeric losses and optimizer steps. The custom optimizer computes state before weights. A pending gradient is scoped to the current run.
 
-```
-gradflow/
-├── packages/
-│   └── core/            @gradflow/core — no UI, tested with vitest
-│       ├── ir.ts        Value & layer types, GradflowError
-│       ├── datasets.ts  Iris (bundled), XOR, Spiral, Blobs
-│       ├── tensor.ts    tensor helpers (create, shape, slice, normalise, argmax)
-│       ├── model.ts     LayerSpec, CompileSpec → tf.Sequential
-│       ├── engine.ts    Engine: datasets, compile, train (per-epoch), evaluate
-│       ├── interpreter.ts  generator-based AST interpreter (pause/step/stop)
-│       ├── python.ts    AST → PyTorch code
-│       ├── examples.ts  built-in demo workspaces (as Blockly JSON)
-│       └── index.ts
-├── apps/
-│   └── studio/          React + Vite
-│       ├── src/blocks.ts      Blockly block definitions + generators
-│       ├── src/toolbox.ts     category toolbox JSON (block previews with shadows)
-│       ├── src/Palette.tsx    search box over the native toolbox/flyout
-│       ├── src/spawn.ts       search-result block creation with default shadows
-│       ├── src/App.tsx        shell, toolbar, tabs
-│       ├── src/Workspace.tsx  Blockly mount + Python generation + project I/O
-│       ├── src/Panel.tsx      Visuals (canvas) + Python + Console
-│       ├── src/run.ts         hooking Interpreter to UI
-│       └── src/styles.css
-├── tests (vitest, in core) + apps/studio e2e smoke (manual until CI)
-├── DESIGN.md  this file
-├── README.md
-├── LICENSE (MIT)
-```
+## Inspecting a run
 
-Stack: **TypeScript 5, React 18, Vite 6, Blockly 11, TensorFlow.js 4 (tfjs + tfjs-backend-cpu fallback)**, `@fontsource/space-grotesk`, `@fontsource/ibm-plex-mono`, Zod-free. Bundle size target < 2.5 MB gz; tfjs is lazy-loaded only when a model/training block runs.
+The interpreter publishes borrowed models after initialization, after completed epochs and at manual optimizer boundaries. The recorder copies layer variables in the same order used by model files, storing each shared parameter once. It keeps bounded CPU arrays and sample rows. The run can then release its native model. A callback associates the matching portable checkpoint with the final frame, including an earlier restored best epoch.
 
-**Data details**
-- Iris: bundled `iris.csv` (150 rows, columns sepal_length, sepal_width, petal_length, petal_width, species).
-- XOR: 4 points `(0,0)→0, (0,1)→1, (1,0)→1, (1,1)→0`.
-- Spiral: 3 classes, 50 points each, radius/angle spiral with noise (seeded RNG) — non-linear, needs hidden layers.
-- Blobs: 3 Gaussian clusters.
+The workspace chooses a frame and a sample independently. A temporary model evaluates a read-only forward pass and derivatives in inference mode. A label selects the sample loss. A chosen output unit selects the corresponding predicted value. Attention and recurrent displays derive their coefficients and intermediate states from the same weights and inputs. Neuron bundles and tensor tiles retain an index into the underlying data so a click edits an actual scalar.
 
----
+An edit replaces one tensor array in a draft. Saving creates a new file without overwriting the source checkpoint. The mask for a frozen neuron includes its incoming kernel column and bias. A fit applies the mask on every mini-batch and restores the selected values after optimizer updates. Manual steps respect the same mask. Replay files carry a single checkpoint, the other weight frames and optional samples. Their parser checks the data and allocation limits before exposing a trace to the studio.
 
-## 5. Milestones (all done in this iteration = "MVP v0.1")
+## Building models
 
-| # | Milestone | Done when |
-|---|---|---|
-| 0 | Spec & repo | this DESIGN.md, README, MIT, GitHub public repo |
-| 1 | Core runtime | vitest: datasets, tensor ops, compile+train XOR reaches 100%, Iris ≥ 90% |
-| 2 | Blockly layer | blocks registered, toolbox with 9 groups, palette UI |
-| 3 | Interpreter + UI | Run/Pause/Step/Stop, block highlight, console output |
-| 4 | Vertical slices | demo **XOR** and **Iris** run end-to-end in browser |
-| 5 | Inspector | live loss chart, probability bars, Python panel |
-| 6 | Projects | autosave localStorage, examples menu, export/import, clear |
-| 7 | Polish | fonts, responsive, empty state, error highlighting |
-| 8 | Local run | dev server on `http://localhost:5173`, verified by curl |
+**Sequential.** A Sequential reporter collects layers in order. A program can also create a model and append layers. Dense applies an affine transformation. Activation blocks are separate layers. Older combined Dense blocks retain their historical automatic output sizing. BatchNorm, Dropout, Flatten and Reshape work alongside the learned layers. Conv1D and Conv2D use channels last, with configurable filters, kernel, stride and padding. Max, average and global average pooling reduce spatial or sequence dimensions.
 
-## 6. Backlog (after v0.1)
+**Functional.** An Input represents one sample, excluding the batch dimension. Saving a node in a variable allows two paths to start from the same value. Applying a layer returns another node. Add, subtract, multiply and average require identical shapes. Concat uses a sample axis, with `-1` denoting the last, and requires all other dimensions to match. Attention can take separate query, key and value branches.
 
-- Convolutional layers + Digits / webcam (Teachable-Machine mode)
-- Regression + scatter plot visualisation
-- User-defined blocks ("my blocks") and loops over data
-- Lessons mode (guided tasks with block traps, XOR, Iris, Overfitting)
-- More Python coverage, copy button, share via URL hash
-- Deployment to GitHub Pages, contribution docs, ADR
+A model connects original inputs to final outputs. Use a pair or list for multiple connections. Keep that order for input tensors, targets and per-output losses. All batches must agree on sample count. Each input has one to five dimensions and up to 65,536 values. A graph supports up to 64 inputs, 64 outputs and 256 layers. Shape and parameter checks run before large allocations.
 
-## 7. Risks
+**Compile.** Adam, AdamW, SGD and RMSprop take a learning rate. For multiclass classification use one logit per class or explicit Softmax with CrossEntropy and integer labels. BinaryCrossEntropy uses a single logit or Sigmoid. Logit-based predictions convert to probabilities once. Scalar regression uses a single numeric output and MSE, MAE or Huber. See [the output and loss guide](README.md#build-a-network).
 
-| Risk | Mitigation |
-|---|---|
-| Blockly v11 API churn | pin version, typed wrapper in `blocks.ts` |
-| tfjs bundle is heavy | lazy dynamic import; CPU backend fallback; keep engine separate |
-| Training blocks UI thread | epoch-by-epoch loop with `await yield` between epochs |
-| Shape/type errors confusing for beginners | validate in interpreter, human-readable `GradflowError`, highlight block |
-| Pause isn't instant during `model.fit` | use `fitDataset`? No — manual epoch loop: `tf.tidy` + `optimizer.minimize` per batch, so pause/stop is checked per batch |
+## Training and evaluation
+
+**Train** starts a fresh fit. **Resume** uses an existing model, its optimizer and saved epoch. Each call accepts up to 2,000 additional epochs, with a history limit of 100,000. TensorFlow.js prefers hardware WebGL and falls back to CPU if WebGL is unavailable or the browser reports a software renderer such as SwiftShader. The desktop status bar shows the active backend. Small batches and networks keep experiments responsive, especially on CPU.
+
+| Setting | Effect |
+| --- | --- |
+| Validation | Reserve a fraction of the training rows or supply a separate holdout. The latest setting replaces the previous one. |
+| Early stopping | Count epochs without the required decrease in loss or increase in accuracy. Optionally restore the best weights. |
+| Save best | Update a model checkpoint in Files when its own monitored metric improves. |
+| Schedule | Choose one of StepLR, ExponentialLR, CosineAnnealingLR or ReduceLROnPlateau. |
+| Reset | Clear the training options on that model. |
+
+Validation metrics require held-out data. Accuracy monitoring requires a single classification output. The report retains loss, learning rate and available accuracy and validation metrics for each completed epoch. Restoring weights leaves that history intact. The best epoch follows the early stopping metric, then the checkpoint metric, then validation loss or training loss if no monitor was set.
+
+Reserve test data for the final evaluation. Inspect probabilities, accuracy and confusion counts for any classification output. Use numeric predictions and regression losses for scalar targets or tensors matching the output of a functional model. Training, validation and evaluation use the sum of the per-output losses. Trained models expose layer outputs and available parameters, including weights, biases and normalization statistics.
+
+## Visuals
+
+The gallery holds up to 24 figures per run. Named series can share a line plot, and a loop can append points to a running trace. Charts support titles, axis labels, colors, legends and grids where appropriate. List and grid views, full-screen display and PNG export help compare experiments. The architecture view links layers to their source blocks.
+
+| Figure | Display limit |
+| --- | --- |
+| Live line | Latest 4,096 points per trace |
+| Histogram | 1–128 bins |
+| Bars | 256 bars |
+| Matrix or heatmap | 1,024 rows or columns and 262,144 cells |
+| Image | 4,096 pixels per side and 1,048,576 pixels overall |
+
+## Persistence and file boundaries
+
+- **Project.** The current name and Blockly state are autosaved in `gradflow:project:v1`. A version 1 `.gradflow.json` export contains the program and variable definitions. Version 2 also includes the entire file library. The project parser validates filenames, sizes and duplicates before replacing the library. The project file limit is 208 MiB including escaped text. Terminal history and original picker images are temporary.
+- **Files.** A browser tab keeps up to 100 files and 96 MiB in memory. Individual data files are capped at 8 MiB and model or weight files at 32 MiB. Upload or drop a file, inspect it and add a read block. Program exports and checkpoints appear as downloadable results. Refreshing or closing the tab clears temporary files.
+- **Snapshots.** Before disposing a runner, the host serializes trained models and global dictionaries, tables and reports. The library stores these as model files, JSON and CSV. Reuse a vocabulary or fitted table through a named read block. Export includes snapshots and all other files from the current tab.
+- **Models.** A `.gradflow.model.json` file includes the architecture, compile settings, shapes, available labels and learned values. A `.gradflow.weights.json` file needs a matching compiled architecture. Extended version 2 supports branch connections, advanced layers and higher-rank inputs. The loader validates topology, shapes and finite weight data.
+- **Continuation.** Fitted model files carry `trainingState` with the epoch represented by their weights, metric history, optimizer iteration and moments, schedule, early stopping options and any validation fraction. Explicit validation tensors and checkpoint destinations are supplied by the program. Resume appends to history through the saved epoch. Restoring the best epoch restores its optimizer state as well. Loading legacy models and standalone weights preserves inference support.
+
+## Implementation map
+
+| Location | Responsibility |
+| --- | --- |
+| [Core](packages/core/src) | `ir.ts` defines values and errors. `interpreter.ts` runs blocks. `language.ts` and `input.ts` implement language and reply semantics. |
+| Data modules | `tensorOps.ts`, `table.ts`, `dataFiles.ts`, `datasets.ts`, `images.ts` and `imageOps.ts` implement local data operations. |
+| Network editor | `blueprint.ts`, `networkCheck.ts`, `auto.ts` and `networkEdit.ts` read, check and rewrite declarations. `NetworkEditor.tsx`, `NetworkCanvas.tsx` and `ShapeBadges.tsx` present the model. |
+| Reuse and training | `components.ts`, `formula.ts`, `manual.ts`, `sequenceBatch.ts` and `optimizerState.ts` implement reusable layers, custom operations, masks and saved optimizer state. |
+| Network inspection | `timeline.ts`, `timelineArchive.ts`, `probe.ts` and `freeze.ts` handle snapshots, replay, derivatives and frozen values. `NetworkWorkbench.tsx` and `TraceLab.tsx` coordinate the views. `NeuronMap.tsx`, `edgeRenderer.ts`, `LayerLens.tsx` and `ParameterGrid.tsx` render connections and tensor details. |
+| Network modules | `graph.ts`, `advancedLayers.ts`, `network.ts`, `nativeNetwork.ts`, `engine.ts` and `training.ts` validate and execute models. `modelFile.ts` handles persistence. |
+| [Studio](apps/studio/src) | `App.tsx` owns run state and host callbacks. `Workspace.tsx`, `toolbox.ts` and `spawn.ts` manage Blockly. `Panel.tsx` and tab components display results. |
+| [Tests](packages/core/test) | Vitest exercises the core on CPU. Workspace examples cover complete programs. |
+
+When adding an operation, keep its Blockly definition, defaults, category and search terms together with the runtime behavior, errors and Python preview. Test a valid example and a failing boundary case. Verify that Stop releases any new asynchronous request.

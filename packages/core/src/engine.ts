@@ -1,7 +1,6 @@
 /**
  * Gradflow engine: creates and trains neural networks with TensorFlow.js.
- * Everything else in the core package is framework-free; this is the only file
- * that imports tfjs. Callers must ensure a tfjs backend is registered
+ * Callers must ensure a tfjs backend is registered
  * (the app imports @tensorflow/tfjs; tests import tfjs-backend-cpu).
  */
 import * as tf from '@tensorflow/tfjs-core';
@@ -9,22 +8,30 @@ import * as tfl from '@tensorflow/tfjs-layers';
 import {
   GradflowError,
   isDataset,
+  isLayerSpec,
+  isLayerGroup,
   isModel,
   isTensor,
   layerName,
+  type Activation,
   type CompileSpec,
   type Dataset,
   type LayerSpec,
+  type LossName,
   type Model,
   type Report,
   type Tensor,
   type Value,
 } from './ir';
-import { numCols, numRows } from './tensor';
+import { checkedSize, createTensor, numRows } from './tensor';
+import { parseFormula, runFormula, type FormulaCode } from './formula';
+import { alignPaddedInputs } from './sequenceBatch';
 import { splitDataset } from './datasets';
-
-// Make sure the layers API is initialized on the shared tf object.
-// (tfjs-layers registers itself on @tensorflow/tfjs-core when imported.)
+import { StopSignal } from './ir';
+import { asArray, type Batches } from './graph';
+import { fitNetwork, totalLoss, validationOrder, type EpochInfo } from './training';
+import { clearManualState } from './manual';
+import { checkBatches, connections, nativeInput, networkLayers, wireModel, disposeNetwork } from './nativeNetwork';
 
 let idCounter = 0;
 const nextId = (prefix: string) => `${prefix}-${++idCounter}`;
@@ -39,6 +46,7 @@ export function newModel(): Model {
   };
 }
 
+/** Kept for older workspaces. New programs use an explicit linear layer. */
 export function denseLayer(units: unknown, activation: string = 'relu'): LayerSpec {
   const n = Math.trunc(Number(units));
   if (!Number.isFinite(n) || n < 1 || n > 4096) {
@@ -50,19 +58,19 @@ export function denseLayer(units: unknown, activation: string = 'relu'): LayerSp
   return { type: 'dense', units: n, activation: act };
 }
 
-function normaliseActivation(a: string): LayerSpec extends { activation: infer A } ? A : never {
+function normaliseActivation(a: string): Activation {
   const s = String(a).toLowerCase().replace(/[\s_-]/g, '');
-  const map: Record<string, 'relu' | 'tanh' | 'sigmoid' | 'linear'> = {
+  const map: Record<string, Activation> = {
     relu: 'relu',
     tanh: 'tanh',
     sigmoid: 'sigmoid',
     linear: 'linear',
     none: 'linear',
   };
-  if (!(s in map)) {
+  if (!Object.hasOwn(map, s)) {
     throw new GradflowError(`Unknown activation "${a}"`, { hint: 'Use relu, tanh, sigmoid or linear.' });
   }
-  return map[s] as never;
+  return map[s];
 }
 
 export function dropoutLayer(rate: unknown): LayerSpec {
@@ -80,26 +88,45 @@ export function flattenLayer(): LayerSpec {
 }
 
 export function reshapeLayer(shape: unknown): LayerSpec {
-  const dims = Array.isArray(shape) ? shape.map((n) => Math.trunc(Number(n))) : String(shape).split(/[,×x\s]+/).filter(Boolean).map((n) => Math.trunc(Number(n)));
-  if (dims.length === 0 || dims.some((d) => !Number.isFinite(d) || d < 1)) {
+  const dims = Array.isArray(shape) ? shape.map(Number) : String(shape).split(/[,×x\s]+/).filter(Boolean).map(Number);
+  if (dims.length === 0 || dims.some((d) => !Number.isSafeInteger(d) || d < 1)) {
     throw new GradflowError(`Reshape needs a list of positive sizes like [2, 2], got ${String(shape)}`);
   }
   return { type: 'reshape', shape: dims };
 }
 
-export function addLayer(model: Model, layer: unknown): Model {
+export function addLayer(model: Model, layer: unknown, blockId?: string): Model {
   if (!isModel(model)) throw new GradflowError('The first slot of "add layer" must be a model');
-  if (!isLayerSpec(layer)) {
-    throw new GradflowError('The second slot of "add layer" must be a layer block (Dense, Dropout, Flatten, Reshape)');
+  if (isLayerGroup(layer)) {
+    if (model.layers.length + layer.layers.length > 256) {
+      throw new GradflowError('A network can contain up to 256 layers after expanding components.', { blockId });
+    }
+    for (const [i, spec] of layer.layers.entries()) {
+      addLayer(model, spec, layer.layerIds[i] ?? blockId);
+      const key = layer.weightGroups[i];
+      if (key) {
+        model.weightGroups ??= Array(model.layers.length).fill(null);
+        model.weightGroups![model.layers.length - 1] = key;
+      }
+    }
+    return model;
   }
+  if (!isLayerSpec(layer)) {
+    throw new GradflowError('Connect a layer such as Dense, ReLU or Dropout to the layer socket.');
+  }
+  if (model.graph) throw new GradflowError('Apply layers to the branch before creating a functional model.', { blockId });
+  if (model.layers.length >= 256) throw new GradflowError('A network can contain up to 256 layers.', { blockId });
+  (model.layerIds ??= Array(model.layers.length).fill(undefined)).push(blockId);
+  model.weightGroups?.push(null);
   model.layers.push(layer);
+  model.inputShape = undefined;
+  model.compile = null;
+  model.inputDim = undefined;
+  model.featureNames = undefined;
+  model.classNames = undefined;
   model.status = 'draft';
-  disposeNative(model);
+  disposeModel(model);
   return model;
-}
-
-function isLayerSpec(v: unknown): v is LayerSpec {
-  return typeof v === 'object' && v !== null && typeof (v as LayerSpec).type === 'string' && !('kind' in (v as object));
 }
 
 export function compileModel(
@@ -107,15 +134,16 @@ export function compileModel(
   optimizer: string,
   lr: unknown,
   loss: string,
-  blocks = 1,
+  classes?: number,
+  formula?: FormulaCode,
 ): Model {
   if (!isModel(model)) throw new GradflowError('compile needs a model in its first slot');
   if (model.layers.length === 0) {
     throw new GradflowError('Cannot compile an empty model', { hint: 'Add a Dense layer first.' });
   }
   const opt = String(optimizer).toLowerCase().trim() as CompileSpec['optimizer'];
-  if (opt !== 'sgd' && opt !== 'adam') {
-    throw new GradflowError(`Unknown optimiser "${optimizer}"`, { hint: 'Use SGD or Adam.' });
+  if (opt !== 'sgd' && opt !== 'adam' && opt !== 'rmsprop' && opt !== 'adamw') {
+    throw new GradflowError(`Unknown optimiser "${optimizer}"`, { hint: 'Use SGD, Adam, AdamW or RMSprop.' });
   }
   const learningRate = Number(lr);
   if (!Number.isFinite(learningRate) || learningRate <= 0) {
@@ -127,25 +155,38 @@ export function compileModel(
   let lossName: CompileSpec['loss'];
   if (lossNameRaw === 'mse' || lossNameRaw === 'meansquarederror' || lossNameRaw === 'meansquared') lossName = 'mse';
   else if (lossNameRaw === 'crossentropy' || lossNameRaw === 'crossentropyloss' || lossNameRaw === 'ce') lossName = 'crossentropy';
-  else throw new GradflowError(`Unknown loss "${loss}"`, { hint: 'Use MSE or Cross-entropy.' });
+  else if (lossNameRaw === 'bce' || lossNameRaw === 'binarycrossentropy') lossName = 'bce';
+  else if (lossNameRaw === 'mae' || lossNameRaw === 'meanabsoluteerror') lossName = 'mae';
+  else if (lossNameRaw === 'huber') lossName = 'huber';
+  else if (lossNameRaw === 'custom') lossName = 'custom';
+  else throw new GradflowError(`Unknown loss "${loss}"`, { hint: 'Use MSE, MAE, Huber, BCE or CrossEntropy.' });
 
-  if (lossName === 'crossentropy' && blocks < 2) {
+  if (lossName === 'crossentropy' && classes !== undefined && classes < 2) {
     throw new GradflowError('Cross-entropy classification needs at least 2 classes', {
       hint: 'Train on a dataset with 2+ classes.',
     });
   }
 
-  model.compile = { optimizer: opt, lr: learningRate, loss: lossName };
+  if (!model.graph) validateOutput(model.layers, lossName);
+  model.compile = { optimizer: opt, lr: learningRate, loss: lossName,
+    ...(lossName === 'custom' && { customLoss: parseFormula(formula, 'loss') }) };
+  model.classNames = undefined;
   model.status = 'compiled';
-  disposeNative(model);
+  disposeModel(model);
   return model;
 }
 
-function disposeNative(model: Model): void {
-  const native = model.native as { dispose?: () => void } | undefined;
+/** Release the run's tfjs resources while retaining the last inspector snapshot. */
+export function disposeModel(model: Model): void {
+  const native = model.native as tfl.LayersModel | undefined;
   if (native && typeof native.dispose === 'function') {
     try {
-      native.dispose();
+      // tfjs-layers does not own an optimizer passed in by the caller.
+      try {
+        native.optimizer?.dispose();
+      } finally {
+        disposeNetwork(native);
+      }
     } catch {
       /* already disposed */
     }
@@ -154,19 +195,21 @@ function disposeNative(model: Model): void {
 }
 
 /** Validate tensor shapes before handing them to tfjs, with friendly messages. */
-function validateTrainingInputs(
+export function validateTrainingInputs(
   x: Tensor,
   y: Tensor,
-  loss: CompileSpec['loss'] | undefined,
+  loss: LossName,
   blockId?: string,
+  flexible = false,
 ): { classes: number } {
-  if (x.shape.length !== 2) {
-    throw new GradflowError(`Training inputs must be a 2-D tensor [rows, features], got [${x.shape.join(', ')}]`, {
+  if (x.shape.length < 2) {
+    throw new GradflowError(`Training inputs need [batch, ...features], got [${x.shape.join(', ')}]`, {
       blockId,
       hint: 'Use the "features of dataset" block to get inputs.',
     });
   }
   const rows = x.shape[0];
+  if (!rows || !x.shape[1]) throw new GradflowError('Use at least one row and one feature.', { blockId });
   const yRows = y.shape[0];
   if (x.shape[0] !== yRows) {
     throw new GradflowError(
@@ -174,13 +217,23 @@ function validateTrainingInputs(
       { blockId, hint: 'Use features and labels from the same split (train or test).' },
     );
   }
-  if (loss === 'mse') {
-    // Regression targets: one number per row, shape [n] or [n, 1].
+  if (!x.data.every(Number.isFinite) || !y.data.every(Number.isFinite)) {
+    throw new GradflowError('Inputs and targets must contain only finite numbers.', { blockId });
+  }
+  if (flexible && loss !== 'bce' && loss !== 'crossentropy') return { classes: 1 };
+  if (loss !== 'crossentropy') {
+    // Binary targets and scalar regression use one number per row, shape [n] or [n, 1].
     if (!((y.shape.length === 1) || (y.shape.length === 2 && y.shape[1] === 1))) {
-      throw new GradflowError(`Regression targets must be one number per row, got [${y.shape.join(', ')}]`, {
+      throw new GradflowError(`Targets must be one number per row, got [${y.shape.join(', ')}]`, {
         blockId,
         hint: 'Use a 1-D tensor of targets, e.g. a column of numbers.',
       });
+    }
+    if (loss === 'bce') {
+      if (!y.data.every(v => v === 0 || v === 1)) {
+        throw new GradflowError('BCE needs binary labels (0 or 1).', { blockId, hint: 'Use CrossEntropy for more than two classes.' });
+      }
+      return { classes: 2 };
     }
     return { classes: 1 };
   }
@@ -201,106 +254,215 @@ function validateTrainingInputs(
   return { classes: maxLabel + 1 };
 }
 
-function buildCompiled(model: Model, inputDim: number, numClasses: number, blockId?: string, training = false): tfl.Sequential {
-  if (!model.compile) {
-    throw new GradflowError('The model is not compiled yet', {
-      blockId,
-      hint: 'Add a "compile model … optimiser … loss …" block before training or evaluating.',
-    });
+export function validateOutput(layers: LayerSpec[], loss: LossName, classes?: number, blockId?: string): void {
+  if (!layers.some(l => l.type === 'linear' || l.type === 'dense' ||
+    (l.type === 'formula_activation' && l.formula.includes('weight')))) {
+    throw new GradflowError('The model needs at least one Dense layer or a trainable activation.', { blockId });
   }
-  if (model.layers.length === 0) {
-    throw new GradflowError('The model has no layers', { blockId, hint: 'Add at least one Dense layer.' });
-  }
-  // Infer input shape from the first layer.
-  const first = model.layers[0];
-  let inputShape: number[] = [inputDim];
-  if (first.type === 'reshape') {
-    const total = first.shape.reduce((a, b) => a * b, 1);
-    if (total !== inputDim) {
-      throw new GradflowError(`Reshape [${first.shape.join(', ')}] needs ${total} values, input has ${inputDim}`, {
-        blockId,
+  const last = layers.at(-1)!;
+  const activation = last.type === 'activation' ? last.name : undefined;
+  const output = activation ? layers.at(-2) : last;
+  if (loss === 'crossentropy' || loss === 'bce') {
+    const expected = loss === 'bce' ? 'sigmoid' : 'softmax';
+    if (activation && activation !== expected) {
+      throw new GradflowError(`${loss === 'bce' ? 'BCE' : 'CrossEntropy'} needs logits or a final ${expected}.`, {
+        blockId, hint: 'Remove the last activation or move it before the output Dense layer.',
       });
     }
-    inputShape = first.shape.slice();
+  } else if (activation === 'softmax') {
+    throw new GradflowError('Softmax with a single regression output is always 1.', { blockId, hint: 'Remove the final Softmax.' });
   }
-
-  const seq = tfl.sequential();
-  let current: number | null = inputDim;
-  model.layers.forEach((layer, index) => {
-    const isFirst = index === 0;
-    if (layer.type === 'dense') {
-      const isLast = index === model.layers.length - 1;
-      let units = layer.units;
-      let act: string = layer.activation;
-      if (isLast) {
-        if (model.compile!.loss === 'crossentropy') {
-          // Last Dense layer = output layer: softmax over classes.
-          units = numClasses;
-          act = 'softmax';
-        } else {
-          // Regression: one output, linear.
-          units = 1;
-          act = 'linear';
-        }
-      }
-      const cfg: Record<string, unknown> = { units, activation: act };
-      if (isFirst) cfg.inputShape = inputShape;
-      seq.add(tfl.layers.dense(cfg as never));
-      current = units;
-    } else if (layer.type === 'dropout') {
-      if (isFirst) throw new GradflowError('Dropout cannot be the first layer', { blockId });
-      seq.add(tfl.layers.dropout({ rate: layer.rate }));
-    } else if (layer.type === 'flatten') {
-      if (isFirst) seq.add(tfl.layers.flatten({ inputShape: inputShape }));
-      else seq.add(tfl.layers.flatten());
-      current = null;
-    } else if (layer.type === 'reshape') {
-      if (isFirst) {
-        // Reshape as first layer is handled by inputShape; nothing to add.
-        seq.add(tfl.layers.reshape({ targetShape: layer.shape, inputShape: inputShape }));
-      } else {
-        seq.add(tfl.layers.reshape({ targetShape: layer.shape }));
-      }
-      current = layer.shape.reduce((a, b) => a * b, 1);
+  // Old compound Dense blocks automatically chose an output size. Only a
+  // *terminal* legacy block has this behaviour. New Dense blocks never resize.
+  if (last.type === 'dense') return;
+  if (output?.type === 'linear' || output?.type === 'dense') {
+    const expected = loss === 'crossentropy' ? classes : 1;
+    if ((expected !== undefined && output.units !== expected) || (loss === 'crossentropy' && output.units < 2)) {
+      throw new GradflowError(`The output Dense has ${output.units} units. This loss needs ${expected ?? 'at least 2'}.`, {
+        blockId, hint: loss === 'crossentropy' ? 'Use one unit per class.' : 'Use Dense(1) to predict one number per sample.',
+      });
     }
-  });
+  }
+}
 
-  const c = model.compile;
-  const opt =
-    c.optimizer === 'adam'
-      ? tf.train.adam(c.lr)
-      : tf.train.sgd(c.lr);
-  seq.compile({
-    optimizer: opt,
-    loss: c.loss === 'crossentropy' ? 'sparseCategoricalCrossentropy' : 'meanSquaredError',
-    metrics: c.loss === 'crossentropy' ? ['accuracy'] : [],
-  });
-  return seq;
+/** Decoupled weight decay applies to the parameters once per optimizer step,
+ * before adding the Adam update computed from the original gradients. */
+class AdamW extends tf.AdamOptimizer {
+  override applyGradients(gradients: Parameters<tf.AdamOptimizer['applyGradients']>[0]): void {
+    const names = Array.isArray(gradients) ? gradients.map(g => g.name) : Object.keys(gradients);
+    tf.tidy(() => {
+      for (const name of names) {
+        const variable = tf.engine().registeredVariables[name];
+        variable.assign(tf.mul(variable, 1 - this.learningRate * 0.01));
+      }
+    });
+    super.applyGradients(gradients);
+  }
+}
+
+function makeOptimizer(c: CompileSpec): tf.Optimizer {
+  switch (c.optimizer) {
+    case 'adam': return tf.train.adam(c.lr);
+    case 'sgd': return tf.train.sgd(c.lr);
+    case 'rmsprop': return tf.train.rmsprop(c.lr, 0.99);
+    case 'adamw': return new AdamW(c.lr, 0.9, 0.999);
+  }
+}
+
+function hasOutputActivation(model: Model): boolean {
+  return model.layers[connections(model).outputs[0]]?.type === 'activation';
+}
+
+export function lossFunction(loss: LossName, activated: boolean, formula?: FormulaCode):
+  'meanSquaredError' | 'meanAbsoluteError' | 'binaryCrossentropy' | 'categoricalCrossentropy' |
+  ((y: tf.Tensor, pred: tf.Tensor) => tf.Tensor) {
+  switch (loss) {
+    case 'custom': {
+      const code = parseFormula(formula, 'loss');
+      return (target, pred) => runFormula(code, { pred, target });
+    }
+    case 'mse': return 'meanSquaredError';
+    case 'mae': return 'meanAbsoluteError';
+    case 'huber': return (y, pred) => tf.losses.huberLoss(y, pred, undefined, 1, tf.Reduction.NONE);
+    case 'bce': return activated ? 'binaryCrossentropy' :
+      (y, logits) => tf.losses.sigmoidCrossEntropy(y, logits, undefined, 0, tf.Reduction.NONE);
+    case 'crossentropy': return activated ? 'categoricalCrossentropy' :
+      (y, logits) => tf.losses.softmaxCrossEntropy(y, logits, undefined, 0, tf.Reduction.NONE);
+  }
+}
+
+function binaryLogitAccuracy(y: tf.Tensor, logits: tf.Tensor): tf.Tensor {
+  return tf.cast(tf.equal(tf.greater(logits, 0), tf.greater(y, 0.5)), 'float32');
+}
+
+export function buildCompiled(model: Model, classes: number, blockId?: string): tfl.LayersModel {
+  const c = model.compile!;
+  const seq = wireModel(model, classes, blockId);
+  const optimizer = makeOptimizer(c);
+  try {
+    const losses = connections(model).outputs.map((n, i) => lossFunction(
+      c.headLosses?.[i] ?? c.loss, model.layers[n].type === 'activation', c.customLoss));
+    seq.compile({
+      optimizer,
+      // TF.js resolves each loss separately, including a mix of built-ins and functions.
+      loss: losses.length === 1 ? losses[0] : losses as Parameters<tfl.LayersModel['compile']>[0]['loss'],
+      metrics: losses.length > 1 ? [] : c.loss === 'crossentropy' ? ['accuracy'] :
+        c.loss === 'bce' ? [hasOutputActivation(model) ? 'accuracy' : binaryLogitAccuracy] : [],
+    });
+    return seq;
+  } catch (e) {
+    optimizer.dispose();
+    disposeNetwork(seq);
+    throw e;
+  }
+}
+
+/** Names relative to each layer stay stable across runs and TF.js-generated IDs. */
+export interface ModelWeight {
+  layer: number;
+  name: string;
+  shape: number[];
+  values: Float32Array;
+}
+
+export function weightSlots(seq: tfl.LayersModel) {
+  const layers = networkLayers(seq);
+  return layers.flatMap((layer, index) => layers.indexOf(layer) !== index ? [] : layer.weights.map(variable => ({
+    layer: index,
+    name: variable.originalName.split('/').at(-1)!,
+    variable,
+  })));
+}
+
+/** Reading a layer variable borrows the live tensor. The model still owns it. */
+export async function readModelWeights(model: Model): Promise<ModelWeight[]> {
+  if (!model.native || model.status !== 'trained') throw new GradflowError('Train the model before saving it.');
+  return Promise.all(weightSlots(model.native as tfl.LayersModel).map(async ({ layer, name, variable }) => {
+    const tensor = variable.read();
+    if (tensor.dtype !== 'float32') throw new GradflowError('Only float32 model weights can be saved.');
+    const values = new Float32Array(await tensor.data());
+    return { layer, name, shape: tensor.shape.slice(), values };
+  }));
+}
+
+/** Build a fresh local Sequential from validated Gradflow layers. The original
+ * model remains usable if even the very last tensor cannot be assigned. */
+export function installModelWeights(model: Model, weights: ModelWeight[], blockId?: string): void {
+  if (!model.compile || !model.inputDim) throw new GradflowError('Missing model settings.', { blockId });
+  const classes = model.classNames?.length ?? 1;
+  if (!model.graph) validateOutput(model.layers, model.compile.loss, classes, blockId);
+  const seq = buildCompiled(model, classes, blockId);
+  try {
+    const slots = weightSlots(seq);
+    if (slots.length !== weights.length) throw new GradflowError('Unexpected number of weight tensors.', { blockId });
+    slots.forEach(({ layer, name, variable }, i) => {
+      const saved = weights[i];
+      if (saved.layer !== layer || saved.name !== name || variable.dtype !== 'float32' ||
+          saved.shape.length !== variable.shape.length || saved.shape.some((n, d) => n !== variable.shape[d])) {
+        throw new GradflowError(`Weight ${name} of layer ${layer + 1} does not match the model.`, { blockId });
+      }
+      tf.tidy(() => { variable.write(tf.tensor(saved.values, saved.shape, 'float32')); });
+    });
+  } catch (error) {
+    disposeModel({ ...model, native: seq });
+    throw error;
+  }
+  disposeModel(model);
+  model.native = seq;
+  model.status = 'trained';
 }
 
 export interface TrainOptions {
+  /** Continue a fitted model, including its optimizer slots and epoch history. */
+  resume?: boolean;
   epochs: number;
   batchSize: number;
   blockId?: string;
   label?: string;
   classes?: string[];
-  onEpoch?: (epoch: number, loss: number, acc: number) => void;
+  onEpoch?: (epoch: number, loss: number, acc: number, info: EpochInfo) => void;
+  beforeEpochReport?: (model: Model, epoch: number, info: EpochInfo) => void | Promise<void>;
+  onCheckpoint?: (name: string, epoch: number) => Promise<void>;
   /** Called before each epoch; return 'stop' to abort gracefully (keeps partial history). */
   shouldContinue?: () => boolean | Promise<boolean>;
 }
 
-function toIntLabels(y: Tensor): tf.Tensor1D {
-  // tfjs-layers sparse categorical metrics call tf.floor on the labels,
-  // which requires float32 in this version.
-  return tf.tensor1d(Array.from(y.data, Number), 'float32');
+function targets(y: Tensor, loss: LossName, classes: number): tf.Tensor {
+  if (loss === 'crossentropy') {
+    return tf.tidy(() => tf.oneHot(tf.tensor1d(Array.from(y.data, Number), 'int32'), classes));
+  }
+  return tf.tensor2d(Array.from(y.data, Number), [y.shape[0], 1], 'float32');
+}
+
+export function targetTensor(y: Tensor, loss: LossName, classes: number, shape: number[], id?: string): tf.Tensor {
+  if (loss === 'crossentropy' || loss === 'bce') return targets(y, loss, classes);
+  const actual = y.shape.length === 1 ? [1] : y.shape.slice(1);
+  if (shape.join() !== actual.join()) throw new GradflowError('Regression targets need [batch, ' + shape + '], got [' + y.shape + '].', { blockId: id });
+  return tf.tensor(y.data, [y.shape[0], ...shape], 'float32');
+}
+
+function alignLabels(y: Tensor, names: string[] | undefined, blockId?: string): Tensor {
+  if (!names?.length || !y.classNames?.length || y.classNames.every((name, i) => name === names[i])) return y;
+  const outputs = new Map(names.map((name, i) => [name, i]));
+  const labels = y.classNames.map(name => outputs.get(name));
+  const data = Int32Array.from(y.data, index => {
+    const label = labels[index];
+    if (label === undefined) throw new GradflowError('A label refers to an unknown class.', { blockId });
+    return label;
+  });
+  return { ...y, data, classNames: names };
 }
 
 export async function trainModel(
   model: Model,
-  x: Tensor,
-  y: Tensor,
+  inputs: Batches,
+  labels: Batches,
   opts: TrainOptions,
 ): Promise<Report> {
+  const xx = alignPaddedInputs(model, asArray(inputs), opts.blockId), yy = asArray(labels).slice();
+  const x = xx[0], y = yy[0];
+  const id = opts.blockId;
+  if (!x || !y) throw new GradflowError('Connect inputs and targets.', { blockId: id });
   if (!isModel(model)) throw new GradflowError('train needs a model', { blockId: opts.blockId });
   const epochs = Math.trunc(opts.epochs);
   const batchSize = Math.trunc(opts.batchSize);
@@ -320,194 +482,273 @@ export async function trainModel(
       hint: 'Add a "compile model … optimiser … loss …" block before training.',
     });
   }
-  const { classes } = validateTrainingInputs(x, y, model.compile.loss, opts.blockId);
-  // For cross-entropy we need at least 2 classes; also the last Dense must exist.
-  if (model.compile.loss === 'crossentropy' && classes < 2) {
-    throw new GradflowError('Cross-entropy needs at least 2 classes in the labels', {
-      blockId: opts.blockId,
-      hint: 'Use a classification dataset such as Iris, XOR or Spiral.',
-    });
-  }
-  const last = [...model.layers].reverse().find((l) => l.type === 'dense');
-  if (!last) {
-    throw new GradflowError('The model needs at least one Dense layer', { blockId: opts.blockId });
-  }
-
-  disposeNative(model);
-  if (opts.classes) model.classNames = opts.classes.slice();
-  const inputDim = x.shape[1];
-  let seq: tfl.Sequential;
-  try {
-    seq = buildCompiled(model, inputDim, classes, opts.blockId);
-  } catch (e) {
-    if (e instanceof GradflowError) throw e;
-    throw new GradflowError(`Could not build the model: ${(e as Error).message}`, { blockId: opts.blockId });
-  }
-  model.native = seq;
-
-  const xs = tf.tensor2d(Array.from(x.data, Number), [x.shape[0], inputDim], 'float32');
-  const ys = model.compile.loss === 'crossentropy' ? toIntLabels(y) : tf.tensor2d(Array.from(y.data, Number), [y.shape[0], 1], 'float32');
-
-  const losses: number[] = [];
-  const accs: number[] = [];
-  const label = opts.label ?? `model · ${model.layers.map(layerName).join(' → ')}`;
-  let completed = 0;
-  // A fresh training run always resets the model to "not yet trained" on failure.
-  model.status = 'compiled';
-
-  try {
-    for (let epoch = 0; epoch < epochs; epoch++) {
-      if (opts.shouldContinue && !(await opts.shouldContinue())) break;
-      const history = await seq.fit(xs, ys as tf.Tensor, {
-        epochs: 1,
-        batchSize: Math.min(batchSize, numRows(x)),
-        shuffle: true,
-        verbose: 0,
+  const c = model.compile;
+  const resume = opts.resume === true;
+  if (resume) {
+    if (!model.native || model.status !== 'trained' || !model.history || !model.trainedEpoch) {
+      throw new GradflowError('Resume needs a trained model with its optimizer and epoch history.', {
+        blockId: id, hint: 'Use Load model with a training snapshot, or run Train first. Weights alone contain no epoch history.',
       });
-      const loss = Number(history.history['loss']?.[0] ?? NaN);
-      const accRaw = history.history['acc'] ?? history.history['accuracy'];
-      const acc = accRaw ? Number(accRaw[0]) : NaN;
-      losses.push(loss);
-      accs.push(acc);
-      completed = epoch + 1;
-      opts.onEpoch?.(completed, loss, acc);
     }
-  } catch (e) {
-    if (e instanceof GradflowError) throw e;
-    throw new GradflowError(`Training failed: ${(e as Error).message}`, { blockId: opts.blockId });
-  } finally {
-    xs.dispose();
-    ys.dispose();
-  }
-
-  model.status = 'trained';
-  return {
-    kind: 'report',
-    losses,
-    accs,
-    epochs: completed,
-    label,
-    classes: opts.classes,
-  };
-}
-
-export function evalPredict(model: Model, x: Tensor, blockId?: string): tf.Tensor2D {
-  if (!isModel(model)) throw new GradflowError('Expected a model', { blockId });
-  if (!isTensor(x)) throw new GradflowError('Expected a tensor of inputs', { blockId });
-  if (x.shape.length !== 2) {
-    throw new GradflowError(`Inputs must be a 2-D tensor [rows, features], got [${x.shape.join(', ')}]`, {
-      blockId,
-      hint: 'Use the "features of dataset" block.',
+    checkBatches(model, xx, id);
+    checkFeatureOrder(model, x, id);
+    yy.forEach((target, i) => {
+      const names = model.headClasses?.[i] ?? (i === 0 ? model.classNames : undefined);
+      yy[i] = alignLabels(target, names, id);
     });
   }
-  if (!model.compile) {
-    throw new GradflowError('The model is not compiled yet', { blockId });
+  const outputs = model.graph?.outputs ?? [model.layers.length - 1];
+  if (yy.length !== outputs.length) throw new GradflowError('Connect one target tensor for each of the ' + outputs.length + ' outputs.', { blockId: id });
+  const lossAt = (i: number) => c.headLosses?.[i] ?? c.loss;
+  const headClasses = yy.map((target, i) => {
+    const loss = lossAt(i);
+    const checked = validateTrainingInputs(x, target, loss, id, !!model.graph);
+    const names = resume ? model.headClasses?.[i] ?? (i === 0 ? model.classNames : undefined)
+      : target.classNames ?? (i === 0 ? opts.classes ?? x.classNames : undefined);
+    if (resume && names?.length && checked.classes > names.length) {
+      throw new GradflowError('Resume targets include an unknown class.', { blockId: id });
+    }
+    const classes = loss === 'crossentropy' ? Math.max(checked.classes, names?.length ?? 0) : checked.classes;
+    if (classes > 4096) throw new GradflowError('This model supports up to 4096 classes.', { blockId: id });
+    if (loss === 'crossentropy' && classes < 2) throw new GradflowError('Cross-entropy needs at least 2 classes in the labels', { blockId: id });
+    if (loss === 'crossentropy') checkedSize([target.shape[0], classes], id);
+    if (classes < 2) return [];
+    return names?.length === classes ? names.slice() : Array.from({ length: classes }, (_, j) => 'class ' + j);
+  });
+  const classes = headClasses[0].length || 1;
+  if (!model.graph) validateOutput(model.layers, c.loss, classes, id);
+  const inputShape = model.graph?.inputs[0] ?? x.shape.slice(1);
+  checkBatches({ ...model, inputShape }, xx, id);
+  if (!resume) {
+    disposeModel(model);
+    model.history = undefined;
+    model.trainedEpoch = undefined;
+    model.status = 'compiled';
+    model.classNames = headClasses[0].length ? headClasses[0] : undefined;
+    model.headClasses = outputs.length > 1 ? headClasses : undefined;
+    model.inputShape = inputShape.slice();
+    model.inputDim = checkedSize(inputShape, id);
+    model.featureNames = x.featureNames?.length && x.featureNames.length === model.inputDim ? x.featureNames.slice() : undefined;
   }
-  // A model must be (re)trained after its architecture or compile settings change.
-  if (!model.native || model.status !== 'trained') {
-    throw new GradflowError('The model has not been trained yet', {
-      blockId,
-      hint: 'Run the "train model …" block first.',
-    });
-  }
-  const seq = model.native as tfl.Sequential;
-  const xs = tf.tensor2d(Array.from(x.data, Number), [x.shape[0], x.shape[1]], 'float32');
+  const owned: tf.Tensor[] = [];
+  const own = (t: tf.Tensor) => { owned.push(t); return t; };
   try {
-    const out = seq.predict(xs) as tf.Tensor;
-    // Detach from the tidy scope of predict so callers own the memory.
-    const detached = tf.clone(out);
-    out.dispose();
-    return detached as tf.Tensor2D;
-  } finally {
-    xs.dispose();
+    const seq = resume ? model.native as tfl.LayersModel : buildCompiled(model, classes, id);
+    model.native = seq;
+    const convert = (t: Tensor, i: number) => own(targetTensor(t, lossAt(i), headClasses[i].length || 1,
+      seq.outputs[i].shape.slice(1) as number[], id));
+    let xs = xx.map(t => own(nativeInput(t)));
+    let ys = yy.map(convert);
+    let validation: [tf.Tensor[], tf.Tensor[]] | undefined;
+    const holdout = model.training?.validation;
+    if (typeof holdout === 'number') {
+      const n = x.shape[0];
+      if (n < 2) throw new GradflowError('Validation needs at least two samples.', { blockId: id });
+      const count = Math.min(n - 1, Math.max(1, Math.round(n * holdout)));
+      const order = validationOrder(model.training!, n, resume);
+      const subset = (from: number, to: number) => {
+        const indices = own(tf.tensor1d(order.slice(from, to), 'int32'));
+        return (t: tf.Tensor) => own(tf.gather(t, indices));
+      };
+      const val = subset(0, count), fit = subset(count, n);
+      validation = [xs.map(val), ys.map(val)];
+      xs = xs.map(fit);
+      ys = ys.map(fit);
+    } else if (holdout) {
+      const vx = alignPaddedInputs(model, asArray(holdout.x), id), vy = asArray(holdout.y);
+      checkBatches(model, vx, id);
+      checkFeatureOrder(model, vx[0], id);
+      if (vy.length !== yy.length) throw new GradflowError('Provide validation targets for every output.', { blockId: id });
+      validation = [vx.map(t => own(nativeInput(t))), vy.map((t, i) => {
+        const aligned = alignLabels(t, headClasses[i], id);
+        const info = validateTrainingInputs(vx[0], aligned, lossAt(i), id, !!model.graph);
+        if (info.classes > (headClasses[i].length || 1)) throw new GradflowError('Unknown validation class.', { blockId: id });
+        return convert(aligned, i);
+      })];
+    }
+    const label = opts.label ?? 'model · ' + model.layers.map(layerName).join(' → ');
+    const report = await fitNetwork(model, seq, xs, ys, { ...opts, label }, validation);
+    if (resume) clearManualState(model);
+    if (report.epochs) model.status = 'trained';
+    else disposeModel(model);
+    return report;
+  } catch (e) {
+    // A canceled checkpoint write happens after a complete epoch.
+    if (e instanceof StopSignal && model.trainedEpoch && model.history) {
+      model.status = 'trained';
+      throw e;
+    }
+    disposeModel(model);
+    if (e instanceof GradflowError || e instanceof StopSignal) throw e;
+    throw new GradflowError('Training failed: ' + (e as Error).message, { blockId: id });
+  } finally { tf.dispose(owned); }
+}
+
+function checkFeatureOrder(model: Model, x: Tensor, blockId?: string): void {
+  if (model.featureNames && x.featureNames &&
+      (x.featureNames.length !== model.featureNames.length ||
+       x.featureNames.some((name, i) => name !== model.featureNames![i]))) {
+    throw new GradflowError('Input feature names or column order differ from training.', {
+      blockId, hint: 'Use the same feature columns in the same order as the training data.',
+    });
   }
 }
 
-export function probabilities(model: Model, x: Tensor, blockId?: string): number[][] {
+export function outputTensors(model: Model, value: Batches, blockId?: string, normalize = false): tf.Tensor[] {
+  const xs = alignPaddedInputs(model, asArray(value), blockId);
+  if (!model.compile) throw new GradflowError('The model is not compiled yet', { blockId });
+  if (!model.native || model.status !== 'trained') {
+    throw new GradflowError('The model has not been trained yet', { blockId, hint: 'Run the train block or load a saved model first.' });
+  }
+  checkBatches(model, xs, blockId);
+  checkFeatureOrder(model, xs[0], blockId);
+  const seq = model.native as tfl.LayersModel;
+  for (const out of seq.outputs) checkedSize([xs[0].shape[0], ...out.shape.slice(1) as number[]], blockId);
+  return tf.tidy(() => {
+    const raw = seq.predict(xs.map(nativeInput)) as tf.Tensor | tf.Tensor[];
+    return asArray(raw).map((out, i) => {
+      if (!normalize) return out;
+      const loss = model.compile!.headLosses?.[i] ?? model.compile!.loss;
+      const activation = model.layers[connections(model).outputs[i]].type === 'activation';
+      if (loss === 'crossentropy') return activation ? out : tf.softmax(out);
+      if (loss === 'bce') {
+        const p = activation ? out : tf.sigmoid(out);
+        return tf.concat([tf.sub(1, p), p], 1);
+      }
+      return out;
+    });
+  });
+}
+
+export function evalPredict(model: Model, x: Batches, blockId?: string): tf.Tensor2D {
+  const [out, ...rest] = outputTensors(model, x, blockId);
+  tf.dispose(rest);
+  return out as tf.Tensor2D;
+}
+
+export function predictHeads(model: Model, value: Batches, blockId?: string): Tensor[] {
+  const results = outputTensors(model, value, blockId, true);
+  try {
+    return results.map((out, i) => ({
+      ...createTensor(out.dataSync(), out.shape),
+      classNames: model.headClasses?.[i] ?? model.classNames,
+    }));
+  } finally { tf.dispose(results); }
+}
+
+/** Numeric regression results stay in the target's units. */
+export function regressionValues(model: Model, x: Batches, blockId?: string): number[] {
+  if (model.compile?.loss === 'crossentropy' || model.compile?.loss === 'bce') {
+    throw new GradflowError('Use probabilities for a classification model.', { blockId });
+  }
   const out = evalPredict(model, x, blockId);
   try {
-    const [rows, cols] = out.shape;
-    const data = Array.from(out.dataSync(), Number);
-    const result: number[][] = [];
-    for (let r = 0; r < rows; r++) {
-      const row = data.slice(r * cols, r * cols + cols);
-      if (row.length > 1) {
-        const sum = row.reduce((a, b) => a + b, 0) || 1;
-        result.push(row.map((v) => v / sum));
-      } else {
-        result.push([row[0]]);
-      }
-    }
-    return result;
+    return Array.from(out.dataSync(), Number);
   } finally {
     out.dispose();
   }
 }
 
-export function classNamesOf(model: Model, count?: number): string[] {
-  const fromModel = model.classNames;
+function requireClassifier(model: Model, blockId?: string, head = 0): void {
+  if (!Number.isInteger(head) || head < 0 || head >= (model.graph?.outputs.length ?? 1)) {
+    throw new GradflowError('Choose an output from 1 to ' + (model.graph?.outputs.length ?? 1) + '.', { blockId });
+  }
+  const loss = model.compile?.headLosses?.[head] ?? model.compile?.loss;
+  if (loss && loss !== 'crossentropy' && loss !== 'bce') {
+    throw new GradflowError('This block needs a classification model.', {
+      blockId, hint: model.graph?.outputs.length && model.graph.outputs.length > 1
+        ? 'Select a classification output in Inside the network.'
+        : 'Use predict for numeric predictions or loss for regression error.',
+    });
+  }
+}
+
+export function probabilities(model: Model, x: Batches, blockId?: string, head = 0): number[][] {
+  requireClassifier(model, blockId, head);
+  const outputs = outputTensors(model, x, blockId, true);
+  try {
+    return outputs[head].arraySync() as number[][];
+  } finally { tf.dispose(outputs); }
+}
+
+export function classNamesOf(model: Model, count?: number, head = 0): string[] {
+  const fromModel = model.headClasses?.[head] ?? model.classNames;
   const n = count ?? fromModel?.length ?? 2;
   if (fromModel && fromModel.length >= n) return fromModel.slice(0, n);
   return Array.from({ length: n }, (_, i) => `class ${i}`);
 }
 
-export function evaluateAccuracy(model: Model, x: Tensor, y: Tensor, blockId?: string): number {
-  if (!isTensor(y) || y.shape.length !== 1) {
-    throw new GradflowError('accuracy labels must be a 1-D tensor of class indices', { blockId });
-  }
-  if (numRows(x) !== y.shape[0]) {
-    throw new GradflowError(`Input rows (${numRows(x)}) do not match label count (${y.shape[0]})`, {
-      blockId,
-      hint: 'Use the same split for inputs and labels.',
-    });
-  }
-  const probs = probabilities(model, x, blockId);
+export function evaluateAccuracy(model: Model, x: Batches, y: Tensor, blockId?: string, head = 0): number {
+  requireClassifier(model, blockId, head);
+  const xs = evaluationInputs(model, x, blockId);
+  y = evaluationTarget(model, xs[0], y, head, blockId);
+  const probs = probabilities(model, xs, blockId, head);
   let correct = 0;
   for (let r = 0; r < probs.length; r++) {
     let best = 0;
     for (let c = 1; c < probs[r].length; c++) if (probs[r][c] > probs[r][best]) best = c;
-    if (probs[r].length === 1) {
-      // Regression output: treat as "correct" if within 0.5 of target.
-      if (Math.abs(probs[r][0] - Number(y.data[r])) <= 0.5) correct++;
-    } else if (best === Number(y.data[r])) correct++;
+    if (best === Number(y.data[r])) correct++;
   }
   return probs.length === 0 ? 0 : correct / probs.length;
 }
 
-export function evaluateLoss(model: Model, x: Tensor, y: Tensor, blockId?: string): number {
-  if (!model.compile) throw new GradflowError('The model is not compiled yet', { blockId });
-  if (!isModel(model)) throw new GradflowError('Expected a model', { blockId });
-  const probs = probabilities(model, x, blockId);
-  const n = probs.length;
-  if (n === 0) return NaN;
-  if (model.compile.loss === 'mse') {
-    let sum = 0;
-    for (let r = 0; r < n; r++) {
-      const target = Number(y.data[r]);
-      const err = probs[r][0] - target;
-      sum += err * err;
-    }
-    return sum / n;
+export function evaluationInputs(model: Model, x: Batches, blockId?: string): Tensor[] {
+  if (!isModel(model) || !model.compile || !model.native || model.status !== 'trained') {
+    throw new GradflowError('Train the model before evaluating it.', { blockId });
   }
-  // Cross-entropy (averaged)
-  let sum = 0;
-  for (let r = 0; r < n; r++) {
-    const cls = Math.trunc(Number(y.data[r]));
-    const p = Math.max(1e-9, probs[r][cls] ?? 1e-9);
-    sum += -Math.log(p);
-  }
-  return sum / n;
+  const xs = alignPaddedInputs(model, asArray(x), blockId);
+  if (!xs.every(isTensor)) throw new GradflowError('Evaluation needs input tensors.', { blockId });
+  checkBatches(model, xs, blockId);
+  checkFeatureOrder(model, xs[0], blockId);
+  return xs;
 }
 
-export function confusionMatrix(model: Model, x: Tensor, y: Tensor, numClasses?: number, blockId?: string): number[][] {
-  const probs = probabilities(model, x, blockId);
+export function evaluationTarget(model: Model, x: Tensor, y: Tensor, head: number, blockId?: string): Tensor {
+  if (!isTensor(y)) throw new GradflowError('Evaluation needs a target tensor for each output.', { blockId });
+  const loss = model.compile!.headLosses?.[head] ?? model.compile!.loss;
+  const names = model.headClasses?.[head] ?? model.classNames;
+  const aligned = alignLabels(y, names, blockId);
+  const { classes } = validateTrainingInputs(x, aligned, loss, blockId, !!model.graph);
+  const width = names?.length || 1;
+  if (classes > width) throw new GradflowError('A label refers to an unknown class.', { blockId });
+  checkedSize([x.shape[0], width], blockId);
+  return aligned;
+}
+
+/** Use the same loss functions for reporting and fitting, including stable logits. */
+export function evaluateLoss(model: Model, x: Batches, y: Batches, blockId?: string): number {
+  const xs = evaluationInputs(model, x, blockId);
+  const ys = asArray(y);
+  const seq = model.native as tfl.LayersModel;
+  if (ys.length !== seq.outputs.length) {
+    throw new GradflowError('Provide one target tensor for each of the ' + seq.outputs.length + ' outputs.', { blockId });
+  }
+  return tf.tidy(() => {
+    const targets = ys.map((t, i) => {
+      const aligned = evaluationTarget(model, xs[0], t, i, blockId);
+      const loss = model.compile!.headLosses?.[i] ?? model.compile!.loss;
+      const classes = (model.headClasses?.[i] ?? model.classNames)?.length || 1;
+      return targetTensor(aligned, loss, classes, seq.outputs[i].shape.slice(1) as number[], blockId);
+    });
+    return totalLoss(seq, xs.map(nativeInput), targets);
+  });
+}
+
+export function confusionMatrix(model: Model, x: Batches, y: Tensor, numClasses?: number, blockId?: string, head = 0): number[][] {
+  requireClassifier(model, blockId, head);
+  const xs = evaluationInputs(model, x, blockId);
+  y = evaluationTarget(model, xs[0], y, head, blockId);
+  const probs = probabilities(model, xs, blockId, head);
   const k = numClasses ?? (probs[0]?.length ?? 2);
+  if (k !== probs[0].length) {
+    throw new GradflowError(`Expected ${probs[0].length} classes in the confusion matrix, got ${k}.`, { blockId });
+  }
+  checkedSize([k, k], blockId);
   const m: number[][] = Array.from({ length: k }, () => Array(k).fill(0));
   for (let r = 0; r < probs.length; r++) {
     let best = 0;
     for (let c = 1; c < probs[r].length; c++) if (probs[r][c] > probs[r][best]) best = c;
-    const actual = Math.trunc(Number(y.data[r]));
-    if (actual >= 0 && actual < k) m[actual][Math.min(best, k - 1)]++;
+    m[y.data[r]][best]++;
   }
   return m;
 }
@@ -544,13 +785,15 @@ export async function quickTrain(dataset: Dataset, opts: {
     classes: dataset.classes,
     label: dataset.name,
   });
-  const testAcc = evaluateAccuracy(model, featuresTensor(test), labelsTensor(test));
-  const trainAcc = evaluateAccuracy(model, x, y);
+  const classification = model.compile?.loss === 'crossentropy' || model.compile?.loss === 'bce';
+  const testAcc = classification ? evaluateAccuracy(model, featuresTensor(test), labelsTensor(test)) : NaN;
+  const trainAcc = classification ? evaluateAccuracy(model, x, y) : NaN;
   return { model, report, trainAcc, testAcc };
 }
 
 export function featuresTensor(ds: Dataset): Tensor {
-  const shape = [ds.features.length, ds.featureNames.length];
+  const shape = [ds.features.length, ...(ds.sampleShape ?? [ds.featureNames.length])];
+  checkedSize(shape);
   const flat: number[] = [];
   for (const row of ds.features) for (const v of row) flat.push(v);
   return {
@@ -564,6 +807,7 @@ export function featuresTensor(ds: Dataset): Tensor {
 }
 
 export function labelsTensor(ds: Dataset): Tensor {
+  if (ds.classes.length === 0) return createTensor(ds.labels, [ds.labels.length]);
   return {
     kind: 'tensor',
     dtype: 'int32',

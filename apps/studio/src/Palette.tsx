@@ -20,13 +20,14 @@ export default function Palette({ workspace, onSpawned }: Props) {
   const [query, setQuery] = useState('');
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return null;
+    const words = query.toLowerCase().split(/[\s/_-]+/).filter(Boolean);
+    if (!words.length) return null;
     const hits: { cat: CategoryDef; type: string; label: string }[] = [];
     for (const c of CATEGORIES) {
       for (const t of c.blocks) {
         const label = blockLabel(t);
-        if (label.toLowerCase().includes(q) || t.toLowerCase().includes(q)) hits.push({ cat: c, type: t, label });
+        const searchable = [label, t, c.label].join(' ').toLowerCase();
+        if (words.every(word => searchable.includes(word))) hits.push({ cat: c, type: t, label });
       }
     }
     return hits;
@@ -34,7 +35,10 @@ export default function Palette({ workspace, onSpawned }: Props) {
 
   const spawn = (type: string) => {
     if (!workspace) return;
-    if (spawnBlock(workspace, type)) onSpawned?.();
+    if (spawnBlock(workspace, type)) {
+      setQuery('');
+      onSpawned?.();
+    }
   };
 
   return (
@@ -92,7 +96,55 @@ export default function Palette({ workspace, onSpawned }: Props) {
 function blockLabel(type: string): string {
   const map: Record<string, string> = {
     gradflow_when_clicked: 'when ▶ clicked',
-    gradflow_show: 'show …',
+    gradflow_show: 'print / show …',
+    gradflow_ask: 'ask for input → variable',
+    gradflow_clear_terminal: 'clear terminal',
+    gradflow_read_file: 'read CSV / JSON / TXT file',
+    gradflow_write_file: 'export CSV / JSON / TXT file',
+    gradflow_save_model: 'save trained model',
+    gradflow_load_model: 'load trained model',
+    gradflow_save_weights: 'save weights',
+    gradflow_load_weights: 'load weights',
+    gradflow_tensor_binary: 'elementwise + − × ÷ power · broadcast',
+    gradflow_tensor_dimensions: 'tensor shape as list',
+    gradflow_tensor_arange: 'arange / range',
+    gradflow_tensor_matmul: 'matmul · matrix multiply',
+    gradflow_tensor_concat: 'concatenate tensors',
+    gradflow_tensor_select: 'select index by axis',
+    gradflow_tensor_std: 'std · standard deviation',
+    gradflow_table_min_max: 'min-max normalization',
+    gradflow_table_one_hot: 'one-hot encoding',
+    gradflow_table_mean_missing: 'fill missing with mean',
+    gradflow_table_standardize: 'standardize columns · z-score',
+    gradflow_dataset_from_table: 'dataset from table',
+    gradflow_dataset_from_lists: 'dataset from lists',
+    gradflow_linear: 'Dense layer …',
+    gradflow_compile_network: 'compile model …',
+    gradflow_sequential: 'Sequential model',
+    gradflow_batchnorm: 'BatchNorm',
+    gradflow_relu: 'ReLU',
+    gradflow_leaky_relu: 'LeakyReLU',
+    gradflow_gelu: 'GELU',
+    gradflow_elu: 'ELU',
+    gradflow_optimizer_adam: 'Adam',
+    gradflow_optimizer_adamw: 'AdamW',
+    gradflow_optimizer_rmsprop: 'RMSprop',
+    gradflow_optimizer_sgd: 'SGD',
+    gradflow_loss_crossentropy: 'Cross entropy',
+    gradflow_loss_bce: 'Binary cross entropy (BCE)',
+    gradflow_loss_mae: 'Mean absolute error (MAE)',
+    gradflow_loss_mse: 'Mean squared error (MSE)',
+    gradflow_loss_huber: 'Huber loss',
+    variables_get: 'get variable …',
+    gradflow_define: 'define function …',
+    gradflow_call: 'call function → value',
+    gradflow_call_stmt: 'call function',
+    gradflow_for_dict: 'for each key and value in …',
+    gradflow_dict: 'create dictionary',
+    gradflow_return: 'return …',
+    math_number: 'number',
+    logic_boolean: 'true / false',
+    controls_if: 'if / else if / else',
     gradflow_set: 'set … to …',
     gradflow_change: 'change … by …',
     gradflow_shape: 'shape of …',
@@ -105,7 +157,7 @@ function blockLabel(type: string): string {
     gradflow_dataset: 'dataset [Iris]',
     gradflow_shuffle: 'shuffle …',
     gradflow_split: 'split … test …%',
-    gradflow_split_part: 'train / test part of …',
+    gradflow_split_part: 'train / validation / test part of …',
     gradflow_features: 'features of …',
     gradflow_labels: 'labels of …',
     gradflow_classes: 'classes of …',
@@ -123,6 +175,44 @@ function blockLabel(type: string): string {
     gradflow_add_layer: 'add layer … to model',
     gradflow_compile: 'compile model …',
     gradflow_train: 'train model …',
+    gradflow_graph_input: 'Input · sample shape',
+    gradflow_auto_shape: 'Auto · sample shape from data',
+    gradflow_auto_size: 'Auto · output units / classes / width / heads',
+    gradflow_backward: 'compute gradients · backward',
+    gradflow_formula_step: 'custom optimizer step',
+    gradflow_formula_at: 'formula value / derivative',
+    gradflow_parameter: 'parameter · weight / gradient / state',
+    gradflow_graph_apply: 'apply layer to input or branch',
+    gradflow_graph_merge: 'add / subtract / multiply / average branches · residual',
+    gradflow_graph_concat: 'concatenate branches',
+    gradflow_graph_model: 'functional model · inputs to outputs',
+    gradflow_graph_pair: 'pair · multiple inputs / outputs / losses',
+    gradflow_graph_attention: 'attention · query, key, value',
+    gradflow_layer_activation: 'activations · layer output',
+    gradflow_layer_values: 'weights and bias of layer',
+    gradflow_predict_head: 'predict output branch',
+    gradflow_conv1d: 'Conv1D · sequence convolution',
+    gradflow_conv2d: 'Conv2D · image convolution',
+    gradflow_multihead_attention: 'MultiHeadAttention · multiple heads',
+    gradflow_self_attention: 'SelfAttention',
+    gradflow_avgpool1d: 'AvgPool1D · average pooling',
+    gradflow_avgpool2d: 'AvgPool2D · average pooling',
+    gradflow_globalavgpool1d: 'GlobalAvgPool1D · global average pooling',
+    gradflow_globalavgpool2d: 'GlobalAvgPool2D · global average pooling',
+    gradflow_maxpool1d: 'MaxPool1D · max pooling',
+    gradflow_maxpool2d: 'MaxPool2D · max pooling',
+    gradflow_accuracy_head: 'accuracy of output branch',
+    gradflow_confusion_head: 'confusion matrix of output branch',
+    gradflow_three_way: 'split train / validation / test',
+    gradflow_fit_holdout: 'use validation data',
+    gradflow_fit_stopping: 'early stopping',
+    gradflow_fit_checkpoint: 'checkpoint · save best model',
+    gradflow_fit_step: 'StepLR · learning rate schedule',
+    gradflow_fit_cosine: 'CosineAnnealingLR · learning rate',
+    gradflow_fit_plateau: 'ReduceLROnPlateau · learning rate',
+    gradflow_fit_exponential: 'ExponentialLR · learning rate',
+    gradflow_image_camera: 'take a photo · webcam',
+    gradflow_visual_architecture: 'show model architecture',
     gradflow_last_report: 'last training report',
     gradflow_final_loss: 'final loss',
     gradflow_final_acc: 'final training accuracy',
@@ -144,5 +234,5 @@ function blockLabel(type: string): string {
     logic_negate: 'not',
     text_join: 'join text …',
   };
-  return map[type] ?? type;
+  return map[type] ?? type.replace(/^gradflow_/, '').replaceAll('_', ' ');
 }

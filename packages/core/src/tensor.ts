@@ -4,12 +4,35 @@
  */
 import { GradflowError, isTensor, type Dtype, type Tensor, type Value } from './ir';
 
+/** One dense buffer may use up to 16 MiB. Check the shape before allocating. */
+export const MAX_TENSOR_VALUES = 4_194_304;
+export const MAX_TENSOR_RANK = 16;
+
+export function checkedSize(shape: readonly number[], blockId?: string): number {
+  if (shape.length > MAX_TENSOR_RANK) {
+    throw new GradflowError(`A tensor can have at most ${MAX_TENSOR_RANK} dimensions.`, { blockId });
+  }
+  let size = 1;
+  for (const n of shape) {
+    if (!Number.isSafeInteger(n) || n < 1) {
+      throw new GradflowError(`Tensor dimensions must be positive whole numbers, got [${shape.join(', ')}].`, { blockId });
+    }
+    size *= n;
+    if (size > MAX_TENSOR_VALUES) {
+      throw new GradflowError('This tensor would exceed 4,194,304 values.', {
+        blockId, hint: 'Use smaller dimensions or process one batch at a time.',
+      });
+    }
+  }
+  return size;
+}
+
 export function createTensor(
   data: ArrayLike<number>,
   shape: number[],
   dtype: Dtype = 'float32',
 ): Tensor {
-  const size = shape.reduce((a, b) => a * b, 1);
+  const size = checkedSize(shape);
   if (size !== data.length) {
     throw new GradflowError(
       `Cannot build a tensor of shape [${shape.join(', ')}] from ${data.length} numbers`,
@@ -17,12 +40,14 @@ export function createTensor(
     );
   }
   const out = dtype === 'int32' ? new Int32Array(size) : new Float32Array(size);
-  for (let i = 0; i < size; i++) out[i] = Number(data[i]);
-  return freeze({ kind: 'tensor', dtype, shape: shape.slice(), data: out });
-}
-
-function freeze(t: Tensor): Tensor {
-  return t;
+  for (let i = 0; i < size; i++) {
+    const n = Number(data[i]);
+    out[i] = n;
+    if (!Number.isFinite(out[i]) || (dtype === 'int32' && out[i] !== n)) {
+      throw new GradflowError(`Tensor value ${n} cannot be stored as ${dtype}.`);
+    }
+  }
+  return { kind: 'tensor', dtype, shape: shape.slice(), data: out };
 }
 
 export function createIntTensor(data: ArrayLike<number>, shape: number[]): Tensor {
@@ -45,32 +70,35 @@ export function fromNested(list: Value, dtype: Dtype = 'float32', blockId?: stri
   const ragged = () =>
     new GradflowError('A tensor list must be rectangular — every row needs the same length', { blockId });
 
-  const infer = (v: unknown): number[] => {
-    if (!Array.isArray(v)) return [];
-    let inner: number[] | undefined;
-    for (const item of v) {
-      const s = infer(item);
-      if (inner === undefined) inner = s;
-      else if (inner.length !== s.length || inner.some((d, i) => d !== s[i])) throw ragged();
+  // Infer from the first branch, then validate every row while filling the
+  // checked buffer. A recursive list cannot overflow the call stack.
+  const shape: number[] = [];
+  let first: unknown = list;
+  while (Array.isArray(first)) {
+    if (!first.length) throw new GradflowError('A tensor cannot contain an empty list.', { blockId });
+    shape.push(first.length);
+    checkedSize(shape, blockId);
+    first = first[0];
+  }
+  const size = checkedSize(shape, blockId);
+  const data = dtype === 'int32' ? new Int32Array(size) : new Float32Array(size);
+  let pos = 0;
+  const fill = (v: unknown, depth: number): void => {
+    if (depth < shape.length) {
+      if (!Array.isArray(v) || v.length !== shape[depth]) throw ragged();
+      for (const item of v) fill(item, depth + 1);
+      return;
     }
-    return [v.length, ...(inner ?? [])];
+    if (Array.isArray(v)) throw ragged();
+    const n = coerceNumber(v, blockId);
+    data[pos] = n;
+    if (!Number.isFinite(data[pos]) || (dtype === 'int32' && data[pos] !== n)) {
+      throw new GradflowError(`Tensor value ${n} cannot be stored as ${dtype}.`, { blockId });
+    }
+    pos++;
   };
-
-  const shape = infer(list);
-  const flat: number[] = [];
-  const walk = (v: unknown): void => {
-    if (Array.isArray(v)) for (const item of v) walk(item);
-    else flat.push(coerceNumber(v, blockId));
-  };
-  walk(list);
-
-  if (flat.length === 0) {
-    throw new GradflowError('Cannot build a tensor from an empty list', { blockId });
-  }
-  if (shape.some((d) => d === 0)) {
-    throw new GradflowError('A tensor list cannot contain empty rows', { blockId });
-  }
-  return createTensor(flat, shape, dtype);
+  fill(list, 0);
+  return { kind: 'tensor', dtype, shape, data };
 }
 
 function coerceNumber(v: unknown, blockId?: string): number {
@@ -85,7 +113,17 @@ function coerceNumber(v: unknown, blockId?: string): number {
   });
 }
 
-export function toNested(t: Tensor): unknown {
+export function toNested(t: Tensor, blockId?: string): unknown {
+  // Nested JS arrays cost much more than the source typed array.
+  let nodes = 0;
+  let width = 1;
+  for (const dim of t.shape) {
+    width *= dim;
+    nodes += width;
+    if (nodes > 524_288) {
+      throw new GradflowError('Too many values or rows for a nested list.', { blockId, hint: 'Slice the tensor first.' });
+    }
+  }
   return nest(t.data, t.shape, 0, 0);
 }
 
@@ -160,7 +198,7 @@ export function concatRows(tensors: Tensor[], blockId?: string): Tensor {
   }
   const totalRows = tensors.reduce((a, t) => a + numRows(t), 0);
   const cols = numCols(tensors[0]);
-  const data = new Float32Array(totalRows * cols);
+  const data = new Float32Array(checkedSize([totalRows, cols], blockId));
   let offset = 0;
   for (const t of tensors) {
     data.set(t.data, offset);
@@ -174,9 +212,9 @@ export function transpose2D(t: Tensor, blockId?: string): Tensor {
     throw new GradflowError(`transpose needs a 2-D tensor, got [${t.shape.join(', ')}]`, { blockId });
   }
   const [r, c] = t.shape;
-  const data = new Float32Array(r * c);
+  const data = t.dtype === 'int32' ? new Int32Array(r * c) : new Float32Array(r * c);
   for (let i = 0; i < r; i++) for (let j = 0; j < c; j++) data[j * r + i] = t.data[i * c + j];
-  return createTensor(data, [c, r]);
+  return createTensor(data, [c, r], t.dtype);
 }
 
 /** Per-column z-score normalisation. 2-D tensors only; constant columns become 0. */

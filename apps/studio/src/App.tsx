@@ -2,54 +2,116 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as Blockly from 'blockly';
 import * as tf from '@tensorflow/tfjs';
 import {
-  EXAMPLES,
+  EXAMPLES, WeightTimeline,
+  readNetworks, checkNetwork, architectureChart, isModel,
+  StopSignal,
   WorkspaceRunner,
+  collectProjectFiles,
+  parseProject,
+  serializeProject,
+  PROJECT_MAX_BYTES,
   workspaceToPython,
-  GradflowError,
+  type InterpreterEvents,
   type ChartSpec,
-  type PauseControl,
   type WorkspaceState,
 } from '@gradflow/core';
 import Workspace, { type WorkspaceHandle } from './Workspace';
 import Palette from './Palette';
-import Panel, { type ConsoleLine, type PanelTab } from './Panel';
+import NetworkWorkbench from './NetworkWorkbench';
+import ShapeBadges from './ShapeBadges';
+import Panel, { TAB_LABELS, type PanelTab, type PendingInput, type TerminalLine } from './Panel';
+import { RunControl, type RunState } from './RunControl';
+import { useVariables } from './Variables';
+import type { ImagePrompt } from './FilesPanel';
+import FilesDrawer from './FilesDrawer';
+import { useFileLibrary, type PendingFile, type StudioFile } from './fileLibrary';
+import { paletteBlock, spawnBlock } from './spawn';
 import { COLORS } from './theme';
 
 const STORAGE_KEY = 'gradflow:project:v1';
 
-type RunState = 'idle' | 'running' | 'paused' | 'done' | 'error';
+/** Software WebGL runs every kernel through a CPU shader emulator. For small
+ * networks this can turn a fit of a few seconds into several minutes. Only
+ * inspect the existing context locally, without storing the renderer name. */
+function softwareWebGL() {
+  const backend = tf.backend() as { getGPGPUContext?: () => { gl: WebGLRenderingContext } };
+  const gl = backend.getGPGPUContext?.().gl;
+  const info = gl?.getExtension('WEBGL_debug_renderer_info');
+  if (!gl || !info) return false;
+  return /SwiftShader|llvmpipe|softpipe|software rasterizer|Microsoft Basic Render/i.test(
+    String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)),
+  );
+}
 
 function now() {
   const d = new Date();
   return d.toLocaleTimeString('en-GB', { hour12: false });
 }
 
+/** Coalesce bursts of output and keep only a bounded scrollback. */
+function useTerminalHistory() {
+  const [lines, setLines] = useState<TerminalLine[]>([]);
+  const pending = useRef<TerminalLine[]>([]);
+  const lineId = useRef(0);
+  const frame = useRef<number>();
+  const pushLine = useCallback((kind: TerminalLine['kind'], text: string, blockId?: string) => {
+    const history = pending.current;
+    history.push({ id: ++lineId.current, kind, text, time: now(), blockId });
+    if (history.length > 400) history.shift();
+    frame.current ??= requestAnimationFrame(() => {
+      frame.current = undefined;
+      setLines(pending.current.slice());
+    });
+  }, []);
+  const clearHistory = useCallback(() => {
+    pending.current = [];
+    setLines([]);
+  }, []);
+  useEffect(() => () => {
+    if (frame.current !== undefined) cancelAnimationFrame(frame.current);
+  }, []);
+  return { lines, pushLine, clearHistory };
+}
+
 export default function App() {
   const [ws, setWs] = useState<Blockly.WorkspaceSvg | null>(null);
+  const [networkOpen,setNetworkOpen]=useState(false);
+  const [networkDirty,setNetworkDirty]=useState(false);
+  const [workspaceState,setWorkspaceState]=useState<WorkspaceState>({});
+  const [snapshots,setSnapshots]=useState<ChartSpec[]>([]);
+  const [timeline,setTimeline]=useState(()=>new WeightTimeline());
+  const [,refreshTimeline]=useState(0);
+  const [beforeEdit,setBeforeEdit]=useState<WorkspaceState|null>(null);
+  const networkPlans=useMemo(()=>readNetworks(workspaceState),[workspaceState]);
+  const networkChecks=useMemo(()=>networkPlans.filter(p=>!p.locked).map(checkNetwork),[networkPlans]);
+  const problems=networkChecks.reduce((n,c)=>n+c.problems.length,0);
   const handleRef = useRef<WorkspaceHandle | null>(null);
-  const [tab, setTab] = useState<PanelTab>('visuals');
-  const [chart, setChart] = useState<ChartSpec | null>(null);
-  const [chartKey, setChartKey] = useState(0);
+  const [tab, setTab] = useState<PanelTab>('terminal');
+  const [charts, setCharts] = useState<ChartSpec[]>([]);
+  const [imagePrompt, setImagePrompt] = useState<ImagePrompt | null>(null);
   const [python, setPython] = useState('');
-  const [lines, setLines] = useState<ConsoleLine[]>([]);
+  const { lines, pushLine, clearHistory } = useTerminalHistory();
+  const { rows, update: updateVariables, clear: clearVariables, flush: flushVariables } = useVariables();
+  const [input, setInput] = useState<PendingInput | null>(null);
+  const library = useFileLibrary();
+  const { find, put, files, replace } = library;
+  const [filesOpen, setFilesOpen] = useState(false);
+  const [archiving, setArchiving] = useState(false);
+  const captureRef = useRef<RunControl | null>(null);
+  const [pendingFile, setPendingFile] = useState<PendingFile | null>(null);
   const [runState, setRunState] = useState<RunState>('idle');
   const [progress, setProgress] = useState('');
   const [projectName, setProjectName] = useState('Untitled');
   const [exampleId, setExampleId] = useState<string>('xor');
   const [menuOpen, setMenuOpen] = useState<'examples' | null>(null);
+  const [exampleQuery, setExampleQuery] = useState('');
+  const examplesButton = useRef<HTMLButtonElement>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [backendReady, setBackendReady] = useState(false);
   const [mobilePanel, setMobilePanel] = useState(false);
 
-  const lineId = useRef(0);
-  const runnerRef = useRef<WorkspaceRunner | null>(null);
-  const stoppedRef = useRef(false);
-  const pausedRef = useRef(false);
-  const pauseResumeRef = useRef<(() => void) | null>(null);
-  const stepModeRef = useRef(false);
-  const stepResumeRef = useRef<(() => void) | null>(null);
-  /** One statement runs freely after each Step press; the gate after it pauses. */
-  const stepFreePassRef = useRef(false);
+  const requestId = useRef(0);
+  const runRef = useRef<RunControl | null>(null);
   const [stepMode, setStepMode] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const saveTimer = useRef<number | null>(null);
@@ -60,9 +122,10 @@ export default function App() {
     let alive = true;
     (async () => {
       try {
-        // Prefer WebGL for speed; fall back to CPU when no GPU is available.
+        // Prefer hardware WebGL and skip the shader emulator on CPU-only machines.
         const ok = await tf.setBackend('webgl').catch(() => false);
-        if (!ok) await tf.setBackend('cpu');
+        if (!alive) return;
+        if (!ok || softwareWebGL()) await tf.setBackend('cpu');
         await tf.ready();
       } catch {
         await tf.setBackend('cpu').catch(() => undefined);
@@ -80,34 +143,32 @@ export default function App() {
     toastTimer.current = window.setTimeout(() => setToast(null), 2200);
   }, []);
 
-  const pushLine = useCallback((kind: ConsoleLine['kind'], text: string, blockId?: string) => {
-    setLines((prev) => [...prev.slice(-400), { id: ++lineId.current, kind, text, time: now(), blockId }]);
-  }, []);
-
   /* --------------------------- workspace change --------------------------- */
   const refreshPython = useCallback(() => {
     const h = handleRef.current;
     if (!h) return;
     try {
       const state = h.save() as WorkspaceState;
+      setWorkspaceState(state);
       setPython(workspaceToPython(state));
     } catch (e) {
       setPython(`# Could not generate Python preview: ${(e as Error).message}`);
     }
   }, []);
 
-  const persist = useCallback(() => {
+  const persist = useCallback((name = projectName, example = exampleId) => {
     const h = handleRef.current;
     if (!h) return;
     try {
       const state = h.save();
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ name: projectName, exampleId, state }));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ name, exampleId: example, state }));
     } catch {
       /* quota */
     }
   }, [projectName, exampleId]);
 
   const schedulePersist = useCallback(() => {
+    setBeforeEdit(null);
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(() => {
       refreshPython();
@@ -115,22 +176,295 @@ export default function App() {
     }, 200);
   }, [persist, refreshPython]);
 
+  /* -------------------------------- control ------------------------------- */
+
+  const stopProgram = useCallback((reset = false) => {
+    const run = runRef.current;
+    if (!run && !reset) return;
+    run?.stop();
+    runRef.current = null;
+    setFilesOpen(false);
+    setInput(null);
+    setImagePrompt(null);
+    setPendingFile(null);
+    setRunState(reset ? 'idle' : 'stopped');
+    setProgress('');
+    setStepMode(false);
+    handleRef.current?.highlight(null);
+    if (reset) {
+      setNetworkOpen(false);
+      setNetworkDirty(false);
+      setBeforeEdit(null);
+      setSnapshots([]);
+      setTimeline(new WeightTimeline());
+      captureRef.current = null;
+      setArchiving(false);
+      clearHistory();
+      clearVariables();
+      setCharts([]);
+      setMobilePanel(false);
+      if (saveTimer.current) window.clearTimeout(saveTimer.current);
+    } else {
+      // Stop during a fit settles at the next epoch boundary. Avoid exporting the previous snapshot.
+      if (run && captureRef.current === run) setArchiving(true);
+      flushVariables();
+    }
+  }, [clearHistory, clearVariables, flushVariables]);
+
+  useEffect(() => () => {
+    runRef.current?.stop();
+    captureRef.current = null;
+    if (saveTimer.current) window.clearTimeout(saveTimer.current);
+    if (toastTimer.current) window.clearTimeout(toastTimer.current);
+  }, []);
+
+  const startRun = useCallback(
+    async (mode: 'run' | 'step') => {
+      const h = handleRef.current;
+      if (!h || !ws || runRef.current) return;
+      if (!backendReady) {
+        showToast('TensorFlow.js is still loading…');
+        return;
+      }
+      const state = h.save() as WorkspaceState;
+      const run = new RunControl(mode === 'step', setRunState);
+      const history=new WeightTimeline();
+      let nextRefresh=0;
+      setTimeline(history);
+      setSnapshots([]);
+      runRef.current = run;
+      captureRef.current = run;
+      setArchiving(false);
+      setStepMode(run.stepping);
+      setToast(null);
+      h.clearMarks();
+      clearHistory();
+      clearVariables();
+      setCharts([]);
+      setProgress('');
+      setRunState('running');
+
+      // A stopped run may still be unwinding a training promise. Never let it
+      // write into the next run or into a newly loaded workspace.
+      const events: InterpreterEvents = {
+        onInspect: (model,event) => {
+          if (captureRef.current!==run) return;
+          if (history.observe(model,event) && performance.now()>=nextRefresh) {
+            nextRefresh=performance.now()+120;
+            refreshTimeline(n=>n+1);
+          }
+        },
+        onStep: (blockId) => {
+          if (run.isStopped()) return;
+          h.highlight(blockId ?? null);
+          setProgress('');
+        },
+        onProgress: (text) => {
+          if (!run.isStopped()) setProgress(text);
+        },
+        onPrint: (text, blockId) => {
+          if (!run.isStopped()) pushLine('out', text, blockId);
+        },
+        onClear: () => {
+          if (!run.isStopped()) clearHistory();
+        },
+        onVariables: (values) => {
+          if (!run.isStopped()) updateVariables(values);
+        },
+        onImages: (request) => {
+          if (run.isStopped()) return Promise.reject(new StopSignal());
+          h.highlight(request.blockId);
+          setFilesOpen(true);
+          setProgress('');
+          flushVariables();
+          const reply = run.waitForInput();
+          let sent = false;
+          setImagePrompt({
+            request,
+            accept(value) {
+              if (sent || run.isStopped()) return;
+              sent = true;
+              setImagePrompt(null);
+              setFilesOpen(false);
+              run.answer(value);
+            },
+            cancel() {
+              if (!sent && runRef.current === run) stopProgram();
+            },
+          });
+          return reply;
+        },
+        onReadFile: async (request) => {
+          if (run.isStopped()) throw new StopSignal();
+          const known = request.name && find(request.name);
+          if (known) return known;
+          h.highlight(request.blockId);
+          setFilesOpen(true);
+          setProgress('');
+          flushVariables();
+          const reply = run.waitForInput();
+          let selected: StudioFile | undefined;
+          setPendingFile({
+            ...request,
+            choose: (file) => {
+              if (selected || run.isStopped()) return;
+              selected = file;
+              setPendingFile(null);
+              setFilesOpen(false);
+              pushLine('answer', file.name, request.blockId);
+              run.answer(file.name);
+            },
+          });
+          await reply;
+          if (!selected || run.isStopped()) throw new StopSignal();
+          return selected;
+        },
+        onWriteFile: (file) => {
+          if (!run.isStopped()) put(file, 'result');
+        },
+        onInput: (request) => {
+          if (run.isStopped()) return run.waitForInput();
+          setFilesOpen(false);
+          h.highlight(request.blockId);
+          setTab('terminal');
+          setMobilePanel(true);
+          setProgress('');
+          flushVariables();
+          const reply = run.waitForInput();
+          let sent = false;
+          setInput({
+            ...request,
+            id: ++requestId.current,
+            answer: (text, value) => {
+              if (sent || run.isStopped()) return;
+              sent = true;
+              pushLine('prompt', request.prompt || 'Enter a value', request.blockId);
+              pushLine('answer', text, request.blockId);
+              setInput(null);
+              run.answer(value);
+            },
+          });
+          return reply;
+        },
+        onVisual: (c) => {
+          if (run.isStopped()) return;
+          if (c.architecture) setSnapshots(current=>[...current.filter(a=>a.slot!==c.slot).slice(-23),c]);
+          setCharts(current => {
+            if (c.title === 'visuals cleared' && c.kind === 'bars' && !c.bars) return [];
+            const key = c.slot ?? c.kind + ':' + (c.blockId ?? c.title);
+            const next = { ...c, slot: key };
+            const old = current.findIndex(item => item.slot === key);
+            return old < 0 ? [...current.slice(-23), next] : current.map((item, i) => i === old ? next : item);
+          });
+        },
+        onError: (err) => {
+          if (run.isStopped()) return;
+          setFilesOpen(false);
+          pushLine('error', err.hint ? `${err.message} — ${err.hint}` : err.message, err.blockId);
+          if (err.blockId) h.markError(err.blockId);
+          setRunState('error');
+          setTab('terminal');
+          setMobilePanel(true);
+        },
+        onStop: () => {
+          if (!run.isStopped()) setRunState('stopped');
+        },
+        onFinish: () => {
+          if (run.isStopped()) return;
+          const seen = new Map<string,ChartSpec>();
+          for (const value of runner.context.globals.values()) {
+            if (isModel(value) && value.layers.length) {
+              try { seen.set(value.id,architectureChart(value)); }
+              catch { /* An incomplete draft can still be edited in Blocks. */ }
+            }
+          }
+          if (seen.size) setSnapshots(current=>[...new Map([...current,...seen.values()].map(c=>[c.slot,c])).values()].slice(-24));
+          setRunState('done');
+        },
+      };
+      const runner = new WorkspaceRunner(state, events, run);
+      try {
+        await runner.run();
+      } finally {
+        if (runRef.current === run) {
+          runRef.current = null;
+          h.highlight(null);
+          setInput(null);
+          setImagePrompt(null);
+          setPendingFile(null);
+          setProgress('');
+          setStepMode(false);
+          flushVariables();
+        }
+        const active = () => captureRef.current === run;
+        try {
+          if (active()) {
+            setArchiving(true);
+            const names=new Map([...runner.context.globals].flatMap(([name,value])=>isModel(value)?[[value,name] as const]:[]));
+            for(const model of new Set([...runner.models,...names.keys()])) {
+              if (!model.layers.length) continue;
+              try { history.finish(model,names.get(model)); }
+              catch(e){history.error=(e as Error).message;}
+            }
+            refreshTimeline(n=>n+1);
+            const warnings = await collectProjectFiles(runner.context.globals, runner.models,
+              file => put(file, 'snapshot'), active,(model,text)=>history.attach(model,text));
+            if (active() && warnings.length) {
+              pushLine('error', 'Could not save all snapshots to Files. ' + warnings.slice(0, 3).join(' · '));
+              showToast('Some snapshots could not be saved. Check Terminal.');
+            }
+          }
+        } finally {
+          if (active()) {
+            captureRef.current = null;
+            setArchiving(false);
+          }
+          runner.dispose();
+        }
+      }
+    },
+    [backendReady, clearHistory, clearVariables, find, flushVariables, pushLine, put, showToast, stopProgram, updateVariables, ws],
+  );
+
+  const runProgram = useCallback(() => {
+    void startRun('run');
+  }, [startRun]);
+
+  const stepProgram = useCallback(() => {
+    if (runState === 'waiting') return;
+    const run = runRef.current;
+    if (!run) {
+      void startRun('step');
+      return;
+    }
+    setStepMode(true);
+    run.resume(true);
+  }, [runState, startRun]);
+
   /* ----------------------------- load example ----------------------------- */
+  const loadExampleFiles = useCallback((id?: string) => {
+    const example = EXAMPLES.find((entry) => entry.id === id);
+    for (const file of example?.files ?? []) {
+      try { put(file, 'example'); }
+      catch (error) {
+        showToast((error as Error).message);
+        return false;
+      }
+    }
+    return true;
+  }, [put, showToast]);
+
   const loadExample = useCallback(
     (id: string, announce = true) => {
       const ex = EXAMPLES.find((e) => e.id === id) ?? EXAMPLES[0];
       const h = handleRef.current;
-      if (!h) return;
+      if (!h || !loadExampleFiles(ex.id)) return;
       stopProgram(true);
       const state = ex.workspace();
       h.load(state);
       h.clearMarks();
       setProjectName(ex.id === 'starter' ? 'Untitled' : ex.name.split(' · ')[0]);
       setExampleId(ex.id);
-      setChart(null);
-      setLines([]);
-      setProgress('');
-      setRunState('idle');
       refreshPython();
       try {
         localStorage.setItem(
@@ -142,8 +476,7 @@ export default function App() {
       }
       if (announce) showToast(`Loaded “${ex.name}”`);
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [refreshPython, showToast],
+    [loadExampleFiles, refreshPython, showToast, stopProgram],
   );
 
   /* ----------------------- on workspace ready / handle --------------------- */
@@ -155,9 +488,11 @@ export default function App() {
         const saved = JSON.parse(raw) as { name?: string; exampleId?: string; state?: unknown };
         if (saved.state) {
           h.load(saved.state);
+          loadExampleFiles(saved.exampleId);
           setProjectName(saved.name ?? 'Untitled');
           setExampleId(saved.exampleId ?? 'xor');
           const state = h.save() as WorkspaceState;
+          setWorkspaceState(state);
           setPython(workspaceToPython(state));
           return;
         }
@@ -170,227 +505,77 @@ export default function App() {
     setProjectName('XOR');
     setExampleId('xor');
     const state = h.save() as WorkspaceState;
+    setWorkspaceState(state);
     setPython(workspaceToPython(state));
-  }, []);
+  }, [loadExampleFiles]);
 
-  /* -------------------------------- control ------------------------------- */
-
-  const makeControl = (): PauseControl => ({
-    waitIfPaused: async () => {
-      if (stoppedRef.current) return;
-      if (stepModeRef.current) {
-        // Step mode: every gate pauses unless the user just pressed Step.
-        if (stepFreePassRef.current) {
-          stepFreePassRef.current = false;
-          return;
-        }
-        pausedRef.current = true;
-        setRunState('paused');
-        await new Promise<void>((resolve) => {
-          stepResumeRef.current = resolve;
-        });
-        if (stoppedRef.current) return;
-        // Resumed by a Step press: the loop now runs exactly one gen.next()
-        // (one statement) and comes back to this gate, where it pauses again.
-        pausedRef.current = false;
-        return;
-      }
-      if (pausedRef.current) {
-        await new Promise<void>((resolve) => {
-          pauseResumeRef.current = resolve;
-        });
-      }
-    },
-    // Between training epochs: real Pause/Stop still work, but step mode lets
-    // the whole epoch loop run so one Step = one `train` block.
-    waitBetweenEpochs: async () => {
-      if (stoppedRef.current) return;
-      if (stepModeRef.current) return;
-      if (pausedRef.current) {
-        await new Promise<void>((resolve) => {
-          pauseResumeRef.current = resolve;
-        });
-      }
-    },
-    isStopped: () => stoppedRef.current,
-  });
-
-  const startRun = useCallback(
-    async (mode: 'run' | 'step') => {
-      const h = handleRef.current;
-      if (!h || !ws) return;
-      if (!backendReady) {
-        showToast('TensorFlow.js is still loading…');
-        return;
-      }
-      if (runnerRef.current) return;
-      stoppedRef.current = false;
-      pausedRef.current = false;
-      stepModeRef.current = mode === 'step';
-      // In step mode the first gate passes so the very first block is
-      // highlighted before the program pauses on it.
-      stepFreePassRef.current = mode === 'step';
-      setStepMode(mode === 'step');
-      pauseResumeRef.current = null;
-      stepResumeRef.current = null;
-      h.clearMarks();
-      setLines([]);
-      setProgress('');
-      setRunState('running');
-      setTab((t) => (t === 'console' ? 'console' : 'visuals'));
-
-      const state = h.save() as WorkspaceState;
-      const events = {
-        onStep: (blockId: string | undefined) => {
-          ws.highlightBlock(blockId ?? null);
-        },
-        onProgress: (text: string) => {
-          // In step mode a block's progress line (e.g. "epoch 12/400") would
-          // overwrite the "stepped" hint in the status strip — keep the hint.
-          if (stepModeRef.current) return;
-          setProgress(text);
-        },
-        onPrint: (text: string, blockId?: string) => {
-          pushLine('out', text, blockId);
-        },
-        onVisual: (c: ChartSpec) => {
-          setChart(c);
-          setChartKey((k) => k + 1);
-        },
-        onError: (err: GradflowError) => {
-          pushLine('error', err.hint ? `${err.message} — ${err.hint}` : err.message, err.blockId);
-          if (err.blockId) h.markError(err.blockId);
-          setRunState('error');
-          setProgress('');
-          setTab('console');
-        },
-        onFinish: () => {
-          ws.highlightBlock(null);
-          setProgress('');
-          stepModeRef.current = false;
-          setStepMode(false);
-          setRunState((s) => (s === 'error' ? s : 'done'));
-        },
-      };
-
-      const runner = new WorkspaceRunner(state, events, makeControl());
-      runnerRef.current = runner;
-      await runner.run();
-      runnerRef.current = null;
-      stepModeRef.current = false;
-      pausedRef.current = false;
-      setStepMode(false);
-    },
-    [backendReady, pushLine, showToast, ws],
-  );
-
-  const runProgram = useCallback(() => {
-    void startRun('run');
-  }, [startRun]);
-
-  const stopProgram = useCallback((silent = false) => {
-    stoppedRef.current = true;
-    pausedRef.current = false;
-    stepModeRef.current = false;
-    stepFreePassRef.current = false;
-    pauseResumeRef.current?.();
-    pauseResumeRef.current = null;
-    stepResumeRef.current?.();
-    stepResumeRef.current = null;
-    setStepMode(false);
-    const h = handleRef.current;
-    if (h) h.highlight(null);
-    if (!silent) {
-      setRunState('idle');
-      setProgress('');
-    }
-  }, []);
-
-  const pauseProgram = useCallback(() => {
-    if (runState !== 'running') return;
-    pausedRef.current = true;
-    setRunState('paused');
-    setProgress('paused');
-  }, [runState]);
-
-  const resumeProgram = useCallback(() => {
-    pausedRef.current = false;
-    const r = pauseResumeRef.current;
-    pauseResumeRef.current = null;
-    r?.();
-    setProgress('');
-    setRunState('running');
-  }, []);
-
-  const stepProgram = useCallback(() => {
-    if (runState === 'paused' && stepModeRef.current) {
-      // Advance one statement: unblock the gate and let exactly one statement run.
-      setRunState('running');
-      setProgress('step');
-      const resume = stepResumeRef.current;
-      stepResumeRef.current = null;
-      resume?.();
-      return;
-    }
-    if (runState === 'running' || runState === 'paused') {
-      // Turn a live (or plain-paused) run into step-by-step mode: release any
-      // plain pause and let the next gate stop.
-      stepModeRef.current = true;
-      setStepMode(true);
-      pausedRef.current = false;
-      const pr = pauseResumeRef.current;
-      pauseResumeRef.current = null;
-      pr?.();
-      setRunState('running');
-      setProgress('');
-      return;
-    }
-    // idle / done / error: start a fresh program and pause at the first block.
-    void startRun('step');
-  }, [runState, startRun]);
+  const addFileBlock = (file: StudioFile) => {
+    if (!ws) return;
+    if (networkDirty) return showToast('Apply or discard your network changes first.');
+    setNetworkOpen(false);
+    const type = file.kind === 'model' ? 'gradflow_load_model'
+      : file.kind === 'weights' ? 'gradflow_load_weights' : 'gradflow_read_file';
+    const state = paletteBlock(type);
+    state.inputs = { ...state.inputs, FILE: { shadow: { type: 'text', fields: { TEXT: file.name } } } };
+    spawnBlock(ws, type, undefined, state);
+    setFilesOpen(false);
+    setMobilePanel(false);
+    refreshPython();
+  };
 
   /* ------------------------------- project IO ------------------------------ */
   const exportProject = useCallback(() => {
     const h = handleRef.current;
     if (!h) return;
-    const state = h.save();
-    const payload = { format: 'gradflow-project', version: 1, name: projectName, state };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    let text: string;
+    try { text = serializeProject(projectName, h.save() as WorkspaceState, files.slice().reverse()); }
+    catch (e) { showToast((e as Error).message); return; }
+    const blob = new Blob([text], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = `${projectName.replace(/[^a-z0-9_-]+/gi, '-').toLowerCase() || 'gradflow-project'}.gradflow.json`;
     a.click();
-    URL.revokeObjectURL(url);
-    showToast('Project exported');
-  }, [projectName, showToast]);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast(files.length ? `Exported project with ${files.length} files` : 'Project exported');
+  }, [files, projectName, showToast]);
 
   const importProject = useCallback(
     (file: File) => {
       const h = handleRef.current;
       if (!h) return;
+      if (file.size > PROJECT_MAX_BYTES) return showToast('Project exceeds 208 MiB.');
       const reader = new FileReader();
+      reader.onerror = () => showToast('Could not read the project file.');
       reader.onload = () => {
         try {
-          const parsed = JSON.parse(String(reader.result)) as { format?: string; name?: string; state?: unknown };
-          if (!parsed || parsed.format !== 'gradflow-project' || !parsed.state) {
-            throw new Error('Not a Gradflow project file');
+          const parsed = parseProject(String(reader.result));
+          if (parsed.files) {
+            const next = new Map(parsed.files.map(f => [f.name, f.text]));
+            const conflicts = files.filter(f => next.get(f.name) !== f.text);
+            if (conflicts.length && !window.confirm(
+              `Importing this project replaces Files. ${conflicts.length} existing file(s) would be removed or changed. Export your current project first to keep them. Continue?`
+            )) return;
           }
+          const previous = h.save();
           stopProgram(true);
-          h.load(parsed.state);
+          try { h.load(parsed.state); }
+          catch (e) { h.load(previous); throw e; }
+          if (parsed.files) replace(parsed.files);
           h.clearMarks();
-          setProjectName(parsed.name ?? 'Imported program');
-          setChart(null);
+          const name = parsed.name ?? 'Imported program';
+          setProjectName(name);
+          setExampleId('');
           refreshPython();
-          persist();
-          showToast('Project imported');
+          persist(name, '');
+          showToast(parsed.files ? `Imported project with ${parsed.files.length} files` : 'Project imported');
         } catch (e) {
           showToast(`Import failed: ${(e as Error).message}`);
         }
       };
       reader.readAsText(file);
     },
-    [persist, refreshPython, showToast, stopProgram],
+    [files, persist, refreshPython, replace, showToast, stopProgram],
   );
 
   const clearWorkspace = useCallback(() => {
@@ -398,20 +583,21 @@ export default function App() {
     if (!h) return;
     stopProgram(true);
     h.load({ blocks: { languageVersion: 0, blocks: [] } });
-    setChart(null);
     setProjectName('Untitled');
     setExampleId('starter');
     refreshPython();
-    persist();
+    persist('Untitled', 'starter');
   }, [persist, refreshPython, stopProgram]);
 
   /* ----------------------------- keyboard ------------------------------ */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement)?.closest('input, textarea, [contenteditable]')) return;
+      if (filesOpen || e.isComposing || e.defaultPrevented || networkDirty) return;
+      const target = e.target as HTMLElement;
+      if (target.closest('input, textarea, [contenteditable]') && target.id !== 'terminal-answer') return;
       if (e.ctrlKey && e.key === 'Enter') {
         e.preventDefault();
-        void runProgram();
+        if (!runRef.current) runProgram();
       }
       if (e.key === 'Escape') {
         stopProgram();
@@ -419,10 +605,38 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [runProgram, stopProgram]);
+  }, [filesOpen, networkDirty, runProgram, stopProgram]);
 
+  const openNetwork=useCallback(()=>{
+    ws?.getToolbox()?.clearSelection();
+    refreshPython();setNetworkOpen(true);setMobilePanel(false);
+  },[ws,refreshPython]);
+  const focusBlock=(id?:string)=>{
+    if (networkDirty) {showToast('Apply or discard your network changes first.');return;}
+    setNetworkOpen(false);setMobilePanel(false);
+    if (!id || !ws?.getBlockById(id)) return;
+    requestAnimationFrame(()=>{ws.centerOnBlock(id,true);handleRef.current?.highlight(id);});
+  };
+  const applyGraph=(next:WorkspaceState,undo=false)=>{
+    const h=handleRef.current;
+    if (!h || runRef.current) return;
+    const previous=h.save() as WorkspaceState;
+    if (!undo && JSON.stringify(previous)!==JSON.stringify(workspaceState)) throw new Error('Blocks changed. Discard these edits and reopen Network.');
+    if (saveTimer.current) window.clearTimeout(saveTimer.current);
+    h.load(next);
+    setBeforeEdit(undo?null:previous);
+    h.clearMarks();
+    refreshPython();persist();setSnapshots([]);setTimeline(new WeightTimeline());setCharts([]);clearVariables();setRunState('idle');
+  };
   /* ----------------------------- renders ------------------------------- */
   const currentExample = useMemo(() => EXAMPLES.find((e) => e.id === exampleId), [exampleId]);
+  const examples = useMemo(() => {
+    const words = exampleQuery.toLowerCase().split(/[\s/_-]+/).filter(Boolean);
+    return EXAMPLES.filter(({ name, blurb }) => {
+      const text = (name + ' ' + blurb).toLowerCase();
+      return words.every(word => text.includes(word));
+    });
+  }, [exampleQuery]);
 
   return (
     <div className="app">
@@ -450,21 +664,54 @@ export default function App() {
         </div>
 
         <div className="topbar-actions">
-          <div className="menu-wrap">
+          <button type="button" className={`ghost-btn files-button${library.unseen ? ' has-results' : ''}`}
+            aria-haspopup="dialog" aria-expanded={filesOpen} onClick={() => setFilesOpen(true)}
+            title={library.unseen ? 'New results in Files' : 'Files and saved snapshots'}>
+            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+              strokeWidth="1.5" strokeLinejoin="round" aria-hidden>
+              <path d="M2 5a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2zM2 8h16" />
+            </svg>
+            Files
+          </button>
+          <div className="menu-wrap" onKeyDown={e => {
+            if (e.key === 'Escape' && menuOpen) {
+              e.preventDefault();
+              e.stopPropagation();
+              setMenuOpen(null);
+              examplesButton.current?.focus();
+            }
+          }}>
             <button
+              ref={examplesButton}
               type="button"
               className="ghost-btn"
               aria-haspopup="menu"
+              disabled={networkDirty}
               aria-expanded={menuOpen === 'examples'}
-              onClick={() => setMenuOpen((m) => (m === 'examples' ? null : 'examples'))}
+              onClick={() => {
+                setExampleQuery('');
+                setMenuOpen((m) => (m === 'examples' ? null : 'examples'));
+              }}
             >
               Examples <span className="caret">▾</span>
             </button>
             {menuOpen === 'examples' && (
               <>
                 <div className="menu-backdrop" onClick={() => setMenuOpen(null)} />
-                <div className="menu" role="menu">
-                  {EXAMPLES.map((ex) => (
+                <div className="menu">
+                  <input className="example-search" type="search" aria-label="Search examples"
+                    placeholder="Search examples…" value={exampleQuery}
+                    autoFocus={window.matchMedia('(pointer: fine)').matches}
+                    onChange={e => setExampleQuery(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === 'ArrowDown') {
+                        e.preventDefault();
+                        e.currentTarget.parentElement?.querySelector<HTMLButtonElement>('.menu-item')?.focus();
+                      }
+                    }} />
+                  {!examples.length && <p className="palette-empty">No examples match “{exampleQuery}”.</p>}
+                  <div className="example-scroll" role="menu" aria-label="Examples">
+                  {examples.map((ex) => (
                     <button
                       key={ex.id}
                       type="button"
@@ -479,14 +726,16 @@ export default function App() {
                       <span className="menu-item-blurb">{ex.blurb}</span>
                     </button>
                   ))}
+                  </div>
                 </div>
               </>
             )}
           </div>
-          <button type="button" className="ghost-btn" onClick={exportProject} title="Download .gradflow.json">
+          <button type="button" className="ghost-btn" onClick={exportProject} disabled={archiving||networkDirty}
+            title={archiving ? 'Preparing snapshots…' : `Download the program and all ${files.length} files in one .gradflow.json`}>
             Export
           </button>
-          <button type="button" className="ghost-btn" onClick={() => fileInputRef.current?.click()} title="Open a .gradflow.json">
+          <button type="button" className="ghost-btn" disabled={networkDirty} onClick={() => fileInputRef.current?.click()} title="Open a .gradflow.json">
             Import
           </button>
           <input
@@ -500,7 +749,7 @@ export default function App() {
               e.target.value = '';
             }}
           />
-          <button type="button" className="ghost-btn" onClick={clearWorkspace} title="Start from a blank workspace">
+          <button type="button" className="ghost-btn" disabled={networkDirty} onClick={clearWorkspace} title="Start from a blank workspace">
             Clear
           </button>
         </div>
@@ -509,14 +758,22 @@ export default function App() {
       <div className="body">
         <main className="stage">
           <div className="stage-toolbar">
+            <div className="editor-switch" role="group" aria-label="Editor view">
+              <button type="button" aria-pressed={!networkOpen} onClick={()=>focusBlock()}>Blocks</button>
+              <button type="button" aria-pressed={networkOpen} onClick={openNetwork}>Network
+                {!!problems && !networkOpen && <span className="issue-count" title="Check layer connections">{problems}</span>}
+              </button>
+            </div>
             <div className="run-controls">
-              {runState === 'running' ? (
+              {runState === 'waiting' ? (
+                <button type="button" className="run-btn" disabled>Waiting…</button>
+              ) : runState === 'running' ? (
                 stepMode ? (
                   <button type="button" className="run-btn" disabled title="Step mode — use Step">
                     ▶ Running
                   </button>
                 ) : (
-                  <button type="button" className="run-btn is-pause" onClick={pauseProgram} title="Pause (Esc to stop)">
+                  <button type="button" className="run-btn is-pause" onClick={() => runRef.current?.pause()} title="Pause (Esc to stop)">
                     ❚❚ Pause
                   </button>
                 )
@@ -526,7 +783,7 @@ export default function App() {
                     ▸ Next block
                   </button>
                 ) : (
-                  <button type="button" className="run-btn" onClick={resumeProgram} title="Resume">
+                  <button type="button" className="run-btn" onClick={() => runRef.current?.resume(false)} title="Resume">
                     ▶ Resume
                   </button>
                 )
@@ -535,7 +792,7 @@ export default function App() {
                   type="button"
                   className="run-btn"
                   onClick={() => void runProgram()}
-                  disabled={!backendReady}
+                  disabled={!backendReady||networkDirty}
                   title="Run program (Ctrl+Enter)"
                 >
                   {backendReady ? '▶ Run' : 'loading…'}
@@ -545,7 +802,7 @@ export default function App() {
                 type="button"
                 className="tool-btn"
                 onClick={stepProgram}
-                disabled={!backendReady}
+                disabled={!backendReady || networkDirty || runState === 'waiting' || (stepMode && runState === 'running')}
                 title="Run one statement at a time"
               >
                 Step
@@ -554,7 +811,7 @@ export default function App() {
                 type="button"
                 className="tool-btn"
                 onClick={() => stopProgram()}
-                disabled={runState === 'idle' || runState === 'done' || runState === 'error'}
+                disabled={runState !== 'running' && runState !== 'paused' && runState !== 'waiting'}
                 title="Stop (Esc)"
               >
                 ■ Stop
@@ -562,8 +819,9 @@ export default function App() {
             </div>
 
             <div className="stage-meta">
-              {currentExample && <span className="meta-pill">{currentExample.name}</span>}
-              <span className="meta-hint">Ctrl+Enter run · Esc stop</span>
+              {beforeEdit && !networkDirty && <button className="tool-btn" disabled={!!runRef.current} onClick={()=>applyGraph(beforeEdit,true)}>Undo network</button>}
+              {!beforeEdit && currentExample && <span className="meta-pill">{currentExample.name}</span>}
+              {!beforeEdit && <span className="meta-hint">Ctrl+Enter run · Esc stop</span>}
             </div>
           </div>
 
@@ -574,24 +832,29 @@ export default function App() {
               onChanged={schedulePersist}
             />
             <Palette workspace={ws} onSpawned={refreshPython} />
+            {networkOpen ? <NetworkWorkbench state={workspaceState} plans={networkPlans} snapshots={snapshots}
+              timeline={timeline} files={files} put={put} dirty={networkDirty}
+              onApply={applyGraph} onDirty={setNetworkDirty} goTo={focusBlock}
+              busy={runState==='running'||runState==='paused'||runState==='waiting'||archiving}/>
+              : ws && <ShapeBadges workspace={ws} checks={networkChecks} open={openNetwork}/>}
             <div className="status-strip">
               <span className={`status-dot is-${runState}`} />
               <span className="status-text">
                 {runState === 'running'
-                  ? stepMode
-                    ? 'running one block…'
-                    : progress || 'running…'
-                  : runState === 'paused'
-                    ? stepMode
-                      ? 'stepped — press “Next block” to run the highlighted block'
-                      : progress || 'paused'
-                    : runState === 'done'
-                      ? 'finished — see Console for output'
-                      : runState === 'error'
-                        ? 'stopped on an error — see Console'
-                        : 'ready'}
+                  ? progress || (stepMode ? 'running one block…' : 'running…')
+                  : runState === 'waiting'
+                    ? imagePrompt ? 'waiting for images in Files' : pendingFile ? 'waiting for a file in Files' : 'waiting for input in Terminal'
+                    : runState === 'paused'
+                      ? stepMode ? 'stepped — press “Next block” to run the highlighted block' : 'paused'
+                      : runState === 'done'
+                        ? 'finished — see Terminal for output'
+                        : runState === 'error'
+                          ? 'stopped on an error — see Terminal'
+                          : runState === 'stopped' ? 'stopped' : 'ready'}
               </span>
               <span className="status-right mono">
+                {backendReady && <span className="backend-label" title="TensorFlow.js backend">
+                  {tf.getBackend() === 'webgl' ? 'WebGL' : 'CPU'} · </span>}
                 {python ? `${python.split('\n').length} lines of PyTorch` : 'PyTorch preview'}
               </span>
             </div>
@@ -602,30 +865,39 @@ export default function App() {
           <Panel
             tab={tab}
             onTab={setTab}
-            chart={chart}
-            chartKey={chartKey}
+            charts={charts}
+            onRemoveVisual={(chart) => setCharts(current => current.filter(c => c.slot !== chart.slot))}
             python={python}
-            consoleLines={lines}
-            onClearConsole={() => setLines([])}
-            onClearVisuals={() => {
-              setChart(null);
-              setProgress('');
-            }}
+            lines={lines}
+            input={input}
+            variables={rows}
+            mobileOpen={mobilePanel}
+            runState={runState}
             progress={progress}
-            running={runState === 'running'}
-            onSelectBlock={(id) => {
-              const h = handleRef.current;
-              if (!h || !ws) return;
-              ws.centerOnBlock(id, true);
-              h.highlight(id);
-            }}
+            onClear={clearHistory}
+            onClearVisuals={() => setCharts([])}
+            onSelectBlock={focusBlock}
           />
         </div>
       </div>
 
-      <button type="button" className="mobile-panel-btn" onClick={() => setMobilePanel((v) => !v)}>
-        {mobilePanel ? 'Close panel' : tab === 'visuals' ? 'Visuals' : tab === 'python' ? 'Python' : 'Console'}
+      <button
+        type="button"
+        className="mobile-panel-btn"
+        aria-expanded={mobilePanel}
+        onClick={() => {
+          if (!mobilePanel && input) setTab('terminal');
+          setMobilePanel((v) => !v);
+        }}
+      >
+        {mobilePanel ? 'Close panel' : input ? 'Input' : TAB_LABELS[tab]}
       </button>
+
+      {filesOpen && <FilesDrawer library={library} pending={pendingFile} image={imagePrompt} addBlock={addFileBlock}
+        close={() => {
+          if (pendingFile || imagePrompt) stopProgram();
+          else setFilesOpen(false);
+        }} />}
 
       {toast && (
         <div className="toast" role="status">

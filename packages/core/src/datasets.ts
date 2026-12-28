@@ -3,7 +3,7 @@
  * Dataset value so learners can shuffle/split without touching the originals.
  */
 import irisCsv from './data/iris.csv?raw';
-import type { Dataset } from './ir';
+import { GradflowError, type Dataset } from './ir';
 
 export type BuiltinDatasetName = 'Iris' | 'XOR' | 'Spiral' | 'Blobs';
 
@@ -164,6 +164,7 @@ export function shuffleDataset(ds: Dataset, rand: () => number = Math.random): D
   return {
     kind: 'dataset',
     id: ds.id,
+    ...(ds.sampleShape && { sampleShape: ds.sampleShape.slice() }),
     name: ds.name,
     featureNames: ds.featureNames.slice(),
     features: idx.map((i) => ds.features[i].slice()),
@@ -176,6 +177,7 @@ export function sliceDataset(ds: Dataset, start: number, end: number): Dataset {
   return {
     kind: 'dataset',
     id: ds.id,
+    ...(ds.sampleShape && { sampleShape: ds.sampleShape.slice() }),
     name: ds.name,
     featureNames: ds.featureNames.slice(),
     features: ds.features.slice(start, end).map((r) => r.slice()),
@@ -184,11 +186,16 @@ export function sliceDataset(ds: Dataset, start: number, end: number): Dataset {
   };
 }
 
-/** Deterministic per-class split: the last `testFraction` of each class goes to test. */
-export function splitDataset(ds: Dataset, testFraction: number, rand: () => number = Math.random): { train: Dataset; test: Dataset } {
+/** Shuffle first. Regression samples rows directly, classification keeps classes represented in training. */
+export function splitDataset(ds: Dataset, testFraction: number, rand: () => number = Math.random, blockId?: string): { train: Dataset; test: Dataset } {
+  if (ds.features.length < 2) throw new GradflowError('Splitting needs at least two rows.', { blockId });
+  if (!(testFraction > 0 && testFraction < 1)) throw new GradflowError('The test fraction must be between 0 and 1.', { blockId });
   const shuffled = shuffleDataset(ds, rand);
   const n = shuffled.features.length;
-  const testCount = Math.max(1, Math.min(n - 1, Math.round(n * testFraction)));
+  if (ds.classes.length === 0) {
+    const testCount = Math.max(1, Math.min(n - 1, Math.round(n * testFraction)));
+    return { train: sliceDataset(shuffled, testCount, n), test: sliceDataset(shuffled, 0, testCount) };
+  }
   // Keep class balance when possible: stratify per class.
   const byClass = new Map<number, number[]>();
   shuffled.labels.forEach((label, i) => {
@@ -202,7 +209,11 @@ export function splitDataset(ds: Dataset, testFraction: number, rand: () => numb
     testIdx.push(...indices.slice(0, Math.min(k, indices.length - 1)));
     trainIdx.push(...indices.slice(Math.min(k, indices.length - 1)));
   }
-  if (testIdx.length === 0) testIdx.push(trainIdx.pop()!);
+  if (testIdx.length === 0) {
+    throw new GradflowError('Every class has only one row.', {
+      blockId, hint: 'Add more examples per class or choose regression for continuous numeric targets.',
+    });
+  }
   trainIdx.sort((a, b) => a - b);
   testIdx.sort((a, b) => a - b);
   const take = (indices: number[]) => sliceDatasetByIndices(shuffled, indices);
@@ -213,6 +224,7 @@ function sliceDatasetByIndices(ds: Dataset, indices: number[]): Dataset {
   return {
     kind: 'dataset',
     id: ds.id,
+    ...(ds.sampleShape && { sampleShape: ds.sampleShape.slice() }),
     name: ds.name,
     featureNames: ds.featureNames.slice(),
     classes: ds.classes.slice(),

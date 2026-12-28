@@ -3,6 +3,12 @@
  * via Blockly.serialization.workspaces.load and saved the same way.
  */
 import type { AstBlock, WorkspaceState } from './interpreter';
+import { ADVANCED_EXAMPLES } from './advancedExamples';
+import { MANUAL_EXAMPLES } from './manualExamples';
+import { VISUAL_EXAMPLES } from './visualExamples';
+import { IMAGE_EXAMPLES } from './imageExamples';
+import { COMPONENT_EXAMPLES } from './componentExamples';
+import type { ProgramFile } from './files';
 
 type Node = Record<string, unknown> & { type?: string; id?: string; next?: { block: Node } };
 
@@ -87,6 +93,29 @@ const labelsOf = (datasetVar: string): Node =>
 
 const modelVar = (): Node => v('model');
 
+const stringExpr = (TEXT: string): Node => blk(define('text', { TEXT }, {}));
+const dense = (units: number): Node => blk(statement('gradflow_linear', {}, { UNITS: numberExpr(units) }));
+const layer = (LAYER: Node): Node => statement('gradflow_add_layer', {}, { MODEL: modelVar(), LAYER });
+const print = (VALUE: Node): Node => statement('gradflow_show', {}, { VALUE });
+const ask = (NAME: string, TYPE: string, question: string) =>
+  statement('gradflow_ask', { NAME, TYPE }, { PROMPT: stringExpr(question) });
+
+function sequential(layers: Node[]) {
+  const count = layers.length;
+  const inputs = Object.fromEntries(layers.map((l, i) => ['LAYER' + i, l]));
+  return statement('gradflow_set', { NAME: 'model' }, {
+    VALUE: blk(statement('gradflow_sequential', { COUNT: count }, inputs, { count })),
+  });
+}
+
+function compileModelBlock(optimizer: string, lr: number, loss: string) {
+  return statement('gradflow_compile_network', {}, {
+    MODEL: modelVar(),
+    OPTIMIZER: blk(statement('gradflow_optimizer_' + optimizer, {}, { LR: numberExpr(lr) })),
+    LOSS: blk(statement('gradflow_loss_' + loss)),
+  });
+}
+
 /* ------------------------------------------------------------------ */
 /* Example 1 — XOR                                                     */
 /* ------------------------------------------------------------------ */
@@ -96,19 +125,10 @@ export function xorExample(): WorkspaceState {
   usedVars = new Set();
   const data = statement('gradflow_set', { NAME: 'data' }, { VALUE: datasetExpr('XOR') });
   const model = statement('gradflow_set', { NAME: 'model' }, { VALUE: blk(statement('gradflow_new_model', {})) });
-  const layer1 = statement('gradflow_add_layer', {}, {
-    MODEL: modelVar(),
-    LAYER: blk(statement('gradflow_dense', { ACTIVATION: 'relu' }, { UNITS: numberExpr(16) })),
-  });
-  const layer2 = statement('gradflow_add_layer', {}, {
-    MODEL: modelVar(),
-    LAYER: blk(statement('gradflow_dense', { ACTIVATION: 'linear' }, { UNITS: numberExpr(2) })),
-  });
-  const compile = statement(
-    'gradflow_compile',
-    { OPTIMIZER: 'adam', LOSS: 'crossentropy' },
-    { MODEL: modelVar(), LR: numberExpr(0.03) },
-  );
+  const layer1 = layer(dense(16));
+  const activation = layer(blk(statement('gradflow_relu')));
+  const layer2 = layer(dense(2));
+  const compile = compileModelBlock('adam', 0.03, 'crossentropy');
   const train = statement('gradflow_train', {}, {
     MODEL: modelVar(),
     X: featuresOf('data'),
@@ -132,7 +152,7 @@ export function xorExample(): WorkspaceState {
     MODEL: modelVar(),
     X: featuresOf('data'),
   });
-  return workspace([hat(chain([data, model, layer1, layer2, compile, train, showLoss, showAcc, showProbs]))]);
+  return workspace([hat(chain([data, model, layer1, activation, layer2, compile, train, showLoss, showAcc, showProbs]))]);
 }
 
 /* ------------------------------------------------------------------ */
@@ -152,20 +172,8 @@ export function irisExample(): WorkspaceState {
   const testPart = statement('gradflow_set', { NAME: 'testSet' }, {
     VALUE: blk(statement('gradflow_split_part', { PART: 'test' }, { SPLIT: v('split') })),
   });
-  const model = statement('gradflow_set', { NAME: 'model' }, { VALUE: blk(statement('gradflow_new_model', {})) });
-  const layer1 = statement('gradflow_add_layer', {}, {
-    MODEL: modelVar(),
-    LAYER: blk(statement('gradflow_dense', { ACTIVATION: 'relu' }, { UNITS: numberExpr(12) })),
-  });
-  const layer2 = statement('gradflow_add_layer', {}, {
-    MODEL: modelVar(),
-    LAYER: blk(statement('gradflow_dense', { ACTIVATION: 'linear' }, { UNITS: numberExpr(3) })),
-  });
-  const compile = statement(
-    'gradflow_compile',
-    { OPTIMIZER: 'adam', LOSS: 'crossentropy' },
-    { MODEL: modelVar(), LR: numberExpr(0.01) },
-  );
+  const model = sequential([dense(12), blk(statement('gradflow_relu')), dense(3), blk(statement('gradflow_softmax'))]);
+  const compile = compileModelBlock('adam', 0.01, 'crossentropy');
   const train = statement('gradflow_train', {}, {
     MODEL: modelVar(),
     X: featuresOf('trainSet'),
@@ -196,7 +204,7 @@ export function irisExample(): WorkspaceState {
     X: featuresOf('testSet'),
   });
   return workspace([
-    hat(chain([data, split, trainPart, testPart, model, layer1, layer2, compile, train, showTestAcc, showConf, showProbs])),
+    hat(chain([data, split, trainPart, testPart, model, compile, train, showTestAcc, showConf, showProbs])),
   ]);
 }
 
@@ -236,16 +244,8 @@ export function regressionExample(): WorkspaceState {
   const ys = [[1], [3], [5], [7], [9], [11]];
   const setX = statement('gradflow_set', { NAME: 'xs' }, { VALUE: matrixOf(xs) });
   const setY = statement('gradflow_set', { NAME: 'ys' }, { VALUE: matrixOf(ys) });
-  const model = statement('gradflow_set', { NAME: 'model' }, { VALUE: blk(statement('gradflow_new_model', {})) });
-  const layer = statement('gradflow_add_layer', {}, {
-    MODEL: modelVar(),
-    LAYER: blk(statement('gradflow_dense', { ACTIVATION: 'linear' }, { UNITS: numberExpr(1) })),
-  });
-  const compile = statement(
-    'gradflow_compile',
-    { OPTIMIZER: 'sgd', LOSS: 'mse' },
-    { MODEL: modelVar(), LR: numberExpr(0.02) },
-  );
+  const model = sequential([dense(1)]);
+  const compile = compileModelBlock('sgd', 0.02, 'mse');
   const train = statement('gradflow_train', {}, {
     MODEL: modelVar(),
     X: blk(statement('gradflow_tensor', {}, { LIST: v('xs') })),
@@ -264,7 +264,7 @@ export function regressionExample(): WorkspaceState {
       }),
     ),
   });
-  return workspace([hat(chain([setX, setY, model, layer, compile, train, showLoss, showPred]))]);
+  return workspace([hat(chain([setX, setY, model, compile, train, showLoss, showPred]))]);
 }
 
 /* ------------------------------------------------------------------ */
@@ -278,7 +278,321 @@ export function starterExample(): WorkspaceState {
   return workspace([hatBlock]);
 }
 
+/** One trained network, many predictions. Use an outer list for the batch. */
+export function interactiveExample(): WorkspaceState {
+  counter = 4000;
+  usedVars = new Set();
+  const data = statement('gradflow_set', { NAME: 'data' }, { VALUE: datasetExpr('XOR') });
+  const model = sequential([dense(16), blk(statement('gradflow_relu')), dense(2)]);
+  const train = statement('gradflow_train', {}, {
+    MODEL: modelVar(), X: featuresOf('data'), Y: labelsOf('data'), EPOCHS: numberExpr(400), BATCH: numberExpr(4),
+  });
+  const row = blk(statement('lists_create_with', {}, { ADD0: v('a'), ADD1: v('b') }, { itemCount: 2 }));
+  const batch = blk(statement('lists_create_with', {}, { ADD0: row }, { itemCount: 1 }));
+  const predict = blk(statement('gradflow_predict', {}, {
+    MODEL: modelVar(), X: blk(statement('gradflow_tensor', {}, { LIST: batch })),
+  }));
+  const loop = statement('gradflow_forever', {}, {
+    DO: blk(chain([
+      ask('a', 'integer', 'First bit (0 or 1)'),
+      ask('b', 'integer', 'Second bit (0 or 1)'),
+      print(predict),
+      ask('again', 'boolean', 'Try another pair?'),
+      statement('gradflow_if', {}, { COND: v('again'), ELSE: blk(statement('gradflow_break')) }),
+    ])),
+  });
+  return workspace([hat(chain([data, model, compileModelBlock('adam', 0.03, 'crossentropy'), train, loop]))]);
+}
+
+/** A small, interactive program without a model, useful for learning to step into a function. */
+export function summaryExample(): WorkspaceState {
+  counter = 5000;
+  usedVars = new Set();
+  const set = (NAME: string, VALUE: Node) => statement('gradflow_set', { NAME }, { VALUE });
+  const size = () => blk(statement('gradflow_list_length', {}, { LIST: v('items') }));
+  const add = statement('gradflow_change', { NAME: 'total' }, { VALUE: v('item') });
+  const each = statement('gradflow_for_each', { VAR: varRef('item') }, { LIST: v('items'), DO: blk(add) });
+  const result = blk(statement('gradflow_dict', { COUNT: '2' }, {
+    KEY0: stringExpr('count'), VALUE0: size(),
+    KEY1: stringExpr('sum'), VALUE1: v('total'),
+  }, { count: 2 }));
+  const fn = define('gradflow_define', { NAME: 'summarize', ARGC: '1', ARG0: varRef('items') }, {
+    DO: blk(chain([set('total', numberExpr(0)), each, statement('gradflow_return', {}, { VALUE: result })])),
+  }, { argc: 1 });
+  const call = define('gradflow_call', { NAME: 'summarize', ARGC: '1' }, { ARG0: v('numbers') }, { argc: 1 });
+  const main = chain([
+    ask('numbers', 'list', 'Enter numbers, e.g. 3 4 5'),
+    set('summary', blk(call)),
+    print(v('summary')),
+  ]);
+  return workspace([hat(main), { ...fn, x: 680, y: 40 } as unknown as AstBlock]);
+}
+
+const assign = (NAME: string, VALUE: Node) => statement('gradflow_set', { NAME }, { VALUE });
+const tensorOp = (op: string, inputs: Record<string, Node>) => blk(statement('gradflow_tensor_' + op, {}, inputs));
+const range = (start: number, end: number, step = 1) => tensorOp('arange', {
+  START: numberExpr(start), END: numberExpr(end), STEP: numberExpr(step),
+});
+const exportCsv = (name: string, VALUE: Node) =>
+  statement('gradflow_write_file', { FORMAT: 'csv' }, { FILE: stringExpr(name), VALUE });
+
+export function tensorMathExample(): WorkspaceState {
+  counter = 6000;
+  usedVars = new Set();
+  return workspace([hat(chain([
+    assign('values', range(0, 6)),
+    assign('matrix', tensorOp('reshape', { TENSOR: v('values'), SHAPE: stringExpr('2, 3') })),
+    print(v('matrix')),
+    print(tensorOp('mean', { TENSOR: v('matrix'), AXIS: numberExpr(1) })),
+    assign('transposed', tensorOp('transpose', { TENSOR: v('matrix'), AXIS: numberExpr(0), OTHER: numberExpr(1) })),
+    assign('product', tensorOp('matmul', { A: v('matrix'), B: v('transposed') })),
+    print(v('product')),
+    exportCsv('product.csv', v('product')),
+  ]))]);
+}
+
+const studyFile = {
+  name: 'study.csv',
+  text: 'hours,method,target\n2,solo,retry\n,group,pass\n1,solo,retry\n4,group,pass\n3,solo,pass\n2,group,retry\n',
+};
+
+export function csvWorkshopExample(): WorkspaceState {
+  counter = 7000;
+  usedVars = new Set();
+  const transform = (op: string, column: string) => assign('rows', blk(statement('gradflow_table_' + op, {}, {
+    TABLE: v('rows'), COLUMNS: stringExpr(column),
+  })));
+  return workspace([hat(chain([
+    statement('gradflow_read_file', { NAME: 'rows', FORMAT: 'csv' }, { FILE: stringExpr(studyFile.name) }),
+    print(v('rows')),
+    transform('mean_missing', 'hours'),
+    transform('standardize', 'hours'),
+    transform('one_hot', 'method'),
+    assign('data', blk(statement('gradflow_dataset_from_table', { TASK: 'classification' }, {
+      TABLE: v('rows'), FEATURES: stringExpr('*'), TARGET: stringExpr('target'),
+    }))),
+    print(v('data')),
+    exportCsv('cleaned.csv', v('rows')),
+  ]))]);
+}
+
+export function resumeExample(): WorkspaceState {
+  counter = 16000;
+  usedVars = new Set();
+  const targets = () => ({ X: featuresOf('data'), Y: labelsOf('data'), BATCH: numberExpr(4) });
+  return workspace([hat(chain([
+    assign('data', datasetExpr('XOR')),
+    sequential([dense(8), blk(statement('gradflow_tanh')), dense(2)]),
+    compileModelBlock('adam', 0.03, 'crossentropy'),
+    statement('gradflow_train', {}, { ...targets(), MODEL: modelVar(), EPOCHS: numberExpr(4) }),
+    statement('gradflow_save_model', {}, { MODEL: modelVar(), FILE: stringExpr('epoch-4') }),
+    statement('gradflow_load_model', { NAME: 'restored' }, { FILE: stringExpr('epoch-4.gradflow.model.json') }),
+    statement('gradflow_resume', {}, { ...targets(), MODEL: v('restored'), EPOCHS: numberExpr(6) }),
+    print(blk(statement('gradflow_epochs'))),
+  ]))]);
+}
+
+export function saveReloadExample(): WorkspaceState {
+  counter = 8000;
+  usedVars = new Set();
+  const column = (values: Node) => tensorOp('unsqueeze', { TENSOR: values, AXIS: numberExpr(1) });
+  const predict = (name: string) => print(blk(statement('gradflow_predict', {}, { MODEL: v(name), X: v('x') })));
+  return workspace([hat(chain([
+    assign('x', column(range(0, 4))),
+    assign('y', column(range(1, 9, 2))),
+    sequential([dense(1)]),
+    compileModelBlock('sgd', 0.08, 'mse'),
+    statement('gradflow_train', {}, {
+      MODEL: modelVar(), X: v('x'), Y: v('y'), EPOCHS: numberExpr(120), BATCH: numberExpr(4),
+    }),
+    predict('model'),
+    statement('gradflow_save_model', {}, { MODEL: modelVar(), FILE: stringExpr('line') }),
+    statement('gradflow_save_weights', {}, { MODEL: modelVar(), FILE: stringExpr('line') }),
+    statement('gradflow_load_model', { NAME: 'restored' }, { FILE: stringExpr('line.gradflow.model.json') }),
+    predict('restored'),
+  ]))]);
+}
+
+const reporter = (op: string, inputs: Record<string, Node> = {}, fields: Record<string, unknown> = {}) =>
+  blk(statement('gradflow_' + op, fields, inputs));
+const connect = (LAYER: Node, source: string) => reporter('graph_apply', { LAYER, SOURCE: v(source) });
+const pair = (A: Node, B: Node) => reporter('graph_pair', { A, B });
+const startModel = (INPUTS: Node, OUTPUTS: Node) => assign('model', reporter('graph_model', { INPUTS, OUTPUTS }));
+const fit = (X: Node, Y: Node, epochs: number, batch: number) => statement('gradflow_train', {}, {
+  MODEL: modelVar(), X, Y, EPOCHS: numberExpr(epochs), BATCH: numberExpr(batch),
+});
+const metric = (METRIC: string) => reporter('metric_history', {}, { METRIC });
+
+export function handWeightsExample(): WorkspaceState {
+  counter = 18000;
+  usedVars = new Set();
+  return workspace([hat(chain([
+    assign('source',reporter('graph_input',{SHAPE:stringExpr('2')})),
+    assign('result',connect(dense(1),'source')),
+    startModel(v('source'),v('result')),
+    compileModelBlock('sgd',0.01,'mse'),
+    print(stringExpr('Open Network → Neurons and click Initialize. Select each line and set the weights to 1 and −1.')),
+    print(stringExpr('Select the output neuron and set its bias to 0. Use Edit input to test 5, 2. The result should be 3.')),
+  ]))]);
+}
+
+export function dynamicNetworkExample(): WorkspaceState {
+  counter = 16000;
+  usedVars = new Set();
+  return workspace([hat(chain([
+    assign('data', datasetExpr('XOR')),
+    ask('depth','integer','How many hidden layers? Try 1, 2 or 3.'),
+    assign('model', reporter('new_model')),
+    statement('gradflow_repeat',{},{
+      TIMES:v('depth'), DO:blk(chain([layer(dense(12)),layer(reporter('tanh'))])),
+    }),
+    layer(reporter('linear',{UNITS:reporter('auto_size',{DATA:v('data')},{MODE:'output'})})),
+    compileModelBlock('adam',0.03,'crossentropy'),
+    fit(featuresOf('data'),labelsOf('data'),100,4),
+    print(stringExpr('Open Network to inspect this run. Change the depth in Terminal and run again.')),
+  ]))]);
+}
+
+export function residualExample(): WorkspaceState {
+  counter = 9000;
+  usedVars = new Set();
+  return workspace([hat(chain([
+    assign('data', datasetExpr('XOR')),
+    assign('source', reporter('graph_input', { SHAPE: stringExpr('2') })),
+    assign('hidden', connect(dense(12), 'source')),
+    assign('active', connect(reporter('relu'), 'hidden')),
+    assign('projection', connect(dense(2), 'active')),
+    assign('skip', reporter('graph_merge', { A: v('projection'), B: v('source') }, { OP: 'add' })),
+    startModel(v('source'), v('skip')),
+    compileModelBlock('adam', 0.04, 'crossentropy'),
+    fit(featuresOf('data'), labelsOf('data'), 120, 4),
+    print(reporter('accuracy', { MODEL: modelVar(), X: featuresOf('data'), Y: labelsOf('data') })),
+    statement('gradflow_visual_architecture', {}, { MODEL: modelVar() }),
+  ]))]);
+}
+
+export function twoInputsExample(): WorkspaceState {
+  counter = 10000;
+  usedVars = new Set();
+  const pick = (index: number) => reporter('tensor_slice', {
+    TENSOR: featuresOf('data'), AXIS: numberExpr(1), START: numberExpr(index), END: numberExpr(index + 1), STEP: numberExpr(1),
+  });
+  const sum = reporter('tensor_binary', { A: v('a'), B: v('b') }, { OP: 'add' });
+  const head = (index: number) => reporter('predict_head', { MODEL: modelVar(), INDEX: numberExpr(index), X: pair(v('a'), v('b')) });
+  return workspace([hat(chain([
+    assign('data', datasetExpr('XOR')),
+    assign('a', pick(0)), assign('b', pick(1)),
+    assign('left', reporter('graph_input', { SHAPE: stringExpr('1') })),
+    assign('right', reporter('graph_input', { SHAPE: stringExpr('1') })),
+    assign('both', reporter('graph_concat', { A: v('left'), B: v('right'), AXIS: numberExpr(-1) })),
+    assign('hidden', connect(dense(12), 'both')),
+    assign('shared', connect(reporter('tanh'), 'hidden')),
+    assign('total', connect(dense(1), 'shared')),
+    assign('different', connect(dense(2), 'shared')),
+    startModel(pair(v('left'), v('right')), pair(v('total'), v('different'))),
+    statement('gradflow_compile_network', {}, {
+      MODEL: modelVar(), OPTIMIZER: reporter('optimizer_adam', { LR: numberExpr(0.04) }),
+      LOSS: pair(reporter('loss_mse'), reporter('loss_crossentropy')),
+    }),
+    fit(pair(v('a'), v('b')), pair(sum, labelsOf('data')), 100, 4),
+    assign('sums', head(1)), assign('probabilities', head(2)),
+    statement('gradflow_visual_matrix', {}, { TITLE: stringExpr('Sum'), MATRIX: v('sums') }),
+    statement('gradflow_visual_heatmap', {}, { TITLE: stringExpr('XOR probabilities'), MATRIX: v('probabilities') }),
+    print(v('sums')), print(v('probabilities')),
+    assign('xor_accuracy', reporter('accuracy_head', {
+      MODEL: modelVar(), INDEX: numberExpr(2), X: pair(v('a'), v('b')), Y: labelsOf('data'),
+    })),
+  ]))]);
+}
+
+export function encoderDecoderExample(): WorkspaceState {
+  counter = 14000;
+  usedVars = new Set();
+  const data = (rows: number[] | number[][]) => reporter('tensor', {
+    LIST: reporter('parse_data', { TEXT: stringExpr(JSON.stringify(rows)) }, { FORMAT: 'json' }),
+  });
+  const embed = (name: string) => connect(reporter('embedding', { VOCAB: numberExpr(2), DIM: numberExpr(8) }), name);
+  const skip = (a: string, b: string) => reporter('graph_merge', { A: v(a), B: v(b) }, { OP: 'add' });
+  const batch = () => pair(v('bits'), v('positions'));
+  return workspace([hat(chain([
+    print(stringExpr('Read two bits. Position 0 asks for the first bit and position 1 asks for the second.')),
+    assign('bits', data([[0,0],[0,0],[0,1],[0,1],[1,0],[1,0],[1,1],[1,1]])),
+    assign('positions', data([[0],[1],[0],[1],[0],[1],[0],[1]])),
+    assign('answers', data([0,0,0,1,1,0,1,1])),
+    assign('source', reporter('graph_input', { SHAPE: stringExpr('2') })),
+    assign('tokens', embed('source')),
+    assign('ordered', connect(reporter('positional_encoding'), 'tokens')),
+    assign('context', connect(reporter('self_attention'), 'ordered')),
+    assign('encoded', skip('ordered', 'context')),
+    assign('memory', connect(reporter('layernorm'), 'encoded')),
+    assign('position', reporter('graph_input', { SHAPE: stringExpr('1') })),
+    assign('query', embed('position')),
+    assign('read', reporter('graph_attention', {
+      LAYER: reporter('multihead_attention', { HEADS: numberExpr(2) }),
+      Q: v('query'), K: v('memory'), V: v('memory'),
+    })),
+    assign('decoded', skip('query', 'read')),
+    assign('normalized', connect(reporter('layernorm'), 'decoded')),
+    assign('vector', connect(reporter('flatten'), 'normalized')),
+    assign('result', connect(dense(2), 'vector')),
+    startModel(pair(v('source'), v('position')), v('result')),
+    compileModelBlock('adam', 0.015, 'crossentropy'),
+    fit(batch(), v('answers'), 65, 8),
+    assign('score', reporter('accuracy', { MODEL: modelVar(), X: batch(), Y: v('answers') })),
+    print(stringExpr('Read [0, 1] twice. Compare the first and second positions in Visuals.')),
+    assign('choices', reporter('predict', { MODEL: modelVar(), X: pair(data([[0,1],[0,1]]), data([[0],[1]])) })),
+  ]))]);
+}
+
+export function overfittingExample(): WorkspaceState {
+  counter = 11000;
+  usedVars = new Set();
+  const part = (PART: string) => assign(PART, reporter('split_part', { SPLIT: v('samples') }, { PART }));
+  return workspace([hat(chain([
+    assign('samples', reporter('three_way', { DATASET: datasetExpr('Iris'), VALIDATION: numberExpr(15), TEST: numberExpr(15) })),
+    part('train'), part('validation'), part('test'),
+    sequential([dense(32), reporter('relu'), dense(3)]),
+    compileModelBlock('adam', 0.02, 'crossentropy'),
+    statement('gradflow_fit_holdout', {}, { MODEL: modelVar(), X: featuresOf('validation'), Y: labelsOf('validation') }),
+    statement('gradflow_fit_stopping', { MONITOR: 'val_loss', RESTORE: 'TRUE' },
+      { MODEL: modelVar(), PATIENCE: numberExpr(6), DELTA: numberExpr(0) }),
+    statement('gradflow_fit_checkpoint', { MONITOR: 'val_loss' },
+      { MODEL: modelVar(), FILE: stringExpr('best_iris') }),
+    fit(featuresOf('train'), labelsOf('train'), 60, 24),
+    print(reporter('best_epoch')),
+    print(reporter('accuracy', { MODEL: modelVar(), X: featuresOf('test'), Y: labelsOf('test') })),
+  ]))]);
+}
+
+export function exploreExample(inside: boolean): WorkspaceState {
+  counter = inside ? 12000 : 13000;
+  usedVars = new Set();
+  const blocks = [
+    assign('data', datasetExpr('XOR')),
+    sequential([dense(10), reporter('tanh'), dense(2)]),
+    compileModelBlock('adam', 0.05, 'crossentropy'),
+  ];
+  if (!inside) blocks.push(statement('gradflow_fit_cosine', {}, {
+    MODEL: modelVar(), PERIOD: numberExpr(60), MINIMUM: numberExpr(0.001),
+  }));
+  blocks.push(fit(featuresOf('data'), labelsOf('data'), 60, 4));
+  if (inside) blocks.push(
+    assign('weights', reporter('layer_values', { MODEL: modelVar(), INDEX: numberExpr(1) }, { KEY: 'weights' })),
+    assign('activations', reporter('layer_activation', { MODEL: modelVar(), INDEX: numberExpr(2), X: featuresOf('data') })),
+    statement('gradflow_visual_heatmap', {}, { TITLE: stringExpr('Dense weights'), MATRIX: v('weights') }),
+    statement('gradflow_visual_histogram', {}, { TITLE: stringExpr('Weight distribution'),
+      VALUES: tensorOp('flatten', { TENSOR: v('weights') }), BINS: numberExpr(6) }),
+    statement('gradflow_visual_heatmap', {}, { TITLE: stringExpr('Tanh activations'), MATRIX: v('activations') }),
+  );
+  else blocks.push(
+    statement('gradflow_visual_line', {}, { TITLE: stringExpr('Learning rate'), SERIES: stringExpr('Cosine'), Y: metric('lr') }),
+    print(reporter('final_metric', {}, { METRIC: 'lr' })),
+  );
+  return workspace([hat(chain(blocks))]);
+}
+
 export interface ExampleInfo {
+  files?: ProgramFile[];
   id: string;
   name: string;
   blurb: string;
@@ -299,6 +613,18 @@ export const EXAMPLES: ExampleInfo[] = [
     workspace: xorExample,
   },
   {
+    id: 'summary',
+    name: 'Number list · interactive function',
+    blurb: 'Enter numbers in Terminal. Step into a function that returns a dictionary.',
+    workspace: summaryExample,
+  },
+  {
+    id: 'interactive',
+    name: 'Ask XOR · live predictions',
+    blurb: 'Train once, enter two bits and try as many pairs as you like.',
+    workspace: interactiveExample,
+  },
+  {
     id: 'iris',
     name: 'Iris · flower classification',
     blurb: 'Split the dataset, train a small network, check accuracy and the confusion matrix.',
@@ -310,4 +636,73 @@ export const EXAMPLES: ExampleInfo[] = [
     blurb: 'No dataset: build the tensors by hand and train with MSE loss.',
     workspace: regressionExample,
   },
+  {
+    id: 'tensor-math',
+    name: 'Tensor math · matrices',
+    blurb: 'Reshape a range, average each row and multiply by the transpose. Download the product as CSV.',
+    workspace: tensorMathExample,
+  },
+  {
+    id: 'csv-workshop',
+    name: 'CSV workshop · prepare a dataset',
+    blurb: 'Fill missing hours, standardize a column and encode study methods. Compare both tables in Files.',
+    workspace: csvWorkshopExample,
+    files: [studyFile],
+  },
+  {
+    id: 'save-reload',
+    name: 'Save & reload · trained model',
+    blurb: 'Train a line, save its model and weights, then compare predictions after reloading.',
+    workspace: saveReloadExample,
+  },
+  {
+    id: 'resume', name: 'Resume training · model checkpoint',
+    blurb: 'Save at epoch 4, reload the model and run 6 more epochs. Inspect all 10 epochs in Visuals.',
+    workspace: resumeExample,
+  },
+  {
+    id: 'residual', name: 'Residual network · skip connection',
+    blurb: 'Reuse one input along two paths. Add them together and explore the branches in Visuals.',
+    workspace: residualExample,
+  },
+  {
+    id: 'two-inputs', name: 'Two inputs · two outputs',
+    blurb: 'Connect two bits. A shared network predicts their sum and whether they differ, with one loss per output.',
+    workspace: twoInputsExample,
+  },
+  {
+    id: 'overfitting', name: 'Overfitting · early stopping',
+    blurb: 'Track validation loss, save the best Iris model and evaluate it on a separate test set.',
+    workspace: overfittingExample,
+  },
+  {
+    id: 'rate', name: 'Learning rate · cosine schedule',
+    blurb: 'Follow the learning rate across epochs and compare it with the loss curve.',
+    workspace: () => exploreExample(false),
+  },
+  {
+    id: 'inside', name: 'Inside the network',
+    blurb: 'Examine weights and hidden activations on XOR. Open Visuals to compare maps and a histogram.',
+    workspace: () => exploreExample(true),
+  },
+  ...IMAGE_EXAMPLES,
+  ...ADVANCED_EXAMPLES,
+  ...MANUAL_EXAMPLES,
+  {
+    id: 'encoder-decoder', name: 'Encoder–decoder · cross-attention',
+    blurb: 'Read one of two bits. The decoder asks for a position using the encoder’s keys and values.',
+    workspace: encoderDecoderExample,
+  },
+  ...VISUAL_EXAMPLES,
+  ...COMPONENT_EXAMPLES,
+  {
+    id: 'dynamic-network', name: 'Dynamic network · choose depth',
+    blurb: 'Answer in Terminal to build layers in a loop. Compare the resulting networks across runs.',
+    workspace: dynamicNetworkExample,
+  },
+    {
+      id: 'hand-weights', name: 'Set weights by hand · subtraction',
+      blurb: 'Make a neuron subtract two numbers. Set its connections and bias in Network, then test your own inputs.',
+      workspace: handWeightsExample,
+    },
 ];

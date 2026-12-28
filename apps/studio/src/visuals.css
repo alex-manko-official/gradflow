@@ -1,0 +1,130 @@
+.plots { padding: 0 12px 18px; }
+.plot-toolbar, .plot-actions, .plot-head, .plot-summary, .plot-options label, .plot-options > div {
+  display: flex;
+  align-items: center;
+}
+.plot-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  gap: 3px;
+  padding: 10px 1px;
+  background: var(--paper);
+  font-size: 12px;
+}
+.plot-toolbar strong { margin-right: auto; }
+.plot-toolbar .link-btn { margin-left: 8px; }
+.plot-tool {
+  border: 0;
+  padding: 0 5px;
+  height: 26px;
+  min-width: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: var(--ink-soft);
+  border-radius: 5px;
+  font: 600 10px var(--font-mono);
+  cursor: pointer;
+}
+.plot-tool:hover { background: var(--paper-deep); color: var(--ink); }
+.plot-tool.is-remove:hover { color: var(--red); }
+.plot-tool[aria-pressed=true] { color: var(--accent); background: var(--accent-soft); }
+.plot-card :focus-visible, .plot-toolbar :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.plot-gallery {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+}
+.plot-gallery.is-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.plot-card {
+  background: var(--paper-hi);
+  border: 1px solid var(--rule);
+  border-radius: 9px;
+  min-width: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.plot-head {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: 10px 9px 5px 12px;
+  gap: 4px;
+}
+.plot-actions { flex-wrap: wrap; }
+.plot-summary, .plot-options {
+  background: var(--paper);
+  color: var(--ink-soft);
+  margin: 6px 10px;
+  padding: 7px;
+  font: 500 11px var(--font-ui);
+  border-radius: 5px;
+}
+.plot-summary { flex-wrap: wrap; gap: 5px; justify-content: space-between; }
+.plot-options { display: grid; gap: 5px; }
+.plot-options > div { gap: 8px; flex-wrap: wrap; }
+.plot-options label { gap: 6px; justify-content: space-between; min-width: 0; }
+.plot-options input, .plot-summary select {
+  max-width: 100%;
+  min-width: 0;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  color: var(--ink);
+  background: var(--paper-hi);
+  accent-color: var(--accent);
+  font: inherit;
+  padding: 3px 4px;
+}
+.plot-options input:not([type]) { width: 75%; }
+.plot-options input[type=color] { width: 27px; height: 24px; padding: 0; }
+.plot-options input[type=checkbox] { margin: 0; }
+.plot-options .link-btn { margin-left: auto; }
+.plot-card .visual-legend { padding: 6px 12px 10px; }
+.plot-card .visual-legend i { flex: 0 0 auto; }
+.plot-card .visual-legend span { min-width: 0; }
+.plot-frame { position: relative; }
+.plot-viewport { max-height: min(52vh, 500px); overflow: auto; border-radius: 8px; }
+.plot-paper { position: relative; width: max-content; }
+.plot-paper canvas { display: block; }
+.plot-marker, .plot-tip { position: absolute; pointer-events: none; }
+.plot-marker { outline: 2px solid var(--ink); outline-offset: -1px; border-radius: 3px; }
+.plot-marker.dot { width: 8px; height: 8px; border-radius: 100%; background: var(--paper-hi); transform: translate(-50%, -50%); }
+.plot-tip {
+  z-index: 1;
+  background: var(--ink);
+  color: var(--paper-hi);
+  border-radius: 5px;
+  padding: 6px 9px;
+  font: 400 11px/1.5 var(--font-mono);
+  white-space: pre-wrap;
+  max-width: min(calc(100% - 12px), 350px);
+  opacity: .94;
+}
+.is-grid article .plot-head { padding: 8px 4px 3px 8px; }
+.is-grid article .plot-tool { padding: 0 3px; }
+.is-grid article .visual-title { font-size: 13px; }
+.is-grid article .plot-viewport { max-height: 225px; }
+.plot-dialog {
+  width: min(96vw, 1550px);
+  max-width: none;
+  max-height: 96dvh;
+  padding: 12px;
+  margin: auto;
+  box-shadow: 0 20px 60px #251c1430;
+}
+.plot-dialog::backdrop { background: #241e19a8; }
+.plot-dialog .plot-head { position: sticky; top: -12px; z-index: 2; background: var(--paper-hi); }
+.plot-dialog .plot-viewport { max-height: 72dvh; }
+.plot-dialog .visual-title { font-size: 19px; }
+.plot-dialog .plot-options { max-width: 480px; }
+@media (max-width: 385px) {
+  .plots { padding-inline: 5px; }
+  .plot-gallery.is-grid { gap: 4px; }
+  .plot-dialog { padding: 4px; }
+}

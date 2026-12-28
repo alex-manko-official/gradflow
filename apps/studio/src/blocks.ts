@@ -3,7 +3,18 @@
  * Statements connect top-to-bottom; reporters plug into slots.
  */
 import * as Blockly from 'blockly';
+import { defineAdvancedBlocks, ADVANCED_CATEGORIES } from './advancedBlocks';
+import { defineManualBlocks, MANUAL_CATEGORIES } from './manualBlocks';
+import { defineImageBlocks, IMAGE_CATEGORIES } from './imageBlocks';
+import { defineVisualBlocks, VISUAL_CATEGORIES } from './visualBlocks';
+import { defineComposerBlocks, GRAPH_CATEGORY, FIT_CATEGORY, INSPECT_CATEGORY } from './composerBlocks';
 import { COLORS } from './theme';
+import { defineLanguageBlocks, LANGUAGE_CATEGORIES } from './languageBlocks';
+import { defineNetworkBlocks, NETWORK_CATEGORIES } from './networkBlocks';
+import { defineComponentBlocks, COMPONENT_CATEGORY } from './componentBlocks';
+import { defineFileBlocks, FILE_CATEGORY } from './fileBlocks';
+import { defineTensorBlocks, TENSOR_CATEGORIES } from './tensorBlocks';
+import { defineTableBlocks, TABLE_CATEGORIES } from './tableBlocks';
 
 type Json = Record<string, unknown>;
 
@@ -26,18 +37,40 @@ export function defineGradflowBlocks(): void {
     /* ------------------------- Values / output (slate) ----------------------- */
     {
       type: 'gradflow_show',
-      message0: 'show %1',
+      message0: 'print %1',
       args0: [{ type: 'input_value', name: 'VALUE' }],
       ...stmt,
       colour: COLORS.output,
-      tooltip: 'Print a value to the console. Tensors print their shape and first rows.',
+      tooltip: 'Print a value in Terminal. Tensors show their shape and first rows.',
       helpUrl: '',
+    },
+    {
+      type: 'gradflow_ask',
+      message0: 'ask %1 as %2 → %3',
+      args0: [
+        { type: 'input_value', name: 'PROMPT' },
+        { type: 'field_dropdown', name: 'TYPE', options: [
+          ['Text', 'text'], ['Integer', 'integer'], ['Number', 'number'],
+          ['Boolean', 'boolean'], ['List', 'list'],
+        ] },
+        { type: 'field_gradflow_variable', name: 'NAME', variable: 'answer' },
+      ],
+      ...stmt,
+      colour: COLORS.output,
+      tooltip: 'Wait for a reply in Terminal and store it in this variable. For a list, enter 1 2 3 or [1, 2, 3].',
+    },
+    {
+      type: 'gradflow_clear_terminal',
+      message0: 'clear terminal',
+      ...stmt,
+      colour: COLORS.output,
+      tooltip: 'Clear the output without changing variables.',
     },
     {
       type: 'gradflow_set',
       message0: 'set %1 to %2',
       args0: [
-        { type: 'field_variable', name: 'NAME', variable: 'data' },
+        { type: 'field_gradflow_variable', name: 'NAME', variable: 'data' },
         { type: 'input_value', name: 'VALUE' },
       ],
       ...stmt,
@@ -49,7 +82,7 @@ export function defineGradflowBlocks(): void {
       type: 'gradflow_change',
       message0: 'change %1 by %2',
       args0: [
-        { type: 'field_variable', name: 'NAME', variable: 'x' },
+        { type: 'field_gradflow_variable', name: 'NAME', variable: 'x' },
         { type: 'input_value', name: 'VALUE', check: 'Number', ...num(1) },
       ],
       ...stmt,
@@ -153,6 +186,7 @@ export function defineGradflowBlocks(): void {
           name: 'PART',
           options: [
             ['train', 'train'],
+            ['validation', 'validation'],
             ['test', 'test'],
           ],
         },
@@ -339,6 +373,7 @@ export function defineGradflowBlocks(): void {
     {
       type: 'gradflow_add_layer',
       message0: 'add %1 to %2',
+      inputsInline: true,
       args0: [
         { type: 'input_value', name: 'LAYER', check: 'Layer' },
         { type: 'input_value', name: 'MODEL', check: 'Model' },
@@ -378,22 +413,23 @@ export function defineGradflowBlocks(): void {
     },
 
     /* ----------------------------- Training (pink) --------------------------- */
-    {
-      type: 'gradflow_train',
-      message0: 'train %1 on inputs %2 labels %3 epochs %4 batch %5',
+    ...[false, true].map(resume => ({
+      type: resume ? 'gradflow_resume' : 'gradflow_train',
+      message0: resume ? 'resume %1 on inputs %2 labels %3 more epochs %4 batch %5'
+        : 'train %1 on inputs %2 labels %3 epochs %4 batch %5',
       args0: [
         { type: 'input_value', name: 'MODEL', check: 'Model' },
-        { type: 'input_value', name: 'X', check: 'Tensor' },
-        { type: 'input_value', name: 'Y', check: 'Tensor' },
+        { type: 'input_value', name: 'X', check: ['Tensor', 'Array'] },
+        { type: 'input_value', name: 'Y', check: ['Tensor', 'Array'] },
         { type: 'input_value', name: 'EPOCHS', check: 'Number', ...num(50) },
         { type: 'input_value', name: 'BATCH', check: 'Number', ...num(16) },
       ],
       ...stmt,
       colour: COLORS.training,
-      tooltip:
-        'Train the model for a number of epochs.\nLive loss is drawn in the Visuals tab; you can pause or stop at any epoch.',
+      tooltip: resume ? 'Continue from the saved epoch using the existing weights, optimizer and history. Enter additional epochs.'
+        : 'Train from scratch. Live loss is drawn in Visuals. You can pause or stop at any epoch.',
       helpUrl: '',
-    },
+    })),
     {
       type: 'gradflow_last_report',
       message0: 'last training report',
@@ -449,7 +485,7 @@ export function defineGradflowBlocks(): void {
       message0: 'accuracy of %1 on inputs %2 labels %3',
       args0: [
         { type: 'input_value', name: 'MODEL', check: 'Model' },
-        { type: 'input_value', name: 'X', check: 'Tensor' },
+        { type: 'input_value', name: 'X', check: ['Tensor', 'Array'] },
         { type: 'input_value', name: 'Y', check: 'Tensor' },
       ],
       output: 'Number',
@@ -462,12 +498,12 @@ export function defineGradflowBlocks(): void {
       message0: 'loss of %1 on inputs %2 labels %3',
       args0: [
         { type: 'input_value', name: 'MODEL', check: 'Model' },
-        { type: 'input_value', name: 'X', check: 'Tensor' },
-        { type: 'input_value', name: 'Y', check: 'Tensor' },
+        { type: 'input_value', name: 'X', check: ['Tensor', 'Array'] },
+        { type: 'input_value', name: 'Y', check: ['Tensor', 'Array'] },
       ],
       output: 'Number',
       colour: COLORS.evaluate,
-      tooltip: 'Loss of the model on a dataset (matches the compile loss).',
+      tooltip: 'Evaluate the compiled loss. For multiple outputs, connect the targets in order to get the sum of their losses.',
       helpUrl: '',
     },
     {
@@ -475,7 +511,7 @@ export function defineGradflowBlocks(): void {
       message0: 'confusion matrix of %1 on inputs %2 labels %3',
       args0: [
         { type: 'input_value', name: 'MODEL', check: 'Model' },
-        { type: 'input_value', name: 'X', check: 'Tensor' },
+        { type: 'input_value', name: 'X', check: ['Tensor', 'Array'] },
         { type: 'input_value', name: 'Y', check: 'Tensor' },
       ],
       output: null,
@@ -488,11 +524,11 @@ export function defineGradflowBlocks(): void {
       message0: 'predict %1 on inputs %2',
       args0: [
         { type: 'input_value', name: 'MODEL', check: 'Model' },
-        { type: 'input_value', name: 'X', check: 'Tensor' },
+        { type: 'input_value', name: 'X', check: ['Tensor', 'Array'] },
       ],
-      output: 'Prediction',
+      output: null,
       colour: COLORS.evaluate,
-      tooltip: 'Class probabilities for a few samples, plotted as bars.',
+      tooltip: 'Predict a class and probabilities, or numerical values for regression.',
       helpUrl: '',
     },
     {
@@ -500,7 +536,7 @@ export function defineGradflowBlocks(): void {
       message0: 'show probabilities %1 on inputs %2',
       args0: [
         { type: 'input_value', name: 'MODEL', check: 'Model' },
-        { type: 'input_value', name: 'X', check: 'Tensor' },
+        { type: 'input_value', name: 'X', check: ['Tensor', 'Array'] },
       ],
       ...stmt,
       colour: COLORS.evaluate,
@@ -523,6 +559,17 @@ export function defineGradflowBlocks(): void {
   Blockly.defineBlocksWithJsonArray(
     defs.filter((d) => d.type !== 'lists_create_with' && !Blockly.Blocks[String(d.type)]) as never,
   );
+  defineLanguageBlocks();
+  defineNetworkBlocks();
+  defineComponentBlocks();
+  defineFileBlocks();
+  defineTensorBlocks();
+  defineTableBlocks();
+  defineAdvancedBlocks();
+  defineManualBlocks();
+  defineComposerBlocks();
+  defineImageBlocks();
+  defineVisualBlocks();
 }
 
 /* ------------------------------------------------------------------ */
@@ -540,26 +587,14 @@ export interface CategoryDef {
 export const CATEGORIES: CategoryDef[] = [
   { id: 'events', label: 'Events', hint: 'Start the program', colour: COLORS.events, blocks: ['gradflow_when_clicked'] },
   {
-    id: 'values',
-    label: 'Values',
-    hint: 'Show, variables, shapes',
+    id: 'io',
+    label: 'Input / Output',
+    hint: 'Print values and ask for input in Terminal',
     colour: COLORS.output,
-    blocks: ['gradflow_show', 'gradflow_set', 'gradflow_change', 'gradflow_shape', 'gradflow_list_item', 'gradflow_list_length'],
+    blocks: ['gradflow_show', 'gradflow_ask', 'gradflow_clear_terminal'],
   },
-  {
-    id: 'control',
-    label: 'Control',
-    hint: 'Wait, if, repeat, stop',
-    colour: COLORS.control,
-    blocks: ['gradflow_wait', 'gradflow_if', 'gradflow_repeat', 'gradflow_stop'],
-  },
-  {
-    id: 'operators',
-    label: 'Operators',
-    hint: 'Math, logic, text',
-    colour: COLORS.operators,
-    blocks: ['math_arithmetic', 'math_single', 'math_modulo', 'math_random_int', 'logic_compare', 'logic_operation', 'logic_negate', 'text_join'],
-  },
+  ...LANGUAGE_CATEGORIES,
+  FILE_CATEGORY,
   {
     id: 'data',
     label: 'Datasets',
@@ -569,12 +604,15 @@ export const CATEGORIES: CategoryDef[] = [
       'gradflow_dataset',
       'gradflow_shuffle',
       'gradflow_split',
+      'gradflow_three_way',
       'gradflow_split_part',
       'gradflow_features',
       'gradflow_labels',
       'gradflow_classes',
     ],
   },
+  ...TABLE_CATEGORIES,
+  ...IMAGE_CATEGORIES,
   {
     id: 'tensors',
     label: 'Tensors',
@@ -582,30 +620,29 @@ export const CATEGORIES: CategoryDef[] = [
     colour: COLORS.data,
     blocks: [
       'gradflow_tensor',
-      'lists_create_with',
+      'gradflow_shape',
       'gradflow_normalise',
       'gradflow_slice',
       'gradflow_noise',
       'gradflow_tensor_rows',
       'gradflow_tensor_cols',
-      'gradflow_list_item',
     ],
   },
-  {
-    id: 'layers',
-    label: 'Model',
-    hint: 'New model, Dense, Dropout, Flatten',
-    colour: COLORS.model,
-    blocks: ['gradflow_new_model', 'gradflow_dense', 'gradflow_dropout', 'gradflow_flatten', 'gradflow_add_layer'],
-  },
+  ...TENSOR_CATEGORIES,
+  GRAPH_CATEGORY,
+  ...NETWORK_CATEGORIES,
+  COMPONENT_CATEGORY,
+  ...ADVANCED_CATEGORIES,
+  ...MANUAL_CATEGORIES,
   {
     id: 'training',
     label: 'Training',
     hint: 'Compile, train, loss history',
     colour: COLORS.training,
     blocks: [
-      'gradflow_compile',
+      'gradflow_compile_network',
       'gradflow_train',
+      'gradflow_resume',
       'gradflow_plot',
       'gradflow_last_report',
       'gradflow_final_loss',
@@ -621,4 +658,7 @@ export const CATEGORIES: CategoryDef[] = [
     colour: COLORS.evaluate,
     blocks: ['gradflow_accuracy', 'gradflow_loss', 'gradflow_confusion', 'gradflow_predict', 'gradflow_show_probs', 'gradflow_clear_visuals'],
   },
+  FIT_CATEGORY,
+  INSPECT_CATEGORY,
+  ...VISUAL_CATEGORIES,
 ];

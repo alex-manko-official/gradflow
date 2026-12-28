@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import * as Blockly from 'blockly';
 import { defineGradflowBlocks } from './blocks';
-import { buildPaletteToolbox } from './toolbox';
+import { buildPaletteToolbox, registerProjectToolbox } from './toolbox';
 import { defineTheme } from './theme';
+import { componentMenu } from './componentBlocks';
+import ComponentDialog from './ComponentDialog';
 
 /** Preview scale for the palette flyout: readable cards, independent of workspace zoom. */
 const FLYOUT_PREVIEW_SCALE = 0.82;
@@ -31,6 +33,7 @@ export default function Workspace({ onWorkspaceReady, onHandle, onChanged }: Pro
   const hostRef = useRef<HTMLDivElement | null>(null);
   const wsRef = useRef<Blockly.WorkspaceSvg | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [componentSource, setComponentSource] = useState<Blockly.BlockSvg | null>(null);
   const callbacksRef = useRef({ onWorkspaceReady, onHandle, onChanged });
   callbacksRef.current = { onWorkspaceReady, onHandle, onChanged };
 
@@ -66,6 +69,8 @@ export default function Workspace({ onWorkspaceReady, onHandle, onChanged }: Pro
         media: './blockly-media/',
       });
       wsRef.current = ws;
+      registerProjectToolbox(ws);
+      const unregisterComponents = componentMenu(ws, setComponentSource);
 
       // Palette flyout shows real Blockly blocks like Scratch's palette. Two
       // tweaks make it behave the way a block palette should:
@@ -131,14 +136,39 @@ export default function Workspace({ onWorkspaceReady, onHandle, onChanged }: Pro
         workspace: ws,
         save: () => Blockly.serialization.workspaces.save(ws),
         load: (state) => {
+          const previous = Blockly.serialization.workspaces.save(ws);
           Blockly.Events.disable();
           try {
             ws.clear();
             Blockly.serialization.workspaces.load(state as object, ws, { recordUndo: false });
+          } catch (e) {
+            // A malformed or newer import must not replace the current project.
+            ws.clear();
+            Blockly.serialization.workspaces.load(previous, ws, { recordUndo: false });
+            throw e;
           } finally {
             Blockly.Events.enable();
           }
+          ws.clearUndo();
+          ws.getToolbox()?.clearSelection();
           ws.zoomToFit();
+          if (ws.scale > 1) {
+            ws.setScale(1);
+            ws.scrollCenter();
+          }
+          const start = ws.getTopBlocks(false).find(b => b.type === 'gradflow_when_clicked');
+          const view = ws.getMetricsManager().getViewMetrics();
+          if (start && (ws.scale < 0.68 || (view.width < 450 && ws.getTopBlocks(false).length > 1))) {
+            // A tall stack should open at its first statement at a readable scale.
+            // Leave room to pan to other stacks or to the right of a wide expression.
+            const bounds = start.getBoundingRectangle();
+            const width = bounds.right - bounds.left;
+            const fitWidth = (view.width - 40) / Math.max(1, width);
+            const scale = Math.min(0.85, Math.max(view.width < 450 ? 0.60 : 0.72, fitWidth));
+            ws.setScale(scale);
+            const left = Math.max(12, Math.min(48, (view.width - width * scale) / 2));
+            ws.scroll(left - bounds.left * scale, 22 - bounds.top * scale);
+          }
         },
         clearMarks: unhighlight,
         highlight: (blockId) => {
@@ -149,7 +179,8 @@ export default function Workspace({ onWorkspaceReady, onHandle, onChanged }: Pro
           if (!blockId) return;
           const block = ws.getBlockById(blockId);
           if (block) {
-            block.setWarningText('Error — see the console', 'gradflow');
+            block.setWarningText('Error — see Terminal', 'gradflow');
+            ws.centerOnBlock(blockId, true);
             block.select();
           }
         },
@@ -161,11 +192,35 @@ export default function Workspace({ onWorkspaceReady, onHandle, onChanged }: Pro
         const e = ev as unknown as { isUiEvent?: boolean; type?: string };
         // UI-only events (select, viewport move, tooltip) should not trigger saves/py regen.
         if (e.isUiEvent) return;
+        const definition = ev instanceof Blockly.Events.BlockChange && ev.blockId ? ws.getBlockById(ev.blockId)?.type : undefined;
+        if (ev instanceof Blockly.Events.BlockChange && ev.element === 'field' &&
+            ev.name === 'NAME' && (definition === 'gradflow_define' || definition === 'gradflow_component_define')) {
+          const before = String(ev.oldValue ?? '').trim();
+          const after = String(ev.newValue ?? '').trim();
+          const hasOther = ws.getTopBlocks(false).some(b => b.type === definition &&
+            b.id !== ev.blockId && [before, after].includes(String(b.getFieldValue('NAME')).trim()));
+          if (before && after && before !== after && !hasOther) {
+            // The definition owns its name. Keep bound calls together on rename.
+            const group = Blockly.Events.getGroup();
+            Blockly.Events.setGroup(ev.group);
+            try {
+              for (const b of ws.getAllBlocks(false)) {
+                const matches = definition === 'gradflow_component_define' ? b.type === 'gradflow_component'
+                  : b.type === 'gradflow_call' || b.type === 'gradflow_call_stmt';
+                if (matches &&
+                    String(b.getFieldValue('NAME')).trim() === before) b.setFieldValue(after, 'NAME');
+              }
+            } finally {
+              Blockly.Events.setGroup(group);
+            }
+          }
+        }
         callbacksRef.current.onChanged();
       };
       ws.addChangeListener(onChange);
 
       return () => {
+        unregisterComponents();
         ws.removeChangeListener(onChange);
         ws.dispose();
         wsRef.current = null;
@@ -183,5 +238,8 @@ export default function Workspace({ onWorkspaceReady, onHandle, onChanged }: Pro
       </div>
     );
   }
-  return <div ref={hostRef} className="workspace-host" aria-label="Block workspace" />;
+  return <>
+    <div ref={hostRef} className="workspace-host" aria-label="Block workspace" />
+    {componentSource && <ComponentDialog source={componentSource} close={() => setComponentSource(null)} />}
+  </>;
 }

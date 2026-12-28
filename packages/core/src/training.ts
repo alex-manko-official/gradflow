@@ -1,0 +1,283 @@
+import * as tf from '@tensorflow/tfjs-core';
+import type { LayersModel } from '@tensorflow/tfjs-layers';
+import { GradflowError, isDataset, isModel, isReport, toNumber,
+  type Model, type Report, type Value, type Dataset } from './ir';
+import { batches, type Batches } from './graph';
+import { seededRandom, shuffleDataset } from './datasets';
+import type { AstBlock } from './interpreter';
+import type { TrainOptions } from './engine';
+import { checkFileName } from './files';
+import { installOptimizer, optimizerState, type OptimizerState } from './optimizerState';
+import { freezeScope, validateFrozen } from './freeze';
+
+export const MAX_HISTORY_EPOCHS = 100_000;
+
+export const monitors = ['val_loss', 'val_acc', 'loss', 'acc'] as const;
+type Monitor = typeof monitors[number];
+export type Schedule = { kind: 'step' | 'exponential' | 'plateau' | 'cosine'; factor: number; period: number; minimum: number; monitor: Monitor };
+export interface TrainingPlan {
+  validationSeed?: number;
+  validation?: { x: Batches; y: Batches } | number;
+  stopping?: { monitor: Monitor; patience: number; delta: number; restore: boolean };
+  checkpoint?: { monitor: Monitor; name: string };
+  schedule?: Schedule;
+}
+
+type Input = (name: string, fallback?: Value) => Value;
+
+/** Reuse the same held-out rows on Resume without storing all row indices. */
+export function validationOrder(plan: TrainingPlan, count: number, resume: boolean): Int32Array {
+  if (!resume || plan.validationSeed === undefined) plan.validationSeed = Math.floor(Math.random() * 0x100000000);
+  const random = seededRandom(plan.validationSeed);
+  const order = Int32Array.from({ length: count }, (_, i) => i);
+  for (let i = count - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  return order;
+}
+
+export function configureTraining(block: AstBlock, input: Input) {
+  const { id, type, fields } = block;
+  const fail = (message: string): never => { throw new GradflowError(message, { blockId: id }); };
+  const model = input('MODEL');
+  if (!isModel(model)) return fail('Connect the model you want to train.');
+  const plan = model.training ??= {} as TrainingPlan;
+  const monitor = String(fields?.MONITOR ?? 'val_loss') as Monitor;
+  if (!monitors.includes(monitor)) fail('Choose a training or validation metric.');
+  const num = (name: string, fallback: number) => toNumber(input(name, fallback), id, name.toLowerCase());
+  const count = (name: string, fallback: number) => {
+    const n = num(name, fallback);
+    return Number.isInteger(n) && n >= 1 ? n : fail('Choose a positive whole number of epochs.');
+  };
+  if (type === 'gradflow_fit_validation') {
+    const percent = num('PERCENT', 20);
+    if (percent <= 0 || percent >= 100) fail('Choose a validation percentage between 0 and 100.');
+    plan.validation = percent / 100;
+  } else if (type === 'gradflow_fit_holdout') {
+    plan.validation = { x: batches(input('X'), id), y: batches(input('Y'), id) };
+  } else if (type === 'gradflow_fit_stopping') {
+    const delta = num('DELTA', 0.001);
+    if (delta < 0) fail('Minimum improvement cannot be negative.');
+    plan.stopping = { monitor, patience: count('PATIENCE', 10), delta, restore: String(fields?.RESTORE ?? true).toUpperCase() === 'TRUE' };
+  } else if (type === 'gradflow_fit_checkpoint') {
+    const name = checkFileName(input('FILE', 'best_model'), id);
+    if (!name) fail('Name the best model file.');
+    plan.checkpoint = { name, monitor };
+  } else if (type === 'gradflow_fit_reset') {
+    model.training = undefined;
+  } else {
+    const kind = type.slice('gradflow_fit_'.length) as Schedule['kind'];
+    if (!['step', 'exponential', 'plateau', 'cosine'].includes(kind)) fail('Unknown learning rate schedule.');
+    const factor = num('FACTOR', 0.5), minimum = num('MINIMUM', 0);
+    if (factor <= 0 || factor > 1 || minimum < 0) fail('Use a factor above 0 and at most 1, and a non-negative minimum rate.');
+    plan.schedule = { kind, factor, minimum, period: count('PERIOD', 5), monitor };
+  }
+}
+
+/** Keep test rows completely separate from validation and fitting. */
+export function splitThree(ds: Dataset, validation: number, test: number, id?: string) {
+  if (validation <= 0 || test <= 0 || validation + test >= 100 || ds.features.length < 3) {
+    throw new GradflowError('Use positive validation and test percentages totaling less than 100, with at least three rows.', { blockId: id });
+  }
+  // Reserve one randomly chosen sample per class for training even for tiny datasets.
+  const data = shuffleDataset(ds);
+  const seen = new Set<number>();
+  const train: number[] = [], remaining: number[] = [];
+  data.labels.forEach((v, i) => {
+    if (ds.classes.length && !seen.has(v)) { seen.add(v); train.push(i); }
+    else remaining.push(i);
+  });
+  const n = data.labels.length;
+  const v = Math.max(1, Math.round(n * validation / 100));
+  const t = Math.max(1, Math.round(n * test / 100));
+  if (t + v > remaining.length || t + v >= n) {
+    throw new GradflowError('Too few training rows. Reduce the validation or test percentage.', { blockId: id });
+  }
+  const take = (rows: number[]): Dataset => ({
+    ...ds, features: rows.map(i => data.features[i].slice()), labels: rows.map(i => data.labels[i]),
+  });
+  return { kind: 'split' as const, train: shuffleDataset(take([...train, ...remaining.slice(t + v)])),
+    validation: take(remaining.slice(0, v)), test: take(remaining.slice(v, v + t)) };
+}
+
+export function trainingValue(block: AstBlock, input: Input, last?: Report): Value {
+  const { id, type } = block;
+  if (type === 'gradflow_three_way') {
+    const ds = input('DATASET');
+    if (!isDataset(ds)) throw new GradflowError('Connect a dataset to split.', { blockId: id });
+    return splitThree(ds, toNumber(input('VALIDATION', 15), id), toNumber(input('TEST', 15), id), id);
+  }
+  const report = input('REPORT', last ?? null);
+  if (!isReport(report)) throw new GradflowError('Train a model to get its history.', { blockId: id });
+  const metric = String(block.fields?.METRIC ?? 'loss');
+  if (type === 'gradflow_best_epoch') return report.bestEpoch ?? report.epochs;
+  const data = metric === 'val_loss' ? report.validationLosses : metric === 'val_acc' ? report.validationAccs
+    : metric === 'lr' ? report.learningRates : metric === 'acc' ? report.accs : report.losses;
+  if (!data?.length || !data.every(Number.isFinite)) {
+    throw new GradflowError('This metric was not recorded.', { blockId: id,
+      hint: 'Use validation data for validation metrics. Accuracy needs classification.' });
+  }
+  return type === 'gradflow_final_metric' ? data.at(-1)! : data.slice();
+}
+
+export interface EpochInfo {
+  valLoss: number;
+  valAcc: number;
+  rate: number;
+}
+
+function improved(value: number, previous: number | undefined, monitor: Monitor, delta = 0) {
+  return previous === undefined || (monitor.endsWith('acc') ? value > previous + delta : value < previous - delta);
+}
+
+function setRate(optimizer: tf.Optimizer, rate: number) {
+  const opt = optimizer as tf.Optimizer & { setLearningRate?: (rate: number) => void; learningRate: number };
+  if (opt.setLearningRate) opt.setLearningRate(rate);
+  else opt.learningRate = rate;
+}
+
+export function totalLoss(seq: LayersModel, xs: tf.Tensor[], ys: tf.Tensor[]): number {
+  return tf.tidy(() => {
+    const scores = seq.evaluate(xs, ys);
+    if (!Array.isArray(scores)) return scores.dataSync()[0];
+    // TF.js 4.x emits one running sum per output, followed by the individual
+    // losses. The last running sum is the quantity minimized during fitting.
+    const total = scores.length === 2 * ys.length ? ys.length - 1 : 0;
+    return scores[total].dataSync()[0];
+  });
+}
+
+export async function fitNetwork(
+  model: Model, seq: LayersModel, xs: tf.Tensor[], ys: tf.Tensor[], opts: TrainOptions,
+  validation?: [tf.Tensor[], tf.Tensor[]],
+): Promise<Report> {
+  const { stopping, schedule, checkpoint } = model.training ?? {};
+  const epochs = Math.trunc(opts.epochs), batchSize = Math.min(Math.trunc(opts.batchSize), xs[0].shape[0]!);
+  const prior = opts.resume ? model.history : undefined;
+  const start = opts.resume ? model.trainedEpoch ?? 0 : 0;
+  const prefix = (series?: number[]) => series?.slice(0, start) ?? [];
+  const validationLosses = prefix(prior?.validationLosses), validationAccs = prefix(prior?.validationAccs);
+  const learningRates = prefix(prior?.learningRates);
+  const losses = prefix(prior?.losses), accs = prefix(prior?.accs);
+  if (validation && validationLosses.length < start) {
+    while (validationLosses.length < start) { validationLosses.push(NaN); validationAccs.push(NaN); }
+  }
+  const initial = model.compile!.lr;
+  const notify = async (epoch: number, info: EpochInfo) => {
+    if (!opts.beforeEpochReport) return;
+    const previous = model.status;
+    model.status = 'trained';
+    try { await opts.beforeEpochReport(model, epoch, info); }
+    finally { model.status = previous; }
+  };
+  let rate = initial, stalled = 0, plateau = 0, bestEpoch = 0, earlyStopped = false;
+  let best: number | undefined, patienceBest: number | undefined, saved: number | undefined, plateauBest: number | undefined;
+  let bestWeights: tf.Tensor[] = [];
+  let bestOptimizer: OptimizerState | undefined;
+  const fail = (message: string): never => { throw new GradflowError(message, { blockId: opts.blockId }); };
+  if (start + epochs > MAX_HISTORY_EPOCHS) fail('Training history is limited to 100,000 epochs.');
+  if (checkpoint && !opts.onCheckpoint) fail('Saving a checkpoint needs a file destination.');
+  const monitored = stopping?.monitor ?? checkpoint?.monitor ?? (validation ? 'val_loss' : 'loss');
+  for (const m of [monitored, checkpoint?.monitor, schedule?.kind === 'plateau' ? schedule.monitor : undefined]) {
+    if (m?.startsWith('val') && !validation) fail('Add validation data before training or monitor a training metric.');
+    if (m?.endsWith('acc') && (!model.classNames || ys.length > 1)) fail('Accuracy needs a single classification output. Monitor loss instead.');
+  }
+  if (schedule && schedule.minimum > initial) fail('The minimum rate exceeds the starting learning rate.');
+  const history = (): Report => ({ kind: 'report', losses, accs, epochs: losses.length,
+    label: opts.label ?? 'Training', classes: model.classNames, validationLosses, validationAccs,
+    learningRates, bestEpoch, earlyStopped });
+  const adjustPlateau = (measure: number) => {
+    if (schedule?.kind !== 'plateau' || !Number.isFinite(measure)) return;
+    if (improved(measure, plateauBest, schedule.monitor)) { plateauBest = measure; plateau = 0; }
+    else if (++plateau >= schedule.period) { rate = Math.max(schedule.minimum, rate * schedule.factor); plateau = 0; }
+  };
+  // Replay schedule decisions using the portion of history that produced these weights.
+  for (let i = 0; i < start; i++) {
+    const metrics = { loss: losses[i], acc: accs[i], val_loss: validationLosses[i], val_acc: validationAccs[i] };
+    const score = metrics[monitored];
+    if (Number.isFinite(score) && improved(score, best, monitored)) { best = score; bestEpoch = i + 1; }
+    if (schedule?.kind === 'plateau') adjustPlateau(metrics[schedule.monitor]);
+  }
+  try {
+    validateFrozen(model);
+    if (!opts.resume) await notify(0, { valLoss: NaN, valAcc: NaN, rate: initial });
+    if (start && stopping?.restore) {
+      // Earlier best weights are only available if that is the epoch we restored.
+      bestEpoch = start;
+      const last = { loss: losses, acc: accs, val_loss: validationLosses, val_acc: validationAccs }[monitored][start - 1];
+      best = Number.isFinite(last) ? last : undefined;
+      patienceBest = best;
+      bestWeights = seq.getWeights().map(w => w.clone());
+      bestOptimizer = await optimizerState(seq);
+    }
+    for (let i = start; i < start + epochs; i++) {
+      if (opts.shouldContinue && !(await opts.shouldContinue())) break;
+      if (schedule) {
+        const { kind, factor, period, minimum } = schedule;
+        if (kind === 'step') rate = initial * factor ** Math.floor(i / period);
+        if (kind === 'exponential') rate = initial * factor ** i;
+        if (kind === 'cosine') rate = minimum + (initial - minimum) * (1 + Math.cos(Math.PI * Math.min(i / period, 1))) / 2;
+        rate = Math.max(minimum, rate);
+      }
+      if (i > 0 && (schedule || i === start)) setRate(seq.optimizer, rate);
+      const guard = freezeScope(model, seq);
+      let result: Awaited<ReturnType<LayersModel['fit']>>;
+      try {
+        result = await seq.fit(xs, ys, { epochs: 1, batchSize, shuffle: true, verbose: 0,
+          ...(validation && ys.length === 1 && { validationData: validation }) });
+      } finally { guard?.release(); }
+      const logs = result.history;
+      const loss = Number(logs.loss?.[0]);
+      const valLoss = validation && ys.length > 1 ? totalLoss(seq, ...validation) : Number(logs.val_loss?.[0]);
+      const metric = ys.length === 1 && model.classNames ? seq.metricsNames[1] : undefined;
+      const acc = metric ? Number(logs[metric]?.[0]) : NaN;
+      const valAcc = metric ? Number(logs['val_' + metric]?.[0]) : NaN;
+      if (!Number.isFinite(loss) || (validation && !Number.isFinite(valLoss))) fail('Training loss is not finite. Lower the learning rate or scale the inputs.');
+      losses.push(loss);
+      accs.push(acc);
+      learningRates.push(rate);
+      if (validation) { validationLosses.push(valLoss); validationAccs.push(valAcc); }
+      const metrics = { loss, acc, val_loss: valLoss, val_acc: valAcc };
+      const score = metrics[monitored];
+      if (!Number.isFinite(score)) fail('The selected metric is unavailable.');
+      // Minimum improvement controls patience only. Keep the actual best weights.
+      if (improved(score, best, monitored)) {
+        best = score;
+        bestEpoch = i + 1;
+        if (stopping?.restore) {
+          tf.dispose(bestWeights);
+          bestWeights = seq.getWeights().map(w => w.clone());
+          bestOptimizer = await optimizerState(seq);
+        }
+      }
+      if (improved(score, patienceBest, monitored, stopping?.delta)) {
+        patienceBest = score;
+        stalled = 0;
+      } else stalled++;
+      model.history = history();
+      model.trainedEpoch = i + 1;
+      if (checkpoint && !Number.isFinite(metrics[checkpoint.monitor])) fail('The checkpoint metric is unavailable.');
+      if (checkpoint && improved(metrics[checkpoint.monitor], saved, checkpoint.monitor)) {
+        saved = metrics[checkpoint.monitor];
+        model.status = 'trained';
+        try { await opts.onCheckpoint!(checkpoint.name, i + 1); }
+        finally { model.status = 'compiled'; }
+      }
+      if (schedule?.kind === 'plateau') adjustPlateau(metrics[schedule.monitor]);
+      const info = { valLoss, valAcc, rate: learningRates[i] };
+      await notify(i + 1, info);
+      opts.onEpoch?.(i + 1, loss, acc, info);
+      if (stopping && stalled >= stopping.patience) { earlyStopped = true; break; }
+    }
+    if (bestWeights.length && bestOptimizer && bestEpoch !== losses.length) {
+      const guard = freezeScope(model, seq);
+      try { seq.setWeights(bestWeights); guard?.restore(); }
+      finally { guard?.release(); }
+      await installOptimizer(seq, bestOptimizer);
+      model.trainedEpoch = bestEpoch;
+    }
+  } finally { tf.dispose(bestWeights); }
+  model.history = history();
+  return model.history;
+}

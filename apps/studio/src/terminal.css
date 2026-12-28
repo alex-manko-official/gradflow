@@ -1,0 +1,302 @@
+/* Keep the inspector tabs and their activity dots visible. */
+.panel .panel-tabs {
+  justify-content: space-between;
+  padding: 0 6px;
+}
+
+.panel .panel-tab {
+  padding: 0 6px;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+@media (max-width: 1180px) {
+  .panel .panel-tab { padding: 0 4px; }
+}
+
+.panel .panel-tab.is-active {
+  color: var(--ink);
+}
+
+.tab-signal {
+  position: absolute;
+  top: 8px;
+  right: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.tab-signal,
+.status-dot.is-waiting {
+  background: var(--amber);
+}
+
+.tab-signal.has-chart {
+  background: var(--accent);
+}
+
+.terminal[hidden] {
+  display: none;
+}
+
+.terminal .console-head {
+  min-height: 24px;
+}
+
+.terminal .link-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.terminal-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.terminal .console-lines {
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+
+.terminal .console-line {
+  flex: 0 0 auto;
+}
+
+.terminal .console-text {
+  min-width: 0;
+}
+
+.terminal .is-prompt .console-text {
+  font-weight: 600;
+}
+
+.terminal .is-answer .console-text {
+  color: var(--accent);
+}
+
+.terminal-empty svg {
+  display: block;
+  margin: 0 auto 15px;
+}
+
+.terminal-reply {
+  flex: none;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--rule);
+}
+
+.terminal-question {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  margin: 0 2px 9px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.terminal-question label {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 20vh;
+  overflow-y: auto;
+}
+
+.terminal-question .mono {
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.terminal-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  padding: 4px 4px 4px 10px;
+  background: #fff;
+  color: var(--accent);
+  font-size: 18px;
+}
+
+.terminal-field:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.terminal-field input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  font: 13px var(--font-mono);
+  color: var(--ink);
+}
+
+.terminal-field .run-btn {
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+.terminal-reply [role='alert'] {
+  margin: 8px 2px 0;
+  color: var(--red);
+  font-size: 12px;
+}
+
+.variables {
+  padding: 4px 12px 20px;
+  font: 12px/1.5 var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.variable {
+  padding: 4px 0;
+  border-bottom: 1px solid var(--rule-soft);
+}
+
+.variable:last-child {
+  border-bottom: 0;
+}
+
+.variable > summary {
+  cursor: pointer;
+  list-style: none;
+  position: relative;
+}
+
+.variable > summary::before {
+  content: '▸';
+  color: var(--accent);
+  position: absolute;
+  top: 6px;
+  left: 3px;
+}
+
+.variable[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.variable > summary:hover {
+  background: var(--paper-deep);
+}
+
+.variable-value {
+  display: block;
+  padding: 6px 6px 6px 18px;
+  border-radius: 4px;
+}
+
+.variable-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.variable-heading strong {
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.variable-heading span {
+  font-size: 11px;
+  text-align: right;
+  color: var(--ink-soft);
+}
+
+.variable-preview {
+  display: block;
+  margin-top: 3px;
+  white-space: pre-wrap;
+  max-height: 28vh;
+  overflow: auto;
+}
+
+.variable-children {
+  margin-left: 9px;
+  border-left: 1px solid var(--rule);
+}
+
+.variable-children .variable {
+  padding: 0;
+  font-size: 11px;
+}
+
+.variable-children .variable-heading strong {
+  color: var(--ink-soft);
+}
+
+@media (max-width: 960px) {
+  /* Keep the toolbar accessible while a prompt is open and stay above Blockly. */
+  .body > .stage {
+    isolation: isolate;
+  }
+
+  .body > .panel-wrap {
+    top: 46px;
+  }
+
+  .body > .panel-wrap:not(.is-open) {
+    visibility: hidden;
+  }
+
+  .app .mobile-panel-btn {
+    top: calc(var(--topbar-h) + 6px);
+    right: 10px;
+    bottom: auto;
+    align-items: center;
+    padding: 0 10px;
+  }
+
+  .stage-meta {
+    display: none;
+  }
+
+  .terminal-field input {
+    font-size: 16px;
+  }
+}
+
+@media (max-width: 590px) {
+  :root {
+    --topbar-h: 78px;
+  }
+
+  .app .topbar {
+    flex-wrap: wrap;
+    align-content: center;
+    gap: 4px 10px;
+    padding: 4px 10px;
+  }
+
+  .topbar .topbar-actions {
+    flex-basis: 100%;
+    justify-content: space-between;
+  }
+
+  .stage-toolbar .run-controls button {
+    padding-inline: 8px;
+  }
+
+  .status-strip .status-right {
+    display: none;
+  }
+}
+
+@media (max-width: 380px) {
+  .panel .panel-tab {
+    font-size: 11px;
+    padding-inline: 2px;
+  }
+
+  .app .mobile-panel-btn {
+    padding-inline: 8px;
+    font-size: 11px;
+  }
+}

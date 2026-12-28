@@ -1,0 +1,157 @@
+.layer-lens {
+  container: lens / inline-size;
+  min-width: 0;
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--paper-hi);
+  color: var(--ink);
+  text-align: left;
+  font: 500 12px/1.35 var(--font-ui);
+  overflow-wrap: anywhere;
+}
+.layer-lens :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.lens-summary, .lens-link-key, .lens-heat figcaption, .lens-cell-detail {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
+}
+.lens-summary b { font-size: 15px; font-weight: 650; }
+.lens-summary b::first-letter { text-transform: uppercase; }
+.lens-summary span, .lens-link-key span { font-size: 11px; color: var(--ink-soft); }
+.lens-note { margin: 0; color: var(--ink-soft); font-size: 11.5px; line-height: 1.48; }
+.lens-controls { display: grid; gap: 8px 18px; grid-template-columns: repeat(auto-fit, minmax(min(223px, 100%), 1fr)); }
+.lens-controls:empty { display: none; }
+.lens-dropout { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.lens-dropout .lens-slider { flex: 1 1 225px; }
+.lens-dropout button {
+  padding: 5px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font: 550 11px var(--font-ui);
+  cursor: pointer;
+}
+.lens-dropout button:hover { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); }
+.lens-slider { display: flex; align-items: center; gap: 7px; color: var(--ink-soft); font-size: 11px; }
+.lens-slider span { font-weight: 600; white-space: nowrap; }
+.lens-slider output { flex: none; font: 500 10.5px var(--font-mono); color: var(--ink); }
+.lens-slider input[type=range] { width: 100%; margin: 0; min-width: 45px; flex: 1; cursor: pointer; accent-color: var(--accent); }
+.lens-grids, .lens-attention { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 14px; align-items: start; }
+.lens-heat { margin: 0; min-width: 0; }
+.lens-heat figcaption { margin-bottom: 6px; font-size: 11px; font-weight: 650; }
+.lens-heat figcaption small { color: var(--ink-soft); font: 400 10px var(--font-mono); white-space: nowrap; }
+.lens-raster { width: 100%; min-height: 43px; max-height: 235px; position: relative; }
+.lens-raster canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  border-radius: 4px;
+  outline: 1px solid var(--rule);
+  cursor: crosshair;
+}
+.lens-heat.is-short .lens-raster { max-height: 128px; }
+.lens-raster i {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  min-width: 3px;
+  min-height: 3px;
+  border-radius: 2px;
+}
+.lens-window {
+  border: 2px solid #d39221;
+  box-shadow: inset 0 0 0 1px #fff3, 0 0 0 1px #61461996;
+}
+.lens-cell { outline: 2px solid var(--ink); outline-offset: -1px; box-shadow: 0 0 0 2px #fbf9f4ab; }
+.lens-cell-detail {
+  font: 400 10px var(--font-mono);
+  color: var(--ink-soft);
+  min-height: 20px;
+  margin-top: 4px;
+}
+.lens-cell-detail i { flex: 1; height: 4px; border-radius: 5px; }
+.lens-cell-detail strong { color: var(--ink); font-weight: 600; }
+.lens-filmstrip { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 7px; }
+.lens-filmstrip button {
+  padding: 4px 4px 2px;
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 5px;
+  font: 500 10px var(--font-mono);
+  cursor: pointer;
+  color: var(--ink-soft);
+}
+.lens-filmstrip button:hover, .lens-taps button:hover, button.lens-measure:hover { background: var(--paper-deep); }
+.lens-filmstrip button[aria-pressed=true], .lens-taps button[aria-pressed=true] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.lens-heat.is-mini .lens-raster { min-height: 24px; max-height: 48px; margin-bottom: 4px; pointer-events: none; }
+.lens-links {
+  background: var(--paper);
+  padding: 10px;
+  border: 1px solid var(--rule-soft);
+  border-radius: 7px;
+}
+.lens-link-key { margin-bottom: 7px; }
+.lens-link-body { display: grid; grid-template-columns: minmax(128px, 38%) 1fr auto; align-items: center; }
+.lens-link-body svg { width: 100%; min-width: 0; overflow: visible; }
+.lens-taps { display: grid; gap: 2px; }
+.lens-taps button {
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--paper-hi);
+  color: var(--ink);
+  font: 400 11px var(--font-mono);
+  text-align: center;
+  min-height: 26px;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+.lens-taps span { float: left; color: var(--ink-faint); font-size: 10px; }
+.lens-measures { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(114px, 100%), 1fr)); gap: 6px; }
+.lens-measure {
+  background: var(--paper);
+  border: 1px solid var(--rule-soft);
+  border-radius: 6px;
+  text-align: left;
+  padding: 7px 10px;
+  font: 500 11px var(--font-ui);
+  color: var(--ink-soft);
+}
+.lens-measure strong {
+  display: block;
+  margin-top: 2px;
+  color: var(--ink);
+  font: 600 12px var(--font-mono);
+}
+button.lens-measure { cursor: pointer; border-color: var(--rule); }
+button.lens-measure span::after { content: ' ↗'; color: var(--accent); }
+.lens-link-body .lens-measure { min-width: 94px; background: var(--paper-hi); text-align: center; border-color: var(--rule); }
+.lens-curve { width: 100%; max-height: 245px; }
+.lens-curve text { font: 500 10px var(--font-mono); fill: var(--ink-soft); }
+.lens-attention > div { display: grid; gap: 14px; }
+.lens-attention > figure .lens-raster { max-height: 335px; }
+
+@container lens (max-width: 490px) {
+  .lens-grids { gap: 8px; }
+  .lens-attention { grid-auto-flow: row; }
+  .lens-filmstrip { gap: 3px; }
+  .lens-heat figcaption { flex-direction: column; align-items: flex-start; font-size: 10.5px; }
+  .lens-heat figcaption small { font-size: 9px; }
+  .lens-heat figcaption { min-height: 36px; }
+  .lens-taps button { font-size: 10px; padding-inline: 3px; }
+  .lens-link-body .lens-measure { min-width: 76px; padding: 5px; }
+}
+@container lens (max-width: 350px) {
+  .lens-filmstrip { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .lens-link-body { grid-template-columns: minmax(116px, 48%) 1fr auto; }
+  .lens-raster { min-height: 32px; }
+  .lens-cell-detail { font-size: 9px; }
+}

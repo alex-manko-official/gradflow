@@ -1,83 +1,88 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { ChartSpec } from '@gradflow/core';
-import { drawAccuracy, drawBars, drawConfusion, drawLoss, drawProbabilities } from './charts';
+import { parseInput, type ChartSpec, type InputRequest, type InputType, type Value } from '@gradflow/core';
+import VisualsTab from './visuals';
 import { COLORS } from './theme';
+import Variables, { type VariableRow } from './Variables';
+import type { RunState } from './RunControl';
+import './terminal.css';
 
-export interface ConsoleLine {
+export interface TerminalLine {
   id: number;
-  kind: 'out' | 'error' | 'info';
+  kind: 'out' | 'error' | 'prompt' | 'answer';
   text: string;
   time: string;
   blockId?: string;
 }
 
-export type PanelTab = 'visuals' | 'python' | 'console';
+export type PanelTab = 'terminal' | 'visuals' | 'python' | 'variables';
 
-interface Props {
-  tab: PanelTab;
-  onTab: (tab: PanelTab) => void;
-  chart: ChartSpec | null;
-  chartKey: number;
-  python: string;
-  consoleLines: ConsoleLine[];
-  onClearConsole: () => void;
-  onClearVisuals: () => void;
-  progress: string;
-  running: boolean;
-  onSelectBlock?: (blockId: string) => void;
+export const TAB_LABELS = {
+  terminal: 'Terminal',
+  visuals: 'Visuals',
+  python: 'Python',
+  variables: 'Variables',
+} as const;
+
+export interface PendingInput extends InputRequest {
+  id: number;
+  answer: (text: string, value: Value) => void;
 }
 
-const TABS: { id: PanelTab; label: string }[] = [
-  { id: 'visuals', label: 'Visuals' },
-  { id: 'python', label: 'Python' },
-  { id: 'console', label: 'Console' },
-];
+interface TerminalProps {
+  lines: TerminalLine[];
+  input: PendingInput | null;
+  runState: RunState;
+  progress: string;
+  mobileOpen: boolean;
+  onClear: () => void;
+  onSelectBlock: (blockId: string) => void;
+}
+
+interface Props extends TerminalProps {
+  tab: PanelTab;
+  onTab: (tab: PanelTab) => void;
+  charts: ChartSpec[];
+  onRemoveVisual: (chart: ChartSpec) => void;
+  python: string;
+  variables: VariableRow[];
+  onClearVisuals: () => void;
+}
 
 export default function Panel({
-  tab,
-  onTab,
-  chart,
-  chartKey,
-  python,
-  consoleLines,
-  onClearConsole,
-  onClearVisuals,
-  progress,
-  running,
-  onSelectBlock,
+  tab, onTab, charts, onRemoveVisual, python, variables, onClearVisuals, ...terminal
 }: Props) {
   return (
     <aside className="panel" aria-label="Inspector">
-      <div className="panel-tabs" role="tablist">
-        {TABS.map((t) => (
+      <div className="panel-tabs" role="tablist" aria-label="Program output">
+        {(Object.keys(TAB_LABELS) as PanelTab[]).map((id) => (
           <button
-            key={t.id}
+            key={id}
             type="button"
             role="tab"
-            aria-selected={tab === t.id}
-            className={`panel-tab${tab === t.id ? ' is-active' : ''}`}
-            onClick={() => onTab(t.id)}
+            aria-selected={tab === id}
+            className={`panel-tab${tab === id ? ' is-active' : ''}`}
+            onClick={() => onTab(id)}
           >
-            {t.label}
-            {t.id === 'console' && consoleLines.length > 0 && <span className="tab-count">{consoleLines.length}</span>}
+            {TAB_LABELS[id]}
+            {id === 'terminal' && terminal.input && <span className="tab-signal" title="Waiting for input" />}
+            {id === 'visuals' && charts.length > 0 && tab !== id && <span className="tab-signal has-chart" title="Chart available" />}
           </button>
         ))}
       </div>
-
       <div className="panel-body">
-        {tab === 'visuals' && (
-          <VisualsTab
-            chart={chart}
-            chartKey={chartKey}
-            onClear={onClearVisuals}
-            progress={progress}
-            running={running}
-          />
-        )}
+        {/* Keep the prompt mounted so checking a plot or variable preserves a partial reply. */}
+        <TerminalTab {...terminal} active={tab === 'terminal'} />
+        <VisualsTab
+          active={tab === 'visuals'}
+          charts={charts}
+          onClear={onClearVisuals}
+          onRemove={onRemoveVisual}
+          onSelectBlock={terminal.onSelectBlock}
+          progress={terminal.progress}
+          running={terminal.runState === 'running'}
+        />
         {tab === 'python' && <PythonTab code={python} />}
-        {tab === 'console' && (
-          <ConsoleTab lines={consoleLines} onClear={onClearConsole} onSelectBlock={onSelectBlock} />
-        )}
+        {tab === 'variables' && <Variables rows={variables} />}
       </div>
     </aside>
   );
@@ -85,143 +90,7 @@ export default function Panel({
 
 /* ------------------------------------------------------------------ */
 
-function VisualsTab({
-  chart,
-  chartKey,
-  onClear,
-  progress,
-  running,
-}: {
-  chart: ChartSpec | null;
-  chartKey: number;
-  onClear: () => void;
-  progress: string;
-  running: boolean;
-}) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const wrapRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    const wrap = wrapRef.current;
-    if (!canvas || !wrap || !chart) return;
-    const draw = () => {
-      const width = Math.max(260, wrap.clientWidth - 2);
-      const dpr = window.devicePixelRatio || 1;
-      const height =
-        chart.kind === 'confusion'
-          ? Math.min(360, Math.max(220, width * 0.8))
-          : chart.kind === 'probabilities'
-            ? Math.max(160, Math.min(380, 40 + (chart.probs?.length ?? 0) * 34))
-            : chart.kind === 'accuracy'
-              ? 130
-              : chart.kind === 'loss'
-                ? 260
-                : 200;
-      const opts = { width, height, dpr };
-      switch (chart.kind) {
-        case 'loss':
-          drawLoss(canvas, chart, opts);
-          break;
-        case 'probabilities':
-          drawProbabilities(canvas, chart, opts);
-          break;
-        case 'confusion':
-          drawConfusion(canvas, chart, opts);
-          break;
-        case 'accuracy':
-          drawAccuracy(canvas, chart, opts);
-          break;
-        case 'bars':
-        default:
-          drawBars(canvas, chart, opts);
-          break;
-      }
-    };
-    draw();
-    const ro = new ResizeObserver(draw);
-    ro.observe(wrap);
-    return () => ro.disconnect();
-  }, [chart, chartKey]);
-
-  if (!chart) {
-    return (
-      <div className="empty-visuals">
-        <div className="empty-glyph" aria-hidden>
-          <svg viewBox="0 0 120 80" width="120" height="80">
-            <rect x="6" y="10" width="108" height="60" rx="4" fill="none" stroke={COLORS.rule} strokeWidth="1.5" />
-            <path d="M18 56 L38 44 L55 48 L72 28 L90 34 L102 20" fill="none" stroke={COLORS.accent} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-            <circle cx="18" cy="56" r="2.5" fill={COLORS.accent} />
-            <circle cx="102" cy="20" r="2.5" fill={COLORS.accent} />
-          </svg>
-        </div>
-        <h3>Nothing plotted yet</h3>
-        <p>
-          Press <kbd>▶ Run</kbd> to execute the program. Datasets, loss curves, accuracy, confusion matrices and
-          class probabilities will appear here as the program reaches them.
-        </p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="visuals">
-      <div className="visual-head">
-        <div>
-          <span className="visual-kind">{kindLabel(chart.kind)}</span>
-          <h3 className="visual-title">{chart.title}</h3>
-        </div>
-        <button type="button" className="link-btn" onClick={onClear}>
-          clear
-        </button>
-      </div>
-      <div className="visual-canvas-wrap" ref={wrapRef}>
-        <canvas ref={canvasRef} aria-label={chart.title} />
-      </div>
-      {chart.kind === 'loss' && (
-        <div className="visual-legend">
-          <span>
-            <i style={{ background: COLORS.training }} /> loss
-          </span>
-          {chart.seriesAcc?.some((v) => Number.isFinite(v)) && (
-            <span>
-              <i className="dashed" style={{ background: COLORS.evaluate }} /> accuracy
-            </span>
-          )}
-          <span className="mono muted">{chart.series?.length ?? 0} epochs</span>
-        </div>
-      )}
-      {chart.kind === 'probabilities' && chart.classNames && (
-        <div className="visual-legend wrap">
-          {chart.classNames.map((n, i) => (
-            <span key={n}>
-              <i style={{ background: [COLORS.dataset, COLORS.training, COLORS.accent, COLORS.control, COLORS.events, COLORS.model][i % 6] }} />
-              {n}
-            </span>
-          ))}
-        </div>
-      )}
-      {running && progress && <div className="visual-progress">{progress}</div>}
-    </div>
-  );
-}
-
-function kindLabel(k: ChartSpec['kind']): string {
-  switch (k) {
-    case 'loss':
-      return 'training curve';
-    case 'probabilities':
-      return 'class probabilities';
-    case 'confusion':
-      return 'confusion matrix';
-    case 'accuracy':
-      return 'accuracy';
-    default:
-      return 'overview';
-  }
-}
-
-/* ------------------------------------------------------------------ */
 
 function PythonTab({ code }: { code: string }) {
   const [copied, setCopied] = useState(false);
@@ -290,47 +159,129 @@ function highlightPython(code: string): ReactNode[] {
 
 /* ------------------------------------------------------------------ */
 
-function ConsoleTab({
-  lines,
-  onClear,
-  onSelectBlock,
-}: {
-  lines: ConsoleLine[];
-  onClear: () => void;
-  onSelectBlock?: (blockId: string) => void;
-}) {
-  const endRef = useRef<HTMLDivElement | null>(null);
+const TERMINAL_STATUS: Record<RunState, string> = {
+  idle: 'Ready',
+  waiting: 'Waiting for input',
+  paused: 'Paused',
+  running: 'Running',
+  stopped: 'Stopped',
+  done: 'Finished',
+  error: 'Error',
+};
+
+function TerminalTab({
+  active, lines, input, mobileOpen, runState, progress, onClear, onSelectBlock,
+}: TerminalProps & { active: boolean }) {
+  const log = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    endRef.current?.scrollIntoView({ block: 'end' });
-  }, [lines.length]);
+    if (active && log.current) log.current.scrollTop = log.current.scrollHeight;
+  }, [active, lines, input]);
+
   return (
-    <div className="console-tab">
+    <div className="console-tab terminal" hidden={!active}>
       <div className="console-head">
-        <span className="mono muted">output</span>
-        <button type="button" className="link-btn" onClick={onClear}>
+        <span className="terminal-state" role="status">
+          <span className={`status-dot is-${runState}`} />
+          {runState === 'waiting' && !input ? 'Waiting for a file' : TERMINAL_STATUS[runState]}
+        </span>
+        <button type="button" className="link-btn" onClick={onClear} disabled={!lines.length}>
           clear
         </button>
       </div>
-      {lines.length === 0 ? (
-        <p className="console-empty">Lines printed by “show” blocks and error messages appear here.</p>
-      ) : (
-        <div className="console-lines" role="log" aria-live="polite">
-          {lines.map((l) => (
-            <button
-              key={l.id}
-              type="button"
-              className={`console-line is-${l.kind}`}
-              onClick={() => l.blockId && onSelectBlock?.(l.blockId)}
-              disabled={!l.blockId}
-              title={l.blockId ? 'Select the block that printed this' : undefined}
-            >
-              <span className="console-time">{l.time}</span>
-              <span className="console-text">{l.text}</span>
-            </button>
-          ))}
-          <div ref={endRef} />
-        </div>
-      )}
+      <div className="console-lines" ref={log} role="log" aria-live="polite">
+        {!lines.length && !input && runState === 'idle' && (
+          <div className="empty-visuals terminal-empty">
+            <svg viewBox="0 0 84 54" width="84" height="54" fill="none" strokeLinecap="round" aria-hidden="true">
+              <rect x="1" y="1" width="82" height="52" rx="6" stroke={COLORS.rule} strokeWidth="1.5" />
+              <path d="M1 14h82" stroke={COLORS.rule} />
+              <path d="M9 8h1m5 0h1m5 0h1" stroke={COLORS.rule} strokeWidth="3" />
+              <path d="m14 26 7 6-7 6m14 0h11" stroke={COLORS.accent} strokeWidth="3" />
+            </svg>
+            <h3>Ready to run</h3>
+            <p>Press <kbd>▶ Run</kbd> to start. Your program can print values and ask for input here.</p>
+          </div>
+        )}
+        {lines.map((l) => (
+          <button
+            key={l.id}
+            type="button"
+            className={`console-line is-${l.kind}`}
+            onClick={() => l.blockId && onSelectBlock(l.blockId)}
+            disabled={!l.blockId}
+            title={l.blockId ? 'Go to this block' : undefined}
+          >
+            <span className="console-time">{l.time}</span>
+            <span className="console-text">{l.kind === 'answer' && '› '}{l.text}</span>
+          </button>
+        ))}
+      </div>
+      {runState === 'running' && progress && <div className="visual-progress">{progress}</div>}
+      {input && <Reply key={input.id} request={input} active={active} mobileOpen={mobileOpen} />}
     </div>
+  );
+}
+
+const EXAMPLES: Record<InputType, string> = {
+  text: 'Type your answer',
+  integer: 'e.g. 12',
+  number: 'e.g. 3.5',
+  list: 'e.g. [1, 2, 3]',
+  boolean: 'yes or no',
+};
+
+function Reply({ request, active, mobileOpen }: { request: PendingInput; active: boolean; mobileOpen: boolean }) {
+  const field = useRef<HTMLInputElement>(null);
+  const [draft, setDraft] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (active && (mobileOpen || !window.matchMedia('(max-width: 960px)').matches)) {
+      field.current?.focus({ preventScroll: true });
+    }
+  }, [active, mobileOpen]);
+
+  return (
+    <form
+      className="terminal-reply"
+      onSubmit={(event) => {
+        event.preventDefault();
+        try {
+          request.answer(draft, parseInput(draft, request.type));
+        } catch (e) {
+          setError((e as Error).message);
+          field.current?.focus();
+          field.current?.select();
+        }
+      }}
+    >
+      <div className="terminal-question">
+        <label htmlFor="terminal-answer">{request.prompt || 'Enter a value'}</label>
+        <span className="mono">{request.type}</span>
+      </div>
+      <div className="terminal-field">
+        <span aria-hidden="true">›</span>
+        <input
+          id="terminal-answer"
+          ref={field}
+          type="text"
+          autoComplete="off"
+          spellCheck={false}
+          placeholder={EXAMPLES[request.type]}
+          value={draft}
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? 'input-error' : undefined}
+          onChange={(event) => {
+            setDraft(event.currentTarget.value);
+            setError('');
+          }}
+          onKeyDown={(event) => {
+            // Keep Ctrl+Enter reserved for Run, and let IME compositions finish first.
+            if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) event.preventDefault();
+          }}
+        />
+        <button type="submit" className="run-btn" title="Send answer (Enter)">Send ↵</button>
+      </div>
+      {error && <div id="input-error" role="alert">{error}</div>}
+    </form>
   );
 }
