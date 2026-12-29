@@ -19,7 +19,11 @@ type Metric = keyof typeof charts;
 const entries = Object.entries(charts) as [Metric, string][];
 const label = (item: Experiment) => item.title + (item.modelName === 'model' ? '' : ' · ' + item.modelName);
 const fixed = (x?: number) => x === undefined ? '—' : Number(x.toPrecision(4)).toString();
-const percent = (x?: number) => x === undefined ? '—' : (100 * x).toFixed(1) + '%';
+const percent = (x?: number) => x === undefined || !Number.isFinite(x) ? '—' : (100 * x).toFixed(1) + '%';
+const accuracy = (run: Experiment) => {
+  const last = run.report.accs.at(-1);
+  return last !== undefined && Number.isFinite(last) ? last : -1;
+};
 const weightsName = (item: Experiment) => 'experiment-' + item.id.slice(0, 8) + '.gradflow.model.json';
 const current = () => window.location.hash === '#experiments';
 const sizeOf = (item: Experiment) => item.checkpoint.length + JSON.stringify(item.state).length;
@@ -86,15 +90,17 @@ interface Props {
 
 function Comparison({ runs }: { runs: Experiment[] }) {
   const [preferred, choose] = useState<Metric>('losses');
-  const metrics = entries.filter(([k]) => runs.some(item => item.report[k]?.length));
+  const metrics = entries.filter(([k]) => runs.some(item => item.report[k]?.some(Number.isFinite)));
   const metric = metrics.some(([k]) => k === preferred) ? preferred : 'losses';
   const [view, switchView] = useState('history');
   const series = useMemo<ChartSpec>(() => ({
     kind: 'line', title: charts[metric], style: { xLabel: 'Epoch', yLabel: charts[metric] },
     lines: runs.flatMap((item, index) => {
-      const y = item.report[metric];
-      if (!y?.length) return [];
-      return [{ name: label(item), color: palette[index], x: y.map((_, i) => i + 1), y }];
+      const values = item.report[metric];
+      if (!values?.some(Number.isFinite)) return [];
+      const x = values.flatMap((v,i)=>Number.isFinite(v) ? [i+1] : []);
+      const suffix = runs.some(other=>other!==item && label(other)===label(item)) ? ' · ' + (index + 1) : '';
+      return [{ name: label(item) + suffix, color: palette[index], x, y: values.filter(Number.isFinite) }];
     }),
   }), [runs, metric]);
   return <section className="exp-panel exp-compare" aria-label="Comparison">
@@ -239,7 +245,7 @@ export default function ExperimentsPage(props: Props) {
   const rows = useMemo(() => {
     const list = [...runs];
     if (order === 'loss') list.sort((a,b)=>(a.report.losses.at(-1) ?? Infinity) - (b.report.losses.at(-1) ?? Infinity));
-    if (order === 'accuracy') list.sort((a,b)=>(b.report.accs.at(-1) ?? -1) - (a.report.accs.at(-1) ?? -1));
+    if (order === 'accuracy') list.sort((a,b)=>accuracy(b) - accuracy(a));
     if (order === 'time') list.sort((a,b)=>a.elapsed-b.elapsed);
     return list;
   }, [order,runs]);
@@ -280,7 +286,7 @@ export default function ExperimentsPage(props: Props) {
     onCancel={e=>{ e.preventDefault(); leave(); }}>
     <header className="experiments-header">
       <Brand/>
-      <button onClick={leave} disabled={running}>← Back to Studio</button>
+      <button onClick={leave} disabled={running}><span aria-hidden>← </span>Back to Studio</button>
     </header>
     <main>
       <div className="exp-bar exp-top">
@@ -338,7 +344,7 @@ export default function ExperimentsPage(props: Props) {
                     <summary>Details &amp; export</summary>
                     <p>{new Date(item.time).toLocaleString()} · {item.inspection.loss} · {item.inspection.optimizer} · LR {fixed(item.inspection.lr)}
                       {item.splitSeed!==undefined && ' · Split seed '+item.splitSeed}
-                      {item.report.validationAccs?.length ? ' · Validation accuracy '+percent(item.report.validationAccs.at(-1)):''}
+                      {item.report.validationAccs?.some(Number.isFinite) ? ' · Validation accuracy '+percent(item.report.validationAccs.at(-1)):''}
                       {item.report.validationLosses?.length ? ' · Validation loss '+fixed(item.report.validationLosses.at(-1)):''}
                     </p>
                     <div className="exp-buttons">

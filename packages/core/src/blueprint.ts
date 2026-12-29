@@ -27,6 +27,7 @@ export type NetworkNode = {
   portNames?: string[];
   relative?: string;
   position?: {x:number;y:number};
+  group?: {id:string;name:string};
   observed?: { shape: number[] | null; params: number | null; title: string };
 };
 export type NetworkPlan = {
@@ -375,8 +376,10 @@ export function readNetworks(state: WorkspaceState): NetworkPlan[] {
             const positions=JSON.parse(data.slice(10));
             plan.nodes.forEach((node,i)=>{
               const p=positions?.[i];
-              if(Array.isArray(p)&&p.length===2&&p.every(n=>Number.isFinite(n)&&n>=0&&n<=100000))
-                node.position={x:p[0],y:p[1]};
+              if(!Array.isArray(p))return;
+              if(p.length>=2&&p.slice(0,2).every(n=>Number.isFinite(n)&&n>=0&&n<=100000))node.position={x:p[0],y:p[1]};
+              if(typeof p[2]==='string'&&p[2].length<=80&&typeof p[3]==='string'&&p[3].length<=60)
+                node.group={id:p[2],name:p[3]};
             });
           }catch { /* Ignore stale layout data. */ }
         }

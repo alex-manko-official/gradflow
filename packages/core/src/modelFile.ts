@@ -20,6 +20,7 @@ import {
 import { inspectModel } from './network';
 import { checkWeightLink, weightLinks } from './components';
 import { isAdvancedLayer, parseAdvancedLayer, advancedWeights, advancedCost } from './advancedLayers';
+import { imageShape, MAX_IMAGE_VALUES } from './tensor';
 import { validateGraph, inputSize } from './graph';
 import { connections } from './nativeNetwork';
 
@@ -166,7 +167,8 @@ function weightPlan(model: Model): WeightInfo[] {
     const { input, output } = info.layers[layer];
     check(input && output, 'Missing input or output dimensions.');
     const n = product(output);
-    check(Number.isSafeInteger(n) && n <= MAX_WIDTH, 'An intermediate shape is too large for a model file.');
+    const limit = spec.type==='patchify'||spec.type==='grid_to_tokens'||spec.type==='unpatchify'||imageShape(output) ? MAX_IMAGE_VALUES : MAX_WIDTH;
+    check(Number.isSafeInteger(n) && n <= limit, 'An intermediate shape is too large for a model file.');
     activations += n;
     check(activations <= MAX_ACTIVATIONS, 'The total activation size exceeds the model limit.');
     if (spec.type === 'reshape') check(product(input) === n, 'Reshape changes the number of values.');
@@ -275,9 +277,10 @@ function explain(error: unknown, blockId?: string): never {
   });
 }
 
-function metadata(input: unknown, features: unknown, classes: unknown) {
-  const inputDim = dimension(input);
-  const featureNames = namesOf(features, MAX_WIDTH);
+function metadata(input: unknown, features: unknown, classes: unknown, shape?: unknown) {
+  const limit=Array.isArray(shape)&&shape.every(v=>Number.isSafeInteger(v)&&v>0)&&imageShape(shape)?MAX_IMAGE_VALUES:MAX_WIDTH;
+  const inputDim = dimension(input,limit);
+  const featureNames = namesOf(features, limit);
   const classNames = namesOf(classes, MAX_UNITS);
   check(!featureNames.length || featureNames.length === inputDim, 'Feature names do not match the input width.');
   return { inputDim, featureNames, classNames };
@@ -429,7 +432,7 @@ async function save(model: Model, format: Format, blockId?: string): Promise<str
   try {
     check(isModel(model) && model.status === 'trained' && model.native && model.compile,
       'Train or load the model before saving it.');
-    const meta = metadata(model.inputDim, model.featureNames ?? [], model.classNames ?? []);
+    const meta = metadata(model.inputDim, model.featureNames ?? [], model.classNames ?? [],model.inputShape);
     const layers = layersOf(model.layers);
     const compile = compileOf(model.compile);
     const plan = weightPlan({ ...model, layers, compile });
@@ -525,7 +528,7 @@ async function restore(text: string, format: Format, target?: Model, blockId?: s
         'Compile a model before loading its weights.');
     }
     const file = parseFile(text, format);
-    const meta = metadata(file.inputDim, file.featureNames, file.classNames);
+    const meta = metadata(file.inputDim, file.featureNames, file.classNames,file.version===2?file.inputShape:undefined);
     const c = compileOf(target ? target.compile : file.compile);
     candidate.layers.push(...layersOf(target ? target.layers : file.layers));
     if (file.layerIds !== undefined) {

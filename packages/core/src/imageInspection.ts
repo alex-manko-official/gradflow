@@ -57,10 +57,11 @@ export function imageGrid(model:Model,probe:ModelProbe,index:number,input=0):Ima
       const g=patchGeometry(h,w,l);
       rows=g.rows;cols=g.cols;
       exact=parents[0]===-input-1;
-      const row=(n:number)=>Math.round(n*height/h),col=(n:number)=>Math.round(n*width/w);
+      const row=(n:number)=>Math.floor(n*height/h),col=(n:number)=>Math.floor(n*width/w);
       boxes=range(g.patches).map(t=>{
         const y=row(g.top(t)),x=col(g.left(t));
-        return {x,y,width:Math.min(width,col(g.left(t)+l.pw))-x,height:Math.min(height,row(g.top(t)+l.ph))-y};
+        return {x,y,width:Math.max(1,Math.min(width,col(g.left(t)+l.pw))-x),
+          height:Math.max(1,Math.min(height,row(g.top(t)+l.ph))-y)};
       });
       cells=range(g.patches);prefix=0;
     }else if(l.type==='grid_to_tokens'||l.type==='patch_merge'){
@@ -71,6 +72,8 @@ export function imageGrid(model:Model,probe:ModelProbe,index:number,input=0):Ima
     }else if(l.type==='reshape'&&after.length===6&&before.length===4&&after[1]*after[2]===before[1]&&after[3]*after[4]===before[2]){
       // Explicit Split → Permute → Merge, as in ViT from scratch.
       rows=after[1];cols=after[3];cells=range(rows*cols);prefix=0;boxes=undefined;
+    }else if(l.type==='op_permute'&&before.length===6&&l.order.join()==='0,2,1,3,4'&&rows===after[1]&&cols===after[2]){
+      exact=graph.parents[parents[0]]?.[0]===-input-1;
     }else if(l.type==='learned_position_2d'||l.type==='rope_2d'||l.type==='sinusoidal_2d'||l.type==='relative_bias'){
       if(l.rows!==rows||l.cols!==cols){boxes=undefined;exact=false;}
       rows=l.rows;cols=l.cols;prefix=l.prefix;

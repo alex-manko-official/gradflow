@@ -144,3 +144,26 @@ describe('image transforms',()=>{
     expect([...y.data]).toEqual([1,0,0,1]);
   });
 });
+
+it('trains a 224 × 224 RGB patch classifier in small batches and reopens its checkpoint',async()=>{
+  const large={...request,width:224,height:224,batch:1,validation:0,test:0};
+  expect(()=>validateLoader({...large,batch:28})).toThrow(/27 or less/);
+  const rows=[0,1].map(label=>({label,read:async()=>createIntTensor(
+    new Int32Array(224*224*3).fill(label*127),[224,224,3])}));
+  const loader=imageLoader(createImageLoader(large,names,rows,{steps:[]}),'photos');
+  const first=await loader.read('train',0,0,true);
+  const model=newModel();
+  let copy:Model|undefined;
+  try{
+    addLayer(model,{type:'patchify',ph:16,pw:16,sx:0,sy:0,order:'rows',edge:'strict',layout:'flat'});
+    addLayer(model,{type:'linear',units:4});
+    addLayer(model,{type:'multihead_attention',heads:2});
+    addLayer(model,{type:'globalavgpool1d'});
+    addLayer(model,{type:'linear',units:2});
+    compileModel(model,'adam',0.001,'crossentropy');
+    const history=await trainModel(model,first.images,first.labels,{epochs:1,batchSize:1,imageLoader:loader});
+    expect(history.losses.every(Number.isFinite)).toBe(true);
+    copy=await restoreModel(await serializeModel(model));
+    expect(copy.inputShape).toEqual([224,224,3]);
+  }finally{disposeModel(model);if(copy)disposeModel(copy);}
+},30000);

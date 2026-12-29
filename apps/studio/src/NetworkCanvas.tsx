@@ -10,7 +10,8 @@ export function networkColor(type:string) {
   if (type==='graph_input') return '#416d96';
   if (/^graph_|component/.test(type)) return '#a24870';
   if (/^(relu|leaky_relu|softmax|gelu|elu|sigmoid|tanh|formula_activation)$/.test(type)) return '#8d507c';
-  if (/attention|encoding|lstm|gru|rnn|embedding/.test(type)) return '#40736f';
+  if (/patch|grid|window/.test(type))return '#367593';
+  if (/token|rope|attention|encoding|lstm|gru|rnn|embedding/.test(type)) return '#40736f';
   if (/pool|conv|reshape|flatten/.test(type)) return '#3b768c';
   return '#715591';
 }
@@ -161,7 +162,7 @@ export function NetworkCanvas({plan,check,selected,marked,mark,layout,suggest,se
                 title={info.error ?? label} onPointerDown={e=>begin(e,'move',n.id)}
                 onClick={e=>{if(e.shiftKey&&mark&&!input&&!disabled)mark(n.id);else select(n.id);if(!e.detail)inspect();}}>
                 <span className="node-role">{input?'Input '+(plan.nodes.filter(inputNode).indexOf(n)+1):'Layer '+(check.order.filter(o=>!inputNode(o)).indexOf(n)+1)}
-                  {output>=0?<b>Out {output+1}</b>:n.caption&&<em>{n.caption}</em>}</span>
+                  {output>=0?<b>Out {output+1}</b>:(n.group||n.caption)&&<em>{n.group?.name??n.caption}</em>}</span>
                 <strong>{marked?.includes(n.id)?'✓ ':''}{label}</strong>
                 <small>{info.results&&info.results.length>1?info.results.length+' outputs':shapeText(info.shape)}{!input && ' · '+tens(info.params)+' params'}</small>
               </button>

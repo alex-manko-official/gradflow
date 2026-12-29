@@ -35,6 +35,7 @@ export * from './transformations';
 export * from './dimensions';
 export * from './architecture';
 export * from './architectureModules';
+export * from './expansion';
 export * from './workshop';
 export * from './moduleFile';
 export * from './modulePlan';

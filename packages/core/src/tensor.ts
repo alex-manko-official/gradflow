@@ -7,6 +7,11 @@ import { GradflowError, isTensor, type Dtype, type Tensor, type Value } from './
 /** One dense buffer may use up to 16 MiB. Check the shape before allocating. */
 export const MAX_TENSOR_VALUES = 4_194_304;
 export const MAX_TENSOR_RANK = 16;
+// HWC inputs have a separate pixel budget. Keep the existing vector and per-axis caps.
+export const MAX_IMAGE_PIXELS = 65_536;
+export const MAX_IMAGE_VALUES = 3 * MAX_IMAGE_PIXELS;
+export const imageShape = (shape:readonly number[]) => shape.length===3 &&
+  [1,3].includes(shape[2]) && shape[0]*shape[1]<=MAX_IMAGE_PIXELS;
 
 export function checkedSize(shape: readonly number[], blockId?: string): number {
   if (shape.length > MAX_TENSOR_RANK) {

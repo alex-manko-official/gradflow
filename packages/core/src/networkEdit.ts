@@ -222,7 +222,10 @@ export function writeNetwork(state:WorkspaceState,plan:NetworkPlan):WorkspaceSta
   else body.push(statement(binding,value,plan.id));
   const modelBlock=body.at(-1)! as Block&{data?:string};
   if(!modelBlock.data||modelBlock.data.startsWith('gf-layout:')){
-    const layout=[...inputs,...layers].map(n=>n.position?[Math.round(n.position.x),Math.round(n.position.y)]:null);
+    const layout=[...inputs,...layers].map(n=>{
+      const xy=n.position?[Math.round(n.position.x),Math.round(n.position.y)]:null;
+      return n.group?[...xy??[null,null],n.group.id,n.group.name]:xy;
+    });
     if(layout.some(Boolean))modelBlock.data='gf-layout:'+JSON.stringify(layout);
     else delete modelBlock.data;
   }

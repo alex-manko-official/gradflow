@@ -84,10 +84,7 @@ function Pipeline({plan,set,first,second,request,decode}:{
       for(const s of steps)result.push(augmentImage(result.at(-1)!,s,'preview',random));
       if(second&&mixing){
         const alt=(await decode(second,{width,height})).image;
-        const process=(t:Tensor)=>{
-          const u=t.dtype==='int32'?createTensor(Float32Array.from(t.data,v=>v/255),[height,width,3]):t;
-          return u;
-        };
+        const process=(t:Tensor)=>t.dtype==='int32'?createTensor(Float32Array.from(t.data,v=>v/255),[height,width,3]):t;
         const a=process(result.at(-1)!);
         const b=process(steps.reduce((t,s)=>augmentImage(t,s,'preview',random),alt));
         const values=new Float32Array(a.data.length*2);
@@ -164,7 +161,7 @@ export default function ImageLibrary({request,accept,back,decode}:Props){
   const [filter,show]=useState(-1),[page,move]=useState(0),[focus,select]=useState<File>();
   const [view,visit]=useState<'Files'|'Pipeline'|'Split'>('Files');
   const [warning,warn]=useState('');
-  const ref=useRef<HTMLInputElement>(null),folder=useRef<HTMLInputElement>(null),target=useRef(0);
+  const ref=useRef<HTMLInputElement>(null),folder=useRef<HTMLInputElement|null>(null),target=useRef(0);
   const rows=useMemo(()=>groups.flatMap((g,label)=>g.files.map(file=>({file,label}))),[groups]);
   const filtered=filter===-1?rows:rows.filter(r=>r.label===filter);
   const pages=Math.max(1,Math.ceil(filtered.length/12)),current=Math.min(page,pages-1);
@@ -205,7 +202,7 @@ export default function ImageLibrary({request,accept,back,decode}:Props){
     if(!added){warn('Choose PNG or JPEG files.');return;}
     if(added+rows.length>100000){warn('Choose up to 100,000 files.');return;}
     const valid=index===undefined?next.filter(g=>g.files.length):next;
-    if(valid.length===1)valid.push({name:'Class B',files:[]});
+    if(valid.length===1)valid.push({name:valid[0].name==='Class B'?'Class A':'Class B',files:[]});
     edit(valid);show(-1);move(0);
   };
   const submit=()=>{
@@ -228,10 +225,10 @@ export default function ImageLibrary({request,accept,back,decode}:Props){
     {view==='Files'?<>
       <input hidden ref={ref} type="file" accept=".jpg,.jpeg,.png" multiple aria-label="Add loader images"
         onChange={e=>{add(Array.from(e.target.files??[]),target.current);e.target.value='';}}/>
-      <input hidden ref={folder} type="file" multiple aria-label="Add class folders"
+      <input hidden ref={el=>{el?.setAttribute('webkitdirectory','');folder.current=el;}} type="file" multiple aria-label="Add class folders"
         onChange={e=>{add(Array.from(e.target.files??[]));e.target.value='';}}/>
       <div className="image-actions">
-        <button className="tool-btn" type="button" onClick={()=>{folder.current?.setAttribute('webkitdirectory','');folder.current?.click();}}>Import class folders</button>
+        <button className="tool-btn" type="button" onClick={()=>folder.current?.click()}>Import class folders</button>
         <button type="button" className="link-btn" onClick={()=>edit([...groups,{name:'Class '+(groups.length+1),files:[]}])}>+ Class</button>
       </div>
       <div className="loader-groups">{groups.map((g,i)=><div className="loader-group" key={i}
@@ -275,7 +272,7 @@ export default function ImageLibrary({request,accept,back,decode}:Props){
           <label key={k}>{label}<input type="number" min={k==='batch'?1:0} step="1" value={config[k]} onChange={e=>update({...config,[k]:Number(e.target.value)})}/></label>)}
         <label>Shuffle each epoch<input type="checkbox" checked={config.shuffle} onChange={e=>update({...config,shuffle:e.target.checked})}/></label>
       </div>
-      {accept&&<button className="link-btn" disabled={!remembered} onClick={()=>remembered&&update(remembered.config)}>Use saved split settings</button>}
+      {accept&&<button className="link-btn" disabled={!init} onClick={()=>init&&update(init.config)}>Use saved split settings</button>}
       <p>The seed fixes the split and training order. One sample of every class stays in training. The decoded cache is capped at 8 MiB.</p>
     </>}
     {split&&typeof split!=='string'&&<div className="loader-counts">

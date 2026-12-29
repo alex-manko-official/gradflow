@@ -39,3 +39,29 @@ describe('architecture library',()=>{
     expect(checkNetwork(replaceLayer(copy,copy.nodes.find(n=>n.id===next.id)!,'gelu')).problems).toEqual([]);
   });
 });
+
+import {EXAMPLES} from '../src/examples';
+import {expandedNetwork,groupLayers,collapseGroups} from '../src/expansion';
+it.each([false,true])('expands Mini ViT as an editable training graph, math=%s',async math=>{
+  const state=EXAMPLES.find(e=>e.id==='mini-vit')!.workspace();
+  const [original]=readNetworks(state);
+  const expanded=expandedNetwork(state,original,math);
+  const report=checkNetwork(expanded);
+  expect(report.problems).toEqual([]);
+  expect(report.params).toBe(checkNetwork(original).params);
+  expect(expanded.nodes.length).toBeGreaterThan(original.nodes.length);
+  const next=writeNetwork(state,expanded);
+  const [copy]=readNetworks(next);
+  expect(copy.locked).toBeUndefined();
+  expect(checkNetwork(copy).params).toBe(report.params);
+  expect(checkNetwork(copy).problems).toEqual([]);
+});
+it('stores groups without changing layers or counts',()=>{
+  const state=EXAMPLES.find(e=>e.id==='mini-vit')!.workspace();
+  const [original]=readNetworks(state);
+  const folded=groupLayers(original,original.nodes.slice(1,4).map(n=>n.id),'Front end');
+  const [copy]=readNetworks(writeNetwork(state,folded));
+  expect(copy.nodes[1].group?.name).toBe('Front end');
+  expect(collapseGroups(copy,checkNetwork(copy)).plan.nodes.length).toBe(copy.nodes.length-2);
+  expect(checkNetwork(copy).params).toBe(checkNetwork(original).params);
+});

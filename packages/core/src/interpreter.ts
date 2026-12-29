@@ -796,6 +796,7 @@ export class WorkspaceRunner {
     const history = prior?.losses.slice(0, start) ?? [];
     const historyAcc = prior?.accs.slice(0, start) ?? [];
     const chartUpdateEvery = Math.max(1, Math.floor(epochs / 40));
+    let lastYield = Date.now();
 
     this.trainedModels.add(model);
     if(resume && model.native && start>0)
@@ -813,6 +814,12 @@ export class WorkspaceRunner {
       classes,
       label,
       shouldContinue: async () => {
+        // A CPU optimizer can resolve every promise in the same event-loop
+        // turn. Let Studio and parameter sweeps paint and handle Stop/Pause.
+        if (Date.now() - lastYield >= 16) {
+          await sleep(0);
+          lastYield = Date.now();
+        }
         if (this.control.isStopped()) return false;
         if (this.control.waitBetweenEpochs) await this.control.waitBetweenEpochs();
         else await this.control.waitIfPaused();

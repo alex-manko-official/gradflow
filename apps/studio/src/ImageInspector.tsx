@@ -7,12 +7,12 @@ import './imageInspector.css';
 
 type PictureProps = {
   title:string; image:Tensor; grid:ImageGrid; cell?:number;
-  pick?:(n:number)=>void; values?:Float32Array; pixels?:boolean; lines?:boolean;
+  pick?:(n:number)=>void; values?:Float32Array; pixels?:boolean; lines?:boolean; peak?:number;
 };
 
 /** Rasterize the original sample at its own resolution. Draw the grid as
  * vectors so thin edges remain legible on a tiny 8×8 Digits image. */
-function Picture({title,image,grid,cell,pick,values,pixels,lines}:PictureProps){
+function Picture({title,image,grid,cell,pick,values,pixels,lines,peak}:PictureProps){
   const [,height,width,channels]=image.shape;
   const canvas=useRef<HTMLCanvasElement>(null);
   const [hover,point]=useState<number>();
@@ -24,7 +24,7 @@ function Picture({title,image,grid,cell,pick,values,pixels,lines}:PictureProps){
     const rgba=ctx.createImageData(width,height),{lo,hi}=bounds(image.data);
     const big=lo<0||hi>1;
     const normalize=(v:number)=>255*(big?(v-lo)/(hi-lo||1):v);
-    const max=values?bounds(values).max:1;
+    const max=peak|| (values?bounds(values).max:1);
     const heat=values&&!pixels?new Float32Array(width*height):values;
     if(values&&!pixels&&heat){
       // Max pooling preserves thin regions touched by overlapping patches.
@@ -47,7 +47,7 @@ function Picture({title,image,grid,cell,pick,values,pixels,lines}:PictureProps){
       rgba.data[i*4+3]=255;
     }
     ctx.putImageData(rgba,0,0);
-  },[image,width,height,channels,grid,values,pixels]);
+  },[image,width,height,channels,grid,values,pixels,peak]);
   function at(e:React.PointerEvent<SVGSVGElement>){
     const r=e.currentTarget.getBoundingClientRect();
     const x=(e.clientX-r.left)*width/r.width,y=(e.clientY-r.top)*height/r.height;
@@ -120,9 +120,11 @@ function Prediction({before,after}:{before:Tensor;after:Tensor}){
   </div>;
 }
 
-function featureSlice(probe:ModelProbe,layer:number,grid:ImageGrid){
+function featureSlice(probe:ModelProbe,layer:number,grid:ImageGrid,head:number){
   const {activation:x,attention}=probe.layers[layer], [,n,w,d]=x.shape;
   if(x.shape.length===3&&n===grid.cells.length)return {data:x.data,width:w};
+  if(x.shape.length===4&&attention&&w===grid.cells.length&&head<n)
+    return {data:x.data.subarray(head*w*d,(head+1)*w*d),width:d};
   if(x.shape.length===4&&!attention&&n===grid.rows&&w===grid.cols)return {data:x.data,width:d};
   return undefined;
 }
@@ -142,8 +144,9 @@ export default function ImageInspector(props:Props&{grid:ImageGrid}){
   const image=probe.inputs[input],node=probe.layers[layer],spec=model.layers[layer];
   const dist=node.attention??node.windowAttention,heads=dist?.shape[1]??1;
   const matches=!!dist&&(!!node.windowAttention||dist.shape[2]===grid.cells.length&&dist.shape[3]===grid.cells.length);
-  const feature=featureSlice(probe,layer,grid);
-  const [channel,setChannel]=useIndex(feature?.width??1), [head,setHead]=useIndex(heads);
+  const [head,setHead]=useIndex(heads);
+  const feature=useMemo(()=>featureSlice(probe,layer,grid,head),[probe,layer,grid,head]);
+  const [channel,setChannel]=useIndex(feature?.width??1);
   const [row,setRow]=useIndex(grid.cells.length),[extra,chooseExtra]=useIndex(grid.boxes.length,1);
   const [focus,setFocus]=useIndex(grid.boxes.length);
   const [preview,setPreview]=useState<number>();
@@ -177,6 +180,17 @@ export default function ImageInspector(props:Props&{grid:ImageGrid}){
   const label=firstSpecial===0&&grid.ancestors.some(i=>model.layers[i].type==='cls_token')?'CLS':'Prefix';
   const windows=!!node.windowAttention;
   const compare=mode==='Heads',attention=mode==='Attention'||compare||mode==='Rollout';
+  const comparison=useMemo(()=>{
+    if(!compare)return;
+    const start=Math.floor(head/8)*8;
+    const group=Array.from({length:Math.min(8,heads-start)},(_,i)=>{
+      const h=start+i,weights=attentionOverlay(model,probe,layer,grid,h,row);
+      return {head:h,map:Float32Array.from(grid.tokens,k=>weights[k]??0)};
+    });
+    let peak=0;
+    for(const entry of group)for(const weight of entry.map)peak=Math.max(peak,weight);
+    return {group,peak};
+  },[compare,head,heads,model,probe,layer,grid,row]);
   const all=probe.layers.filter(l=>l.attention||l.windowAttention);
   const featureIndex=grid.tokens[cell];
   const [,,width,channels]=image.shape;
@@ -193,7 +207,7 @@ export default function ImageInspector(props:Props&{grid:ImageGrid}){
       {available.map(m=><button type="button" key={m} aria-pressed={mode===m} onClick={()=>switchMode(m)}>{m}</button>)}
     </div>
     <div className="lens-controls">
-      {attention&&mode!=='Rollout'&&<Slider label="Head" size={heads} set={setHead} value={head}/>}
+      {(attention||!!node.attention&&node.activation.shape.length===4)&&mode!=='Rollout'&&<Slider label="Head" size={heads} set={setHead} value={head}/>}
       {attention&&<Slider label="Query" size={grid.cells.length} set={setRow} value={row}/>}
       {!attention&&<Slider label="Patch" size={grid.boxes.length} set={pick} value={cell}/>}
       {mode==='Features'&&feature&&<Slider label="Feature" size={feature.width} value={channel} set={setChannel}/>}
@@ -215,13 +229,10 @@ export default function ImageInspector(props:Props&{grid:ImageGrid}){
         data={feature.data} onPick={k=>setRow(Math.floor(k/feature.width))}
         onPreview={k=>setPreview(k===undefined?undefined:grid.cells[Math.floor(k/feature.width)])}
         region={{x:0,y:row,width:feature.width,height:1}}/>}
-      {compare&&<div className="image-lens-heads">
-        {Array.from({length:Math.min(8,heads-Math.floor(head/8)*8)},(_,i)=>i+Math.floor(head/8)*8).map(h=>{
-          const weights=attentionOverlay(model,probe,layer,grid,h,row);
-          return <button key={h} type="button" aria-pressed={h===head} onClick={()=>setHead(h)}>
-            <Picture title={'Head '+(h+1)} image={image} grid={grid} values={Float32Array.from(grid.tokens,k=>weights[k]??0)}/>
-          </button>;
-        })}
+      {comparison&&<div className="image-lens-heads">
+        {comparison.group.map(({head:h,map})=><button key={h} type="button" aria-pressed={h===head} onClick={()=>setHead(h)}>
+          <Picture title={'Head '+(h+1)} image={image} grid={grid} values={map} peak={comparison.peak}/>
+        </button>)}
       </div>}
     </div>
     {mode==='Attention'&&line&&<Heat label={(windows?'Window '+(line.window+1)+' · ':'')+'Queries ↓ · keys →'}
@@ -245,6 +256,7 @@ export default function ImageInspector(props:Props&{grid:ImageGrid}){
        attention?(mode==='Rollout'?'Approximation over '+scores?.steps+' compatible layers using the head mean and an equal residual path. ':'')+
          'Select a patch to change the query. Attention describes mixing weights and does not establish importance for the prediction.':
        'Select a patch or move the slider. Replay history to compare the same location across epochs.'}
+      {comparison&&' All visible heads use the same color scale.'}
       {!grid.exact&&' Grid cells indicate relative positions, not exact receptive fields.'}
     </p>
     <div className="image-lens-experiment">

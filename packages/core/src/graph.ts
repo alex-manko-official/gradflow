@@ -2,7 +2,7 @@ import { advancedShape, type AdvancedLayer } from './advancedLayers';
 import { isMathLayer } from './mathLayers';
 import { GradflowError, isLayerGroup, isLayerSpec, isNode, isShapeInfo, isTensor, toNumber, type GraphNode, type LayerSpec,
   type Model, type ModelGraph, type Value, type Tensor } from './ir';
-import { checkedSize } from './tensor';
+import { checkedSize, imageShape } from './tensor';
 import { weightLinks, checkWeightLink } from './components';
 import { newModel } from './engine';
 import type { AstBlock } from './interpreter';
@@ -21,8 +21,8 @@ export function asArray<T>(value: T | T[]): T[] {
 }
 
 export function inputSize(shape: number[], id?: string) {
-  if (!shape.length || shape.length > 5 || checkedSize(shape, id) > 65536) {
-    throw new GradflowError('An input needs 1 to 5 dimensions and at most 65,536 values per sample.', { blockId: id });
+  if (!shape.length || shape.length > 5 || (checkedSize(shape, id) > 65536 && !imageShape(shape))) {
+    throw new GradflowError('An input needs 1 to 5 dimensions and at most 65,536 values per sample, or up to 65,536 pixels for RGB images.', { blockId: id });
   }
   return shape;
 }

@@ -1,7 +1,7 @@
 import digits from './data/digits.txt?raw';
 import type { AstBlock } from './interpreter';
 import { GradflowError, isDataset, isTensor, isDictionary, toNumber, type Dataset, type Tensor, type Value } from './ir';
-import { checkedSize } from './tensor';
+import { MAX_IMAGE_PIXELS, checkedSize } from './tensor';
 import { dimension, imageOp, type ImageInput } from './imageOps';
 import { checkPairSize, pairedTensor, type PairRequest } from './imagePairs';
 export { loadImagePairs, matchImagePairs, type PairRequest, type PixelFrame } from './imagePairs';
@@ -51,8 +51,8 @@ export interface ImageGroup {
 
 function checkDatasetSize(width: number, height: number, count: number, blockId?: string) {
   checkedSize([count, height, width, 3], blockId);
-  if (width * height * 3 > 65536) {
-    throw new GradflowError('Use up to 65,536 values per RGB sample. Try 32 × 32 or 128 × 128.', { blockId });
+  if (width * height > MAX_IMAGE_PIXELS) {
+    throw new GradflowError('Use up to 65,536 pixels per RGB sample. Try 32 × 32 or 224 × 224.', { blockId });
   }
 }
 

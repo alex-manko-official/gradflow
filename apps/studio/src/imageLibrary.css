@@ -99,6 +99,7 @@
 .loader-settings input {width:90px;}
 .loader-settings input[type=checkbox] {width:auto;}
 .loader-stage input[type=range] {flex:1;min-width:36px;}
+.loader-library input {accent-color:var(--accent);}
 .loader-library button:disabled {opacity:.45;cursor:default;}
 .loader-library .link-btn {padding:3px;}
 .loader-library .small-btn {white-space:nowrap;}

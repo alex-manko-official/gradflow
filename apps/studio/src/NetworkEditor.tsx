@@ -1,11 +1,12 @@
 import { FormulaStudio } from './FormulaStudio';
-import { axisNames } from '@gradflow/core';
+import { ArchitectureView } from './ArchitectureView';
+import { canExpand,expandOperation,groupLayers,unfoldModule,axisNames } from '@gradflow/core';
 import { AxisEditor, Budget, LinkedSizes, Replacement, SizeEditor } from './ArchitectureTools';
 import { useEffect, useMemo, useState } from 'react';
 import ModuleProperties from './ModuleProperties';
 import ModuleLibrary, { ModuleTest } from './ModuleLibrary';
 import type { StudioFile } from './fileLibrary';
-import { spatialFieldOptions,visionLabels,tokenLabels, transforms, isTransformType, mathLabels, spatialLabels, editableSnapshot, extractModule, expandModule, modulePlan, updateModule,
+import { spatialFieldOptions,visionLabels,tokenLabels, transforms, isTransformType, mathLabels, spatialLabels, editableSnapshot, extractModule, modulePlan, updateModule,
   selectionPorts, sampleDefinition, portRole, literal, type WeightTimeline, type ProgramFile, ACTIVATIONS, autoSource, blockScalar, child, checkNetwork, copyExpression, diagramId, inputNode,
   insertNode, makeNode, makeOp, nodeName, observedNetwork, opKey, ports, removeNode, setArg, starterNetwork, writeNetwork,
   type NetworkPlan, type NetworkNode, type WorkspaceState, type ChartSpec } from '@gradflow/core';
@@ -293,6 +294,9 @@ export default function NetworkEditor({state,timeline,put,plans,snapshots,busy,o
   const uses=inner?moduleCallCount(state,inner.name):0;
   return <section className={'network-editor'+(mobileTools?' tools-open':'')} aria-label="Network editor">
     {dialog}
+    {tool==='view'&&<ArchitectureView plan={plan} state={state} close={()=>setTool('')} apply={next=>{
+      change(next);choose(next.nodes[0].id);mark([]);setTool('');
+    }}/>}
     {tool==='formula'&&<FormulaStudio initial={node&&opKey(node)==='formula_activation'?child(node.op,'FORMULA')??undefined:undefined}
       close={()=>setTool('')} done={formula=>{
         if(node&&opKey(node)==='formula_activation')modify({...node,op:setArg(node.op,'FORMULA',formula)});
@@ -341,12 +345,18 @@ export default function NetworkEditor({state,timeline,put,plans,snapshots,busy,o
         <div className="net-heading"><b>{chosen.length} selected</b><button onClick={()=>mark([])}>Clear</button></div>
         <div>{selection?.inputs.length} inputs · {selection?.outputs.length} outputs</div>
         <input aria-label="Module name" placeholder="Module name" value={name} onChange={e=>rename(e.target.value)}/>
-        <button disabled={!name.trim()||!!issue} onClick={createModule}>Create module</button>
+        <div className="net-row">
+          <button disabled={!name.trim()||!!issue} onClick={createModule}>Create module</button>
+          <button disabled={chosen.length<2||!!issue} onClick={()=>{
+            try{change(groupLayers(plan,chosen,name));mark([]);rename('');setTool('view');}catch(e){notify((e as Error).message)}
+          }}>Group</button>
+        </div>
       </div>}
       {plan.kind==='observed'&&<div className="net-form">
         <button disabled={busy} onClick={maybeCopy}>Create editable copy</button>
         <p>Copy the executed architecture into a new model. The original program stays intact.</p>
       </div>}
+      {!disabled&&!inner&&<button className="net-new" disabled={!!issue} onClick={()=>setTool('view')}>Architecture view</button>}
       {!disabled&&<LinkedSizes plan={plan} change={change}/>}
       {node && detail && <div className="net-form">
         <div className="net-heading"><b>{nodeName(node)}</b><button title="Close properties" onClick={()=>select('')}>×</button></div>
@@ -357,6 +367,10 @@ export default function NetworkEditor({state,timeline,put,plans,snapshots,busy,o
           {dims.map((d,i)=><span key={i}>{axes[i]??'Axis '+i} {d}</span>)}
         </div>}
         {!disabled&&<div className="net-row">
+          {node.group&&<button onClick={()=>change({...plan,nodes:plan.nodes.map(n=>n.group?.id===node.group!.id?{...n,group:undefined}:n)})}>Ungroup {node.group.name}</button>}
+          {canExpand(node)&&<button disabled={!!issue} onClick={()=>{
+            try{change(expandOperation(plan,node.id));choose(node.id)}catch(e){notify((e as Error).message)}
+          }}>Show math</button>}
           {opKey(node)==='formula_activation'&&<button onClick={()=>setTool('formula')}>Edit formula</button>}
           {!!dims.length&&<button onClick={()=>setTool('axes')}>Edit axes</button>}
           {!inputNode(node)&&<button onClick={()=>setTool('replace')}>Replace</button>}
@@ -365,9 +379,23 @@ export default function NetworkEditor({state,timeline,put,plans,snapshots,busy,o
           disabled={disabled} onChange={e=>modify({...node,op:{...node.op,fields:{...node.op.fields,NAME:e.target.value}}})}/></label>}
         {isCall&&<div className="net-module-actions">
           <button disabled={dirty} onClick={()=>openDefinition(String(node.op.fields?.NAME),node)}>Open definition</button>
-          {opKey(node)==='module_call'&&<button disabled={disabled} onClick={()=>{
-            try{change(expandModule(state,plan,node.id));select('');}catch(e){notify((e as Error).message);}
+          {opKey(node)!=='module_scan'&&<button disabled={disabled} onClick={()=>{
+            try{change(unfoldModule(state,plan,node.id));select('');}catch(e){notify((e as Error).message);}
           }}>Expand here</button>}
+          {opKey(node)!=='module_scan'&&plan.modules&&plan.modules.size>1&&<label>Architecture switch
+            <select disabled={disabled} value={String(node.op.fields?.NAME)} onChange={e=>{
+              const name=e.target.value,def=plan.modules!.get(name)!;
+              const inputs={...node.op.inputs};
+              delete inputs.SETTINGS;
+              const alt={...node,portNames:String(def.fields?.LABELS??'').split(','),op:{...node.op,fields:{...node.op.fields,NAME:name},inputs}};
+              const report=checkNetwork({...plan,nodes:plan.nodes.map(n=>n===node?alt:n)});
+              if(report.problems.length)notify(report.problems[0].message);
+              else modify(alt);
+            }}>
+              {[...plan.modules].filter(([,def])=>Number(def.fields?.INPUTS)===node.parents.length&&
+                Number(def.fields?.OUTPUTS)===Number(definition?.fields?.OUTPUTS)).map(([name])=><option key={name}>{name}</option>)}
+            </select>
+          </label>}
           {opKey(node)!=='module_scan'&&<label>Repeat<input type="checkbox" disabled={disabled} checked={opKey(node)==='module_repeat'}
             onChange={e=>{
               const op={...node.op,type:e.target.checked?'gradflow_module_repeat':'gradflow_module_call',inputs:{...node.op.inputs}};

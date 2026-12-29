@@ -1,6 +1,6 @@
 import { seededRandom } from './datasets';
 import { GradflowError, isDictionary, type Dictionary, type Tensor, type Value } from './ir';
-import { checkedSize, createTensor, createIntTensor } from './tensor';
+import { MAX_IMAGE_PIXELS, MAX_TENSOR_VALUES, checkedSize, createTensor, createIntTensor } from './tensor';
 import { imageOp } from './imageOps';
 import { augmentImage, mixBatch, type AugmentStep, type BatchMix } from './augmentation';
 
@@ -45,7 +45,9 @@ export function validateLoader(r:LoaderRequest){
   check(Number.isSafeInteger(seed)&&seed>=0&&seed<=0xffffffff,'Use a seed from 0 to 4,294,967,295.',id);
   check(Number.isSafeInteger(cache)&&cache>=0&&cache<=2048,'Cache 0 to 2,048 images.',id);
   check(validation>=0&&test>=0&&validation+test<100,'Validation and test percentages must be nonnegative and total under 100.',id);
-  check(checkedSize([height,width,3],id)<=65536,'Use at most 65,536 values per RGB image.',id);
+  check(checkedSize([height,width],id)<=MAX_IMAGE_PIXELS,'Use up to 65,536 pixels per RGB image.',id);
+  const max=Math.floor(MAX_TENSOR_VALUES/(height*width*3));
+  check(batch<=max,'At this resolution choose a batch size of '+max+' or less.',id);
   checkedSize([batch,height,width,3],id);
 }
 

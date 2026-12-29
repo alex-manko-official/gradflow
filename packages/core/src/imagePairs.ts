@@ -1,5 +1,5 @@
 import { GradflowError, isDictionary, isTensor, type Dictionary, type Tensor, type Value } from './ir';
-import { checkedSize } from './tensor';
+import { MAX_IMAGE_PIXELS, checkedSize } from './tensor';
 
 export interface PairRequest {
   kind: 'pairs';
@@ -21,8 +21,8 @@ export function checkPairSize(request: PairRequest, count: number) {
   const channels = request.channels === 'rgb' ? 3 : 1;
   const pixels = checkedSize([count, height, width], blockId);
   checkedSize([count, height, width, channels], blockId);
-  if (width * height * channels > 65536) {
-    throw new GradflowError('Use up to 65,536 values per image. Try 128 × 128 for RGB.', { blockId });
+  if (width * height > MAX_IMAGE_PIXELS) {
+    throw new GradflowError('Use up to 65,536 pixels per image. Try 224 × 224 for RGB.', { blockId });
   }
   return { channels, pixels };
 }

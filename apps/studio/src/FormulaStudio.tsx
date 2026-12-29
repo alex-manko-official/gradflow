@@ -26,7 +26,7 @@ function sample(formula:AstBlock,weight:number,range:number){
   try{
     const code=parseFormula(postfix(formula),'activation');
     const {y,dy}=tf.tidy(()=>{
-      const x=tf.linspace(-range,range,121),w=tf.scalar(weight);
+      const x=tf.tensor1d(Array.from({length:121},(_,i)=>(i-60)*range/60)),w=tf.scalar(weight);
       const f=(t:tf.Tensor)=>runFormula(code,{x:t,weight:w});
       return {y:Array.from(f(x).dataSync()),dy:Array.from(tf.grad(t=>tf.sum(f(t)))(x).dataSync())}
     });

@@ -135,7 +135,16 @@ export function updateModule(state:WorkspaceState,plan:NetworkPlan):WorkspaceSta
 export function expandModule(state:WorkspaceState,plan:NetworkPlan,id:string):NetworkPlan{
   const call=plan.nodes.find(n=>n.id===id);
   if(!call||opKey(call)!=='module_call')throw new Error('Select one module call.');
-  if(child(call.op,'SETTINGS'))throw new Error('Apply the custom settings inside a duplicate definition before expanding it.');
+  const config=child(call.op,'SETTINGS');
+  const settings=new Map<string,number>();
+  if(config){
+    if(config.type!=='gradflow_dict')throw new Error('Use fixed module settings before expanding this call.');
+    for(const k of Object.keys(config.inputs??{}).filter(k=>k.startsWith('KEY'))){
+      const key=literal(child(config,k),plan),value=literal(child(config,'VALUE'+k.slice(3)),plan);
+      if(typeof key!=='string'||typeof value!=='number')throw new Error('Use numeric module settings before expanding this call.');
+      settings.set(key.trim(),value);
+    }
+  }
   if(call.op.fields?.WEIGHTS==='shared')throw new Error('Choose separate weights before making an independent copy.');
   const detail=checkNetwork(plan).details;
   const shapes=call.parents.map(p=>detail.get(p)?.shape);
@@ -148,7 +157,10 @@ export function expandModule(state:WorkspaceState,plan:NetworkPlan,id:string):Ne
   const fresh=layers.map(n=>({id:refs.get(n.id)!,parents:n.parents.map(p=>refs.get(p)!),portNames:n.portNames,relative:n.relative,
     op:transform(copyExpression(n.op),b=>{
       if(b.type==='gradflow_module_width')return blockScalar(inner.moduleWidth!,diagramId());
-      if(b.type==='gradflow_module_setting')return child(b,'DEFAULT')??blockScalar(1,diagramId());
+      if(b.type==='gradflow_module_setting'){
+        const value=settings.get(String(b.fields?.KEY??'').trim());
+        return value===undefined?child(b,'DEFAULT')??blockScalar(1,diagramId()):blockScalar(value,diagramId());
+      }
     })}));
   const replace=new Map<string,string>();
   const results=inner.outputs.map(k=>refs.get(k)!);
