@@ -1,5 +1,5 @@
 import { seededRandom } from './datasets';
-import { GradflowError, isDictionary, type Dictionary, type Tensor, type Value } from './ir';
+import { EidovelError, isDictionary, type Dictionary, type Tensor, type Value } from './ir';
 import { MAX_IMAGE_PIXELS, MAX_TENSOR_VALUES, checkedSize, createTensor, createIntTensor } from './tensor';
 import { imageOp } from './imageOps';
 import { augmentImage, mixBatch, type AugmentStep, type BatchMix } from './augmentation';
@@ -30,7 +30,7 @@ export interface ImageLoader {
 
 const live=new WeakMap<Dictionary, ImageLoader>();
 function check(ok:unknown,msg:string,blockId:string):asserts ok {
-  if(!ok)throw new GradflowError(msg,{blockId});
+  if(!ok)throw new EidovelError(msg,{blockId});
 }
 function shuffle<T>(values:T[],random:()=>number) {
   for(let i=values.length-1;i>0;i--){

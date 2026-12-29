@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { parseInput, type ChartSpec, type InputRequest, type InputType, type Value } from '@gradflow/core';
+import { parseInput, type ChartSpec, type InputRequest, type InputType, type Value } from '@eidovel/core';
 import VisualsTab from './visuals';
-import type { NetworkCheck } from '@gradflow/core';
+import type { NetworkCheck } from '@eidovel/core';
 import NetworkPreview from './NetworkPreview';
 import { Eraser } from 'lucide-react';
 import Variables, { type VariableRow } from './Variables';

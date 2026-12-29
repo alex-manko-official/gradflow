@@ -43,7 +43,7 @@ function definition(state:WorkspaceState,plan:NetworkPlan,name:string,ports:Retu
         if(n.relative)op.inputs[n.relative]={block:makeOp('auto_size',diagramId(),child(op,n.relative)?.fields)};
         if(!existing)op=transform(op,b=>{
           if(n.relative&&child(op,n.relative)===b)return b;
-          if(b.type==='variables_get'||b.type==='gradflow_vocab_size'||b.type.startsWith('gradflow_auto_')){
+          if(b.type==='variables_get'||b.type==='eidovel_vocab_size'||b.type.startsWith('eidovel_auto_')){
             const v=literal(b,plan);
             if(typeof v==='number'||typeof v==='string')return blockScalar(v,diagramId());
             throw new Error('Set dynamic layer arguments to fixed values before extracting the module.');
@@ -116,7 +116,7 @@ export function extractModule(state:WorkspaceState,plan:NetworkPlan,ids:string[]
 }
 
 export function updateModule(state:WorkspaceState,plan:NetworkPlan):WorkspaceState{
-  const def=state.blocks?.blocks?.find(b=>b.id===plan.id&&b.type==='gradflow_module_define');
+  const def=state.blocks?.blocks?.find(b=>b.id===plan.id&&b.type==='eidovel_module_define');
   if(!def)throw new Error('Open the module again.');
   const ports=selectionPorts(plan,plan.nodes.map(n=>n.id));
   ports.outputs=plan.outputs.map(id=>plan.nodes.find(n=>n.id===id)!);
@@ -138,7 +138,7 @@ export function expandModule(state:WorkspaceState,plan:NetworkPlan,id:string):Ne
   const config=child(call.op,'SETTINGS');
   const settings=new Map<string,number>();
   if(config){
-    if(config.type!=='gradflow_dict')throw new Error('Use fixed module settings before expanding this call.');
+    if(config.type!=='eidovel_dict')throw new Error('Use fixed module settings before expanding this call.');
     for(const k of Object.keys(config.inputs??{}).filter(k=>k.startsWith('KEY'))){
       const key=literal(child(config,k),plan),value=literal(child(config,'VALUE'+k.slice(3)),plan);
       if(typeof key!=='string'||typeof value!=='number')throw new Error('Use numeric module settings before expanding this call.');
@@ -156,8 +156,8 @@ export function expandModule(state:WorkspaceState,plan:NetworkPlan,id:string):Ne
   for(const n of layers)refs.set(n.id,diagramId());
   const fresh=layers.map(n=>({id:refs.get(n.id)!,parents:n.parents.map(p=>refs.get(p)!),portNames:n.portNames,relative:n.relative,
     op:transform(copyExpression(n.op),b=>{
-      if(b.type==='gradflow_module_width')return blockScalar(inner.moduleWidth!,diagramId());
-      if(b.type==='gradflow_module_setting'){
+      if(b.type==='eidovel_module_width')return blockScalar(inner.moduleWidth!,diagramId());
+      if(b.type==='eidovel_module_setting'){
         const value=settings.get(String(b.fields?.KEY??'').trim());
         return value===undefined?child(b,'DEFAULT')??blockScalar(1,diagramId()):blockScalar(value,diagramId());
       }

@@ -15,7 +15,7 @@ export default function ComponentDialog({ source, close }: { source: Blockly.Blo
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { ref.current?.showModal(); }, []);
   const selected = layers.slice(from - 1, through);
-  const dense = selected.find(l => l?.type === 'gradflow_linear' && l.getInputTargetBlock('UNITS')?.type === 'math_number');
+  const dense = selected.find(l => l?.type === 'eidovel_linear' && l.getInputTargetBlock('UNITS')?.type === 'math_number');
   const units = Number(dense?.getInputTargetBlock('UNITS')?.getFieldValue('NUM'));
   const parameter = Number.isSafeInteger(units) && units > 0 && units <= 4096 ? units : null;
   const options = layers.map((layer, i) => (

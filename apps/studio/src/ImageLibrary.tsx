@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { augmentImage, augmentations, createImageLoader, imagePartitions, mixBatch, seededRandom, createTensor,
-  type Augmentation, type AugmentStep, type BatchMix, type Dictionary, type LoaderRequest, type Tensor, type TransformPlan } from '@gradflow/core';
+  type Augmentation, type AugmentStep, type BatchMix, type Dictionary, type LoaderRequest, type Tensor, type TransformPlan } from '@eidovel/core';
+import { readStudioStorage } from './storage';
 import './imageLibrary.css';
 
 type Group={name:string;files:File[]};
@@ -16,7 +17,7 @@ const empty=():Group[]=>[{name:'Class A',files:[]},{name:'Class B',files:[]}];
 // after the user confirms the current selection in the run prompt.
 let selection:Group[]|undefined;
 let remembered:{config:Setup;pipeline:TransformPlan}|undefined;
-const prefsKey='gradflow:image-pipeline:v1';
+const prefsKey='eidovel:image-pipeline:v1';
 const defaults:Record<Augmentation,number>={flip:50,vertical:50,crop:85,rotate:15,aspect:20,jitter:15,contrast:20,
   blur:40,cutout:20,erasing:20,standardize:0,brightness:15,noise:5};
 const options=Object.keys(augmentations) as Augmentation[];
@@ -25,7 +26,7 @@ const amountLabel=(step:AugmentStep)=>step.kind==='crop'?'Keep':step.kind==='fli
 function preferences(){
   if(remembered)return remembered;
   try{
-    const p=JSON.parse(localStorage.getItem(prefsKey)??'null');
+    const p=JSON.parse(readStudioStorage(prefsKey)??'null');
     if(p&&typeof p.config?.shuffle==='boolean'&&['seed','batch','validation','test','cache'].every(k=>Number.isFinite(p.config[k]))&&
       Array.isArray(p.pipeline?.steps)&&p.pipeline.steps.length<=24&&p.pipeline.steps.every((s:AugmentStep)=>options.includes(s.kind)&&Number.isFinite(s.amount))&&
       (!p.pipeline.mixing||(['mixup','cutmix'].includes(p.pipeline.mixing.kind)&&Number.isFinite(p.pipeline.mixing.amount)))) {

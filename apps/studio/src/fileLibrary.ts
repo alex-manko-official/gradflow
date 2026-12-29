@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
-import { checkFileName, extensions, fileKind, fileSizeLimit, PROJECT_FILES, PROJECT_FILE_BYTES,
-  type FileKind, type FileRequest, type ProgramFile, type ProjectFile } from '@gradflow/core';
+import { alternateModelName, checkFileName, extensions, fileKind, fileSizeLimit, PROJECT_FILES, PROJECT_FILE_BYTES,
+  type FileKind, type FileRequest, type ProgramFile, type ProjectFile } from '@eidovel/core';
 
 export type StudioFile = ProjectFile & {
   kind: FileKind;
@@ -24,7 +24,8 @@ export function useFileLibrary() {
   const store = useRef(new Map<string, StudioFile>());
   const [files, setFiles] = useState<StudioFile[]>([]);
   const [unseen, setUnseen] = useState(false);
-  const find = useCallback((name: string) => store.current.get(name), []);
+  const find = useCallback((name: string) =>
+    store.current.get(name) ?? store.current.get(alternateModelName(name)), []);
   const remove = useCallback((name: string) => {
     store.current.delete(name);
     setFiles(Array.from(store.current.values()).reverse());
@@ -40,7 +41,7 @@ export function useFileLibrary() {
   const put = useCallback((file: ProgramFile, source: StudioFile['source']) => {
     let name = checkFileName(file.name);
     const kind = fileKind(name);
-    if (!kind) throw new Error('Choose a CSV, JSON, TXT or Gradflow model file.');
+    if (!kind) throw new Error('Choose a CSV, JSON, TXT or Eidovel model file.');
     const current = store.current;
     if (source === 'snapshot') {
       const duplicate = [...current.values()].find(f => f.source !== 'snapshot' && f.kind === kind && f.text === file.text);
@@ -77,7 +78,7 @@ export type FileLibrary = ReturnType<typeof useFileLibrary>;
 
 export async function uploadFile(file: File, put: FileLibrary['put']) {
   const kind = fileKind(file.name);
-  if (!kind) throw new Error('Choose a CSV, JSON, TXT or Gradflow model file.');
+  if (!kind) throw new Error('Choose a CSV, JSON, TXT or Eidovel model file.');
   if (file.size > fileSizeLimit(kind)) throw new Error(`${file.name} exceeds ${bytes(fileSizeLimit(kind))}.`);
   const buffer = await file.arrayBuffer();
   let text: string;

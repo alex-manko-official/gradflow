@@ -4,14 +4,14 @@ import type { CategoryDef } from './blocks';
 type State = Blockly.serialization.blocks.State;
 const colour = '#70508E';
 const initial = 'Residual';
-const definition = 'gradflow_module_define';
-const call = 'gradflow_module_call';
-const repeat = 'gradflow_module_repeat';
-const scan = 'gradflow_module_scan';
-const width = 'gradflow_module_width';
-const setting = 'gradflow_module_setting';
-const port = 'gradflow_module_port';
-const output = 'gradflow_module_output';
+const definition = 'eidovel_module_define';
+const call = 'eidovel_module_call';
+const repeat = 'eidovel_module_repeat';
+const scan = 'eidovel_module_scan';
+const width = 'eidovel_module_width';
+const setting = 'eidovel_module_setting';
+const port = 'eidovel_module_port';
+const output = 'eidovel_module_output';
 const uses = [call, repeat, scan];
 const connections = ['Node', 'Array'];
 
@@ -55,13 +55,13 @@ export function newModuleBlock(type: string, ws?: Blockly.Workspace): State | un
     return {
       type, fields: { NAME: ws ? nextModuleName(ws) : initial, DEFAULT_WIDTH: 0 },
       inputs: { RESULT: { block: {
-        type: 'gradflow_graph_merge', fields: { OP: 'add' }, inputs: {
+        type: 'eidovel_graph_merge', fields: { OP: 'add' }, inputs: {
           A: input(),
           B: { block: {
-            type: 'gradflow_graph_apply',
+            type: 'eidovel_graph_apply',
             inputs: {
               SOURCE: input(),
-              LAYER: { block: { type: 'gradflow_linear', inputs: { UNITS: { block: { type: width } } } } },
+              LAYER: { block: { type: 'eidovel_linear', inputs: { UNITS: { block: { type: width } } } } },
             },
           } },
         },

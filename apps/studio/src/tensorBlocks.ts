@@ -3,7 +3,7 @@ import type { CategoryDef } from './blocks';
 
 const shapeColour = '#367E80';
 const mathColour = '#487F6C';
-const prefix = 'gradflow_tensor_';
+const prefix = 'eidovel_tensor_';
 
 type Arg = Record<string, unknown>;
 const slot = (name: string, check: string | string[]) => ({ type: 'input_value', name, check });

@@ -42,7 +42,7 @@ describe('non-destructive network edits', () => {
   it('blocks stale edits even when IDs survived an in-place change', () => {
     const state = irisExample();
     const [plan] = readNetworks(state);
-    const layer = plan.nodes.find(n => n.op.type === 'gradflow_linear')!;
+    const layer = plan.nodes.find(n => n.op.type === 'eidovel_linear')!;
     child(layer.op, 'UNITS')!.fields!.NUM = 31;
     const backup = structuredClone(state);
     expect(() => writeNetwork(state, plan)).toThrow(/blocks changed/i);
@@ -108,7 +108,7 @@ describe('non-destructive network edits', () => {
     const state = EXAMPLES.find(e => e.id === 'component-stack')!.workspace();
     const [plan] = readNetworks(state);
     plan.nodes[0].op.inputs = {};
-    for (const node of plan.nodes.filter(n => n.op.type === 'gradflow_component')) {
+    for (const node of plan.nodes.filter(n => n.op.type === 'eidovel_component')) {
       node.op = { ...node.op, fields: { ...node.op.fields, WEIGHTS: 'shared' } };
     }
     expect(checkNetwork(plan).problems.some(p => /same width/.test(p.message))).toBe(true);

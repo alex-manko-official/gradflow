@@ -19,7 +19,7 @@ const patch={ph:2,pw:2,sy:0,sx:0,order:'rows',edge:'strict'} as const;
 
 it('uses the same closed defaults in Blockly, graph checks, model files and Python previews',()=>{
   for(const type of [...Object.keys(visionLabels),...Object.keys(tokenLabels)]){
-    const block={type:'gradflow_'+type,id:'test'};
+    const block={type:'eidovel_'+type,id:'test'};
     const spec=advancedValue(block,(_,fallback)=>fallback);
     expect(parseAdvancedLayer(spec)).toEqual(spec);
     expect(()=>parseAdvancedLayer({...Object(spec),unknown:1})).toThrow(/Unexpected/);
@@ -41,7 +41,7 @@ it('reads row-major pixels per patch, keeping channels together and independent 
     expect(values(y).slice(0,8)).toEqual([0,1,2,3,8,9,10,11]);
     expect(values(apply({type:'unpatchify',...patch,combine:'mean',height:2,width:4},y))).toEqual(values(x));
     const data=createTensor(values(x),x.shape);
-    const read=(name:string,inputs:Record<string,Value>)=>workshopValue({id:'i',type:'gradflow_'+name},(k,d)=>inputs[k]??d) as Tensor;
+    const read=(name:string,inputs:Record<string,Value>)=>workshopValue({id:'i',type:'eidovel_'+name},(k,d)=>inputs[k]??d) as Tensor;
     const tokens=read('image_patches',{DATA:data});
     expect(Array.from(tokens.data)).toEqual(values(y));
     expect(read('image_unpatches',{DATA:tokens,HEIGHT:2,WIDTH:4})).toEqual(data);
@@ -98,7 +98,7 @@ it('preserves prefix tokens, rotates query pairs without rescaling and retains g
 });
 
 it('keeps masked indices, permutations and inverse IDs consistent between reporters and layers',()=>{
-  const read=(MODE:string)=>workshopValue({id:'i',type:'gradflow_patch_mask',fields:{MODE}},
+  const read=(MODE:string)=>workshopValue({id:'i',type:'eidovel_patch_mask',fields:{MODE}},
     (k,d)=>({COUNT:8,KEEP:3,BATCH:2,SEED:11}[k]??d)) as Tensor;
   const ids=read('shuffle'), inverse=read('restore'), retained=read('visible'), mask=read('mask');
   expect(ids.shape).toEqual([2,8]);

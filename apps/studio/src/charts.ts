@@ -1,5 +1,5 @@
 /** Canvas figures share the notebook's typography, axis rules, and hit-testing. */
-import type { ChartSpec } from '@gradflow/core';
+import type { ChartSpec } from '@eidovel/core';
 import { COLORS } from './theme';
 import { architectureLayout } from './visualsArchitecture';
 
@@ -547,7 +547,7 @@ export async function downloadVisual(chart: ChartSpec, metric: Metric): Promise<
   if (!blob) throw new Error('Could not encode the chart as PNG.');
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
-  link.download = (chart.title.replace(/[^\p{L}\p{N}_. -]/gu, '_').slice(0, 90) || 'Gradflow') + '.png';
+  link.download = (chart.title.replace(/[^\p{L}\p{N}_. -]/gu, '_').slice(0, 90) || 'Eidovel') + '.png';
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 5000);
 }

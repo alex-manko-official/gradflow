@@ -221,7 +221,7 @@ describe('trainable tensor operations', () => {
 describe('graph math shapes and gradients', () => {
   it('uses the same defaults and closed configurations in Blockly, preview and file loading', () => {
     for (const type of Object.keys(mathLabels)) {
-      const block = { type: 'gradflow_' + type, id: 'value' };
+      const block = { type: 'eidovel_' + type, id: 'value' };
       const spec = advancedValue(block, (_, fallback) => fallback);
       expect(parseAdvancedLayer(spec)).toEqual(spec);
       expect(() => parseAdvancedLayer({ ...Object(spec), injected: 'ignored' })).toThrow(/Unexpected fields/);

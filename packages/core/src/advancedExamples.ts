@@ -12,7 +12,7 @@ export function program(prefix: string) {
     };
   }
   const op = (type: string, args?: Record<string, AstBlock>, fields?: Record<string, unknown>) =>
-    block('gradflow_' + type, args, fields);
+    block('eidovel_' + type, args, fields);
   const number = (NUM: number) => block('math_number', {}, { NUM });
   const text = (TEXT: string) => block('text', {}, { TEXT });
   const variable = (name: string) => {

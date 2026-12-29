@@ -2,7 +2,7 @@
  * Shapes use channels last and omit the leading batch axis. */
 import * as tf from '@tensorflow/tfjs-core';
 import * as tfl from '@tensorflow/tfjs-layers';
-import { GradflowError, isDictionary, toNumber, type Dictionary, type Value } from './ir';
+import { EidovelError, isDictionary, toNumber, type Dictionary, type Value } from './ir';
 import { checkedSize } from './tensor';
 import { codeOf, parseFormula, runFormula, type FormulaCode } from './formula';
 import type { AstBlock } from './interpreter';
@@ -69,7 +69,7 @@ export function advancedName(l: AdvancedLayer): string {
 }
 
 function ensure(condition: unknown, message: string, hint?: string): asserts condition {
-  if (!condition) throw new GradflowError(message, { hint });
+  if (!condition) throw new EidovelError(message, { hint });
 }
 
 /** Rebuild a canonical object from the whitelist. Unknown config is never forwarded to TF.js. */
@@ -227,7 +227,7 @@ function layout(layer: AdvancedLayer, inputs: number[][]) {
       const heads = l.type === 'multihead_attention' || l.type === 'masked_attention' ? l.heads : 1;
       if(width%heads!==0){
         const valid=Array.from({length:Math.min(width,128)},(_,i)=>i+1).filter(n=>width%n===0);
-        throw new GradflowError('The query width must be divisible by the number of attention heads. Width '+width+' supports '+valid.join(', ')+'.');
+        throw new EidovelError('The query width must be divisible by the number of attention heads. Width '+width+' supports '+valid.join(', ')+'.');
       }
       ensure(steps * key[0] * heads <= 1_000_000, 'Attention needs too many scores. Shorten the sequences or use fewer heads. For images, try larger patches or window attention.');
       if (l.type === 'attention') {
@@ -315,10 +315,10 @@ function attention(q: tf.Tensor, k: tf.Tensor, v: tf.Tensor, heads: number, gate
   return tf.reshape(joined, [batch, length, valueWidth]);
 }
 
-/** Gradflow model files reconstruct these operations from the whitelisted spec.
+/** Eidovel model files reconstruct these operations from the whitelisted spec.
  * Native tfjs checkpoints and arbitrary custom layer deserialization are unused. */
 class SequenceLayer extends tfl.layers.Layer {
-  static className = 'GradflowSequence';
+  static className = 'EidovelSequence';
   private readonly variables = new Map<string, tfl.LayerVariable>();
   private positions?: Float32Array;
 
@@ -444,10 +444,10 @@ export function createAdvancedLayer(layer: AdvancedLayer): tfl.layers.Layer {
   }
 }
 
-const textBlocks = new Set(['gradflow_tokenize', 'gradflow_vocabulary', 'gradflow_encode_tokens', 'gradflow_vocab_size']);
+const textBlocks = new Set(['eidovel_tokenize', 'eidovel_vocabulary', 'eidovel_encode_tokens', 'eidovel_vocab_size']);
 
 export function isAdvancedBlock(type: string): boolean {
-  return textBlocks.has(type) || (type.startsWith('gradflow_') && Object.hasOwn(labels, type.slice('gradflow_'.length)));
+  return textBlocks.has(type) || (type.startsWith('eidovel_') && Object.hasOwn(labels, type.slice('eidovel_'.length)));
 }
 
 type Input = (name: string, fallback?: Value) => Value;
@@ -473,8 +473,8 @@ function vocabulary(value: Value): Dictionary {
 }
 
 function textValue(block: AstBlock, input: Input): Value {
-  if (block.type === 'gradflow_tokenize') return words(input('TEXT'));
-  if (block.type === 'gradflow_vocab_size') return vocabulary(input('VOCABULARY')).size;
+  if (block.type === 'eidovel_tokenize') return words(input('TEXT'));
+  if (block.type === 'eidovel_vocab_size') return vocabulary(input('VOCABULARY')).size;
   const raw = input('TEXTS');
   const rows = Array.isArray(raw) ? raw : [raw];
   ensure(rows.length > 0 && rows.every(s => typeof s === 'string'), 'Use a string or a non-empty list of text samples.');
@@ -483,7 +483,7 @@ function textValue(block: AstBlock, input: Input): Value {
     length += (row as string).length;
     ensure(length <= 4_194_304, 'Use a smaller batch of text samples.');
   }
-  if (block.type === 'gradflow_vocabulary') {
+  if (block.type === 'eidovel_vocabulary') {
     const result: Dictionary = new Map([['<pad>', 0], ['<unk>', 1]]);
     for (const row of rows) for (const token of words(row)) {
       if (result.has(token)) continue;
@@ -518,11 +518,11 @@ export function advancedValue(block: AstBlock, input: Input): Value {
   if (textBlocks.has(block.type)) {
     try { return textValue(block, input); }
     catch (error) {
-      if (error instanceof GradflowError) throw new GradflowError(error.message, { blockId: block.id, hint: error.hint });
+      if (error instanceof EidovelError) throw new EidovelError(error.message, { blockId: block.id, hint: error.hint });
       throw error;
     }
   }
-  const type = block.type.slice('gradflow_'.length);
+  const type = block.type.slice('eidovel_'.length);
   if (Object.hasOwn(mathLabels, type)) return mathValue(block, input);
   if (Object.hasOwn(spatialLabels, type)) return spatialValue(block, input);
   const number = (key: string) => toNumber(input(key, defaults(type, key)), block.id, key.toLowerCase());
@@ -549,16 +549,16 @@ export function advancedValue(block: AstBlock, input: Input): Value {
   try {
     return parseAdvancedLayer(spec);
   } catch (error) {
-    if (error instanceof GradflowError) throw new GradflowError(error.message, { blockId: block.id, hint: error.hint });
+    if (error instanceof EidovelError) throw new EidovelError(error.message, { blockId: block.id, hint: error.hint });
     throw error;
   }
 }
 
-/** Some PyTorch modules require adapters to preserve Gradflow's channels-last
+/** Some PyTorch modules require adapters to preserve Eidovel's channels-last
  * ordering, return only the chosen sequence output, or pass Q/K/V separately. */
 export function advancedPython(block: AstBlock, expr: (b: AstBlock | null) => string): string | undefined {
   if (!isAdvancedBlock(block.type)) return undefined;
-  const type = block.type.slice('gradflow_'.length);
+  const type = block.type.slice('eidovel_'.length);
   if (Object.hasOwn(mathLabels, type)) return mathPython(block, expr);
   if (Object.hasOwn(spatialLabels, type)) return spatialPython(block, expr);
   const arg = (key: string) => {

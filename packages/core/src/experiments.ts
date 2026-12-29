@@ -1,7 +1,7 @@
 import { WorkspaceRunner, type AstBlock, type WorkspaceState, type InspectionEvent } from './interpreter';
 import { child, readNetworks } from './blueprint';
 import { checkNetwork } from './networkCheck';
-import { GradflowError, isModel, type Model, type Report } from './ir';
+import { EidovelError, isModel, type Model, type Report } from './ir';
 import { acceptsFile, type ProgramFile } from './files';
 import { serializeModel } from './modelFile';
 import { inspectModel } from './network';
@@ -35,13 +35,13 @@ function walk(state: WorkspaceState, visit: (option: SweepParameter, literal: As
       if (field.type !== 'math_number') continue;
       const value = Number(field.fields?.NUM);
       if (!Number.isFinite(value)) continue;
-      if (b.type === 'gradflow_dimension' && b.fields?.MODE === 'value' && key === 'A') {
+      if (b.type === 'eidovel_dimension' && b.fields?.MODE === 'value' && key === 'A') {
         const name = String(b.fields.NAME);
         visit({ id: 'size:' + name, label: name, value }, field);
-      } else if (b.type === 'gradflow_module_setting' && key === 'DEFAULT') {
+      } else if (b.type === 'eidovel_module_setting' && key === 'DEFAULT') {
         visit({ id: b.id + ':' + key, label: String(b.fields?.KEY) + ' · module default', value }, field);
-      } else if (Object.hasOwn(labels, key) && b.type.startsWith('gradflow_')) {
-        const base = labels[key] + ' · ' + b.type.slice(9).replaceAll('_', ' ');
+      } else if (Object.hasOwn(labels, key) && b.type.startsWith('eidovel_')) {
+        const base = labels[key] + ' · ' + b.type.slice('eidovel_'.length).replaceAll('_', ' ');
         const index = (names.get(base) ?? 0) + 1;
         names.set(base, index);
         visit({ id: b.id + ':' + key, label: base + (index > 1 ? ' ' + index : ''), value }, field);
@@ -60,10 +60,10 @@ export function sweepGrid(axes: SweepAxis[]) {
   const used = new Set<string>();
   let grid: SweepPoint[] = [{}];
   for (const { id, values } of axes) {
-    if (!id || used.has(id)) throw new GradflowError('Choose a different setting for each row.');
-    if (!values.length || !values.every(Number.isFinite)) throw new GradflowError('Enter numbers separated by commas.');
+    if (!id || used.has(id)) throw new EidovelError('Choose a different setting for each row.');
+    if (!values.length || !values.every(Number.isFinite)) throw new EidovelError('Enter numbers separated by commas.');
     const unique = [...new Set(values)];
-    if (grid.length * unique.length > sweepLimit) throw new GradflowError('Keep the grid to ' + sweepLimit + ' runs or fewer.');
+    if (grid.length * unique.length > sweepLimit) throw new EidovelError('Keep the grid to ' + sweepLimit + ' runs or fewer.');
     grid = grid.flatMap(point => unique.map(v => ({ ...point, [id]: v })));
     used.add(id);
   }
@@ -75,15 +75,15 @@ export function experimentWorkspace(source: WorkspaceState, point: SweepPoint) {
   const missing = new Set(Object.keys(point));
   walk(state, ({ id }, block) => {
     if (!Object.hasOwn(point, id)) return;
-    if (!Number.isFinite(point[id])) throw new GradflowError('Enter a finite number for each setting.');
+    if (!Number.isFinite(point[id])) throw new EidovelError('Enter a finite number for each setting.');
     block.fields = { ...block.fields, NUM: point[id] };
     missing.delete(id);
   });
-  if (missing.size) throw new GradflowError('This setting changed. Choose a setting from the current program.');
+  if (missing.size) throw new EidovelError('This setting changed. Choose a setting from the current program.');
   for (const plan of readNetworks(state)) {
     if (plan.locked) continue;
     const problem = checkNetwork(plan).problems[0];
-    if (problem) throw new GradflowError(problem.message, { hint: problem.hint });
+    if (problem) throw new EidovelError(problem.message, { hint: problem.hint });
   }
   return state;
 }
@@ -153,13 +153,13 @@ export async function runCandidate(opts: SweepOptions) {
   if (signal.aborted) return;
   const local = new Map(opts.files.map(f => [f.name, f]));
   const measurement = measureRun(title, state, opts.publish, opts.settings, splitSeed);
-  let error: GradflowError | undefined;
-  const interactive = async () => { throw new GradflowError('This program needs interactive input. Run it in Studio instead.'); };
+  let error: EidovelError | undefined;
+  const interactive = async () => { throw new EidovelError('This program needs interactive input. Run it in Studio instead.'); };
   const runner = new WorkspaceRunner(state, {
     onInspect: measurement.inspect, onProgress: opts.progress, splitSeed, onInput: interactive, onImages: interactive,
     onReadFile: async request => {
       const file = local.get(request.name);
-      if (!file || !acceptsFile(request, file.name)) throw new GradflowError('Use a named file available in Files before starting a sweep.');
+      if (!file || !acceptsFile(request, file.name)) throw new EidovelError('Use a named file available in Files before starting a sweep.');
       return file;
     },
     onWriteFile: file => { local.set(file.name, file); },
@@ -169,7 +169,7 @@ export async function runCandidate(opts: SweepOptions) {
     await runner.run();
     if (signal.aborted) return;
     if (error) throw error;
-    if (!runner.models.size) throw new GradflowError('Connect a Train block to collect an experiment.');
+    if (!runner.models.size) throw new EidovelError('Connect a Train block to collect an experiment.');
     const names = new Map([...runner.context.globals].flatMap(([name, v]) => isModel(v) ? [[v, name] as const] : []));
     for (const model of runner.models) {
       if (signal.aborted) return;

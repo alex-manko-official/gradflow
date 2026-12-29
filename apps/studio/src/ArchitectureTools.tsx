@@ -1,7 +1,7 @@
 import {useMemo,useState, type ReactNode} from 'react';
 import {expandedNetwork,axisNames,adjustAxes,insertAxis,renameAxes,estimateNetwork,linkedSizes,updateSize,
   dimensionModes,sizeTerm,sizeExpression,calculateSize,child,blockScalar,diagramId,setArg,literal,
-  checkNetwork,nodeName,replaceLayer, type AxisOp,type NetworkPlan,type NetworkNode,type NetworkCheck,type DimensionMode} from '@gradflow/core';
+  checkNetwork,nodeName,replaceLayer, type AxisOp,type NetworkPlan,type NetworkNode,type NetworkCheck,type DimensionMode} from '@eidovel/core';
 import './architecture.css';
 
 export function ToolDialog({title,close,children}:{title:string;close:()=>void;children:ReactNode}){
@@ -53,7 +53,7 @@ export function AxisEditor({plan,node,shape,done,close}:{plan:NetworkPlan;node:N
 
 export function SizeEditor({plan,node,field,done,close}:{plan:NetworkPlan;node:NetworkNode;field:string;done:(p:NetworkPlan)=>void;close:()=>void}){
   const current=child(node.op,field), terms=linkedSizes(plan);
-  const expr=current?.type==='gradflow_dimension'?current:null;
+  const expr=current?.type==='eidovel_dimension'?current:null;
   const left=expr?.fields?.MODE==='value'?expr:child(expr,'A');
   const right=child(expr,'B');
   const [mode,pick]=useState<DimensionMode>((expr?.fields?.MODE as DimensionMode)??'value');

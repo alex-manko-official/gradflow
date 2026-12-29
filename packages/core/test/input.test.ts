@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { parseInput, type InputRequest, type InputType } from '../src/input';
 import { WorkspaceRunner, type AstBlock } from '../src/interpreter';
-import { GradflowError, StopSignal, type Value } from '../src/ir';
+import { EidovelError, StopSignal, type Value } from '../src/ir';
 import { summaryExample } from '../src/examples';
 import { workspaceToPython } from '../src/python';
 
@@ -23,7 +23,7 @@ describe('terminal replies', () => {
       ['integer', '1.2'], ['number', ' '], ['number', '1e999'], ['boolean', 'maybe'],
       ['list', ''], ['list', '1,,3'], ['list', '[1,'], ['list', '[{"x":1}]'],
     ];
-    for (const [type, text] of invalid) expect(() => parseInput(text, type)).toThrow(GradflowError);
+    for (const [type, text] of invalid) expect(() => parseInput(text, type)).toThrow(EidovelError);
   });
 });
 
@@ -74,7 +74,7 @@ describe('interactive programs', () => {
     const state = summaryExample();
     const start = state.blocks!.blocks![0];
     const ask = start.next!.block;
-    const clear: AstBlock = { type: 'gradflow_clear_terminal', id: 'clear', next: start.next };
+    const clear: AstBlock = { type: 'eidovel_clear_terminal', id: 'clear', next: start.next };
     start.next = { block: clear };
     const onClear = vi.fn(), onError = vi.fn();
     await new WorkspaceRunner(state, { onClear, onError }, control).run();

@@ -3,13 +3,14 @@
  * An optional trainingState ties optimizer slots to a specific fitted epoch.
  * No TF.js topology or external URIs are loaded.
  */
+import { canonicalFormat } from './compatibility';
 import type { LayersModel } from '@tensorflow/tfjs-layers';
 import { installOptimizer, optimizerShapes, optimizerState } from './optimizerState';
 import { manualState, restoreManualState } from './manual';
 import { decodeFrozen, encodeFrozen, validateFrozen } from './freeze';
 import { MAX_HISTORY_EPOCHS, monitors, type Schedule, type TrainingPlan } from './training';
 import {
-  ACTIVATIONS, LOSSES, OPTIMIZERS, GradflowError, isModel,
+  ACTIVATIONS, LOSSES, OPTIMIZERS, EidovelError, isModel,
   type Activation, type ActivationName, type CompileSpec, type LayerSpec,
   type LossName, type Model, type OptimizerName,
 } from './ir';
@@ -33,22 +34,22 @@ const MAX_RANK = 5;
 const MAX_ACTIVATIONS = 1_000_000;
 const MAX_MULTIPLIES = 50_000_000;
 const ENCODING = 'base64-f32le';
-type Format = 'gradflow.model' | 'gradflow.weights';
+type Format = 'eidovel.model' | 'eidovel.weights';
 type Json = Record<string, unknown>;
 type WeightInfo = Omit<ModelWeight, 'values'>;
 
 function check(ok: unknown, message: string): asserts ok {
-  if (!ok) throw new GradflowError(message);
+  if (!ok) throw new EidovelError(message);
 }
 
 function object(value: unknown): Json {
-  check(value && typeof value === 'object' && !Array.isArray(value), 'Expected a JSON object in the Gradflow file.');
+  check(value && typeof value === 'object' && !Array.isArray(value), 'Expected a JSON object in the Eidovel file.');
   return value as Json;
 }
 
 function fields(data: Json, ...names: string[]) {
   check(Object.keys(data).length === names.length && names.every(k => Object.hasOwn(data, k)),
-    'Missing or unexpected fields in the Gradflow file.');
+    'Missing or unexpected fields in the Eidovel file.');
 }
 
 function dimension(value: unknown, max = MAX_WIDTH): number {
@@ -95,7 +96,7 @@ function layersOf(value: unknown): LayerSpec[] {
         return { type: 'merge', op: l.op as Extract<LayerSpec, {type:'merge'}>['op'], axis: l.axis };
       default:
         if (isAdvancedLayer(l)) return parseAdvancedLayer(l);
-        throw new GradflowError('Unsupported layer in the Gradflow model file.');
+        throw new EidovelError('Unsupported layer in the Eidovel model file.');
     }
   });
 }
@@ -242,7 +243,7 @@ function decode(data: unknown, info: WeightInfo): Float32Array {
     try {
       raw = atob(chunk);
     } catch {
-      throw new GradflowError('Invalid base64 weight data.');
+      throw new EidovelError('Invalid base64 weight data.');
     }
     check(btoa(raw) === chunk && raw.length % 4 === 0, 'Invalid base64 weight padding.');
     for (let j = 0; j < raw.length; j += 4) {
@@ -265,15 +266,15 @@ function checkWeight(value: unknown, info: WeightInfo) {
 
 function checkFileSize(text: string) {
   check(typeof text === 'string' && text.length <= MODEL_FILE_MAX_BYTES &&
-    new TextEncoder().encode(text).length <= MODEL_FILE_MAX_BYTES, 'A Gradflow model file may be at most 32 MiB.');
+    new TextEncoder().encode(text).length <= MODEL_FILE_MAX_BYTES, 'A Eidovel model file may be at most 32 MiB.');
 }
 
 function explain(error: unknown, blockId?: string): never {
-  if (error instanceof GradflowError) {
-    throw new GradflowError(error.message, { blockId: blockId ?? error.blockId, hint: error.hint });
+  if (error instanceof EidovelError) {
+    throw new EidovelError(error.message, { blockId: blockId ?? error.blockId, hint: error.hint });
   }
-  throw new GradflowError('Could not process the Gradflow model file.', {
-    blockId, hint: 'Use an intact model or weights file saved by Gradflow.',
+  throw new EidovelError('Could not process the Eidovel model file.', {
+    blockId, hint: 'Use an intact model or weights file saved by Eidovel.',
   });
 }
 
@@ -442,7 +443,7 @@ async function save(model: Model, format: Format, blockId?: string): Promise<str
       checkWeight(tensors[i], info);
       return { ...info, data: encode(tensors[i]) };
     });
-    const details = format === 'gradflow.model' ? { layers, compile, frozen: encodeFrozen(model),
+    const details = format === 'eidovel.model' ? { layers, compile, frozen: encodeFrozen(model),
       layerIds: model.layerIds?.some(Boolean) ? model.layerIds : undefined,
       layerSteps: model.graph && model.layerSteps?.some(Boolean) ? model.layerSteps : undefined,
       warmStart: model.warmStart || undefined }
@@ -454,11 +455,11 @@ async function save(model: Model, format: Format, blockId?: string): Promise<str
       inputShape: model.inputShape ?? [meta.inputDim], graph: model.graph ?? null,
       headClasses: model.headClasses ?? null, objectives: compile.headLosses ?? [compile.loss],
     } : {};
-    const trainingState = format === 'gradflow.model' && model.history && model.trainedEpoch
+    const trainingState = format === 'eidovel.model' && model.history && model.trainedEpoch
       ? await saveTraining(model) : undefined;
-    const saved = format === 'gradflow.model' ? manualState(model) : undefined;
+    const saved = format === 'eidovel.model' ? manualState(model) : undefined;
     const customStep = saved?.state ? { step: saved.step, slots: encodeSlots(saved.state) } : undefined;
-    const optimizerStep = format === 'gradflow.model' && !trainingState && (model.native as LayersModel).optimizer.iterations
+    const optimizerStep = format === 'eidovel.model' && !trainingState && (model.native as LayersModel).optimizer.iterations
       ? await saveOptimizer(model) : undefined;
     const text = JSON.stringify({ format, version: extended ? 2 : 1, encoding: ENCODING,
       ...meta, ...topology, ...details, weights, trainingState, customStep, optimizerStep });
@@ -490,20 +491,20 @@ function parseFile(text: string, format: Format): Json {
   try {
     value = JSON.parse(text);
   } catch {
-    throw new GradflowError('This is not valid JSON.');
+    throw new EidovelError('This is not valid JSON.');
   }
   const file = object(value);
-  check(file.format === format, `Choose a .${format}.json file.`);
-  check(file.version === 1 || file.version === 2, 'Unsupported Gradflow model file version.');
+  check(canonicalFormat(file.format) === format, `Choose a .${format}.json file.`);
+  check(file.version === 1 || file.version === 2, 'Unsupported Eidovel model file version.');
   check(file.encoding === ENCODING, 'Unsupported model weight encoding.');
-  const details = format === 'gradflow.model' ? ['layers', 'compile'] : ['signature', 'task'];
-  if (format === 'gradflow.model' && file.layerIds !== undefined) details.push('layerIds');
-  if (format === 'gradflow.model' && file.version === 2 && file.layerSteps !== undefined) details.push('layerSteps');
-  if (format === 'gradflow.model' && file.warmStart !== undefined) details.push('warmStart');
-  if (format === 'gradflow.model' && file.trainingState !== undefined) details.push('trainingState');
-  if (format === 'gradflow.model' && file.frozen !== undefined) details.push('frozen');
-  if (format === 'gradflow.model' && file.customStep !== undefined) details.push('customStep');
-  if (format === 'gradflow.model' && file.optimizerStep !== undefined && file.trainingState === undefined) details.push('optimizerStep');
+  const details = format === 'eidovel.model' ? ['layers', 'compile'] : ['signature', 'task'];
+  if (format === 'eidovel.model' && file.layerIds !== undefined) details.push('layerIds');
+  if (format === 'eidovel.model' && file.version === 2 && file.layerSteps !== undefined) details.push('layerSteps');
+  if (format === 'eidovel.model' && file.warmStart !== undefined) details.push('warmStart');
+  if (format === 'eidovel.model' && file.trainingState !== undefined) details.push('trainingState');
+  if (format === 'eidovel.model' && file.frozen !== undefined) details.push('frozen');
+  if (format === 'eidovel.model' && file.customStep !== undefined) details.push('customStep');
+  if (format === 'eidovel.model' && file.optimizerStep !== undefined && file.trainingState === undefined) details.push('optimizerStep');
   if (file.version === 2) details.push('inputShape', 'graph', 'headClasses', 'objectives');
   if (file.version === 2 && file.weightLinks !== undefined) details.push('weightLinks');
   fields(file, 'format', 'version', 'encoding', 'inputDim', 'featureNames', 'classNames', ...details, 'weights');
@@ -523,7 +524,7 @@ function checkTarget(target: Model, candidate: Model, file: Json) {
 async function restore(text: string, format: Format, target?: Model, blockId?: string): Promise<Model> {
   const candidate = newModel();
   try {
-    if (format === 'gradflow.weights') {
+    if (format === 'eidovel.weights') {
       check(isModel(target) && target.compile && (target.status === 'compiled' || target.status === 'trained'),
         'Compile a model before loading its weights.');
     }
@@ -626,17 +627,17 @@ async function restore(text: string, format: Format, target?: Model, blockId?: s
 }
 
 export function serializeModel(model: Model, blockId?: string): Promise<string> {
-  return save(model, 'gradflow.model', blockId);
+  return save(model, 'eidovel.model', blockId);
 }
 
 export async function restoreModel(text: string, blockId?: string): Promise<Model> {
-  return restore(text, 'gradflow.model', undefined, blockId);
+  return restore(text, 'eidovel.model', undefined, blockId);
 }
 
 export function serializeWeights(model: Model, blockId?: string): Promise<string> {
-  return save(model, 'gradflow.weights', blockId);
+  return save(model, 'eidovel.weights', blockId);
 }
 
 export async function restoreWeights(model: Model, text: string, blockId?: string): Promise<Model> {
-  return restore(text, 'gradflow.weights', model, blockId);
+  return restore(text, 'eidovel.weights', model, blockId);
 }

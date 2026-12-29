@@ -1,12 +1,12 @@
 import { blockScalar, child, diagramId, makeOp, moduleSettings, opKey, setArg, type AstBlock,
-  type NetworkNode, type NodeInfo } from '@gradflow/core';
+  type NetworkNode, type NodeInfo } from '@eidovel/core';
 import { shapeText } from './NetworkCanvas';
 
 function readSettings(op:AstBlock) {
   const block=child(op,'SETTINGS');
   const settings=new Map<string,number>();
   if(!block)return settings;
-  if(block.type!=='gradflow_dict')return;
+  if(block.type!=='eidovel_dict')return;
   for(const key of Object.keys(block.inputs??{}).filter(k=>k.startsWith('KEY'))){
     const value=child(block,'VALUE'+key.slice(3)),name=child(block,key);
     if(value?.type!=='math_number'||name?.type!=='text')return;
@@ -54,7 +54,7 @@ export default function ModuleProperties({node,def,info,modify,selectOutput,disa
     }
     if(!enable||state)ports.slice(1).forEach((_,i)=>sources.push(!scan||initial?parents[i+1]??'':''));
     if(enable&&keep)sources.push(mask?parents.at(-1)!:'');
-    modify({...node,portNames,parents:sources,op:{...op,inputs,fields,type:enable?'gradflow_module_scan':'gradflow_module_call'}});
+    modify({...node,portNames,parents:sources,op:{...op,inputs,fields,type:enable?'eidovel_module_scan':'eidovel_module_call'}});
   }
   return <>
     {ports.length>=2&&<label>Scan over time<input type="checkbox" checked={scan} disabled={disabled}

@@ -1,4 +1,5 @@
-import { GradflowError, isDictionary, isModel, isReport, isTable, type Model, type Value } from './ir';
+import { canonicalFormat, upgradeBlockTypes } from './compatibility';
+import { EidovelError, isDictionary, isModel, isReport, isTable, type Model, type Value } from './ir';
 import { checkFileName, fileKind, fileSizeLimit, type ProgramFile } from './files';
 import { exportDataFile } from './dataFiles';
 import { serializeModel } from './modelFile';
@@ -10,7 +11,7 @@ export const PROJECT_FILE_BYTES = 96 * 1024 * 1024;
 export const PROJECT_MAX_BYTES = 208 * 1024 * 1024;
 export type ProjectFile = ProgramFile & { source: 'upload' | 'result' | 'example' | 'snapshot' };
 export interface Project {
-  format: 'gradflow-project';
+  format: 'eidovel-project';
   version: 1 | 2;
   name: string;
   state: WorkspaceState;
@@ -19,7 +20,7 @@ export interface Project {
 
 const bytes = (text: string) => new TextEncoder().encode(text).byteLength;
 function check(condition: unknown, message: string): asserts condition {
-  if (!condition) throw new GradflowError(message);
+  if (!condition) throw new EidovelError(message);
 }
 function checkedFiles(files: unknown): ProjectFile[] {
   check(Array.isArray(files) && files.length <= PROJECT_FILES, 'A project supports up to 100 files.');
@@ -45,8 +46,8 @@ function checkedFiles(files: unknown): ProjectFile[] {
  */
 export function serializeProject(name: string, state: WorkspaceState, files: readonly ProjectFile[] = []): string {
   const value: Project = files.length
-    ? { format: 'gradflow-project', version: 2, name, state, files: checkedFiles(files) }
-    : { format: 'gradflow-project', version: 1, name, state };
+    ? { format: 'eidovel-project', version: 2, name, state, files: checkedFiles(files) }
+    : { format: 'eidovel-project', version: 1, name, state };
   const text = JSON.stringify(value, null, files.length ? undefined : 2);
   check(bytes(text) <= PROJECT_MAX_BYTES, 'Project exceeds 208 MiB. Remove large files and export again.');
   return text;
@@ -56,14 +57,15 @@ export function parseProject(text: string): Project {
   check(bytes(text) <= PROJECT_MAX_BYTES, 'Project exceeds 208 MiB.');
   let value: Project;
   try { value = JSON.parse(text); }
-  catch { throw new GradflowError('Choose a valid Gradflow project JSON file.'); }
-  check(value?.format === 'gradflow-project' && (value.version === 1 || value.version === 2),
-    'Unsupported Gradflow project format.');
+  catch { throw new EidovelError('Choose a valid Eidovel project JSON file.'); }
+  check(canonicalFormat(value?.format) === 'eidovel-project' && (value.version === 1 || value.version === 2),
+    'Unsupported Eidovel project format.');
   const { state, version } = value;
   check(state && typeof state === 'object' && !Array.isArray(state) &&
     (!state.blocks || Array.isArray(state.blocks.blocks)), 'Invalid project workspace.');
+  upgradeBlockTypes(state.blocks?.blocks);
   const name = typeof value.name === 'string' ? value.name : 'Imported program';
-  const base = { format: 'gradflow-project' as const, name, state, version };
+  const base = { format: 'eidovel-project' as const, name, state, version };
   return version === 1 ? base : { ...base, files: checkedFiles(value.files) };
 }
 
@@ -86,7 +88,7 @@ export async function collectProjectFiles(
       if (value.status !== 'trained' || !value.native) return;
     } else if (!isDictionary(value) && !isTable(value) && !isReport(value)) return;
     seen.add(value);
-    const ext = isModel(value) ? '.gradflow.model.json' : isDictionary(value) ? '.json' : '.csv';
+    const ext = isModel(value) ? '.eidovel.model.json' : isDictionary(value) ? '.json' : '.csv';
     const stem = label.trim().replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').slice(0, 100) || 'value';
     let name = stem + ext;
     for (let i = 2; names.has(name); i++) name = stem + '-' + i + ext;

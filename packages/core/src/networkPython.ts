@@ -14,7 +14,7 @@ function child(block: AstBlock, key: string): AstBlock | null {
 }
 
 function optimizerCode(block: AstBlock, expr: Expr, params: string): string {
-  const name = block.type.slice('gradflow_optimizer_'.length) as OptimizerName;
+  const name = block.type.slice('eidovel_optimizer_'.length) as OptimizerName;
   const lr = child(block, 'LR');
   return `optim.${OPTIMIZERS[name]}(${params}, lr=${lr ? expr(lr) : '0.01'}${name === 'adamw' ? ', weight_decay=0.01' : ''})`;
 }
@@ -45,29 +45,29 @@ function sequential(block: AstBlock, expr: Expr): string {
     if (!layer) {
       parts.push('None');
       width = undefined;
-    } else if (layer.type === 'gradflow_linear' || layer.type === 'gradflow_dense') {
+    } else if (layer.type === 'eidovel_linear' || layer.type === 'eidovel_dense') {
       const units = child(layer, 'UNITS');
       const size = units ? expr(units) : '8';
       parts.push(width ? `nn.Linear(${width}, ${size})` : `nn.LazyLinear(${size})`);
-      if (layer.type === 'gradflow_dense' && i < count - 1) {
+      if (layer.type === 'eidovel_dense' && i < count - 1) {
         const act = String(layer.fields?.ACTIVATION ?? 'relu') as ActivationName;
         if (Object.hasOwn(ACTIVATIONS, act)) parts.push(activationCode(act));
       }
       // Reusing a computed input (e.g. random integer) would evaluate it twice.
       width = !units || units.type === 'math_number' ? size : undefined;
-    } else if (layer.type === 'gradflow_batchnorm' && width) {
+    } else if (layer.type === 'eidovel_batchnorm' && width) {
       parts.push(`nn.BatchNorm1d(${width})`);
     } else {
       parts.push(networkExpression(layer, expr) ?? expr(layer));
-      if (['gradflow_reshape', 'gradflow_flatten', 'variables_get', 'gradflow_component'].includes(layer.type)) width = undefined;
+      if (['eidovel_reshape', 'eidovel_flatten', 'variables_get', 'eidovel_component'].includes(layer.type)) width = undefined;
     }
   }
   return parts.length === 0 ? 'nn.Sequential()' : `nn.Sequential(\n    ${parts.join(',\n    ')},\n)`;
 }
 
 export function networkExpression(block: AstBlock, expr: Expr): string | undefined {
-  if (!block.type.startsWith('gradflow_')) return undefined;
-  const key = block.type.slice('gradflow_'.length);
+  if (!block.type.startsWith('eidovel_')) return undefined;
+  const key = block.type.slice('eidovel_'.length);
   if (Object.hasOwn(ACTIVATIONS, key)) return activationCode(key as ActivationName);
   if (key.startsWith('optimizer_') && Object.hasOwn(OPTIMIZERS, key.slice(10))) {
     return 'lambda params: ' + optimizerCode(block, expr, 'params');
@@ -106,9 +106,9 @@ export function networkCompile(block: AstBlock, expr: Expr, output?: Output): st
   const optimizer = child(block, 'OPTIMIZER');
   const loss = child(block, 'LOSS');
   const params = model + '.parameters()';
-  const opt = optimizer?.type.startsWith('gradflow_optimizer_')
+  const opt = optimizer?.type.startsWith('eidovel_optimizer_')
     ? optimizerCode(optimizer, expr, params) : `${expr(optimizer)}(${params})`;
-  const fn = loss?.type.startsWith('gradflow_loss_') && loss.type !== 'gradflow_loss_custom'
-    ? lossCode(loss.type.slice('gradflow_loss_'.length) as LossName, output) : expr(loss);
+  const fn = loss?.type.startsWith('eidovel_loss_') && loss.type !== 'eidovel_loss_custom'
+    ? lossCode(loss.type.slice('eidovel_loss_'.length) as LossName, output) : expr(loss);
   return [`optimizer = ${opt}`, `loss_fn = ${fn}`];
 }

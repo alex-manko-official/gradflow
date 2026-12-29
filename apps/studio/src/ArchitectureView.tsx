@@ -1,5 +1,5 @@
 import {useMemo,useState} from 'react';
-import {checkNetwork,collapseGroups,expandedNetwork, type NetworkPlan,type WorkspaceState} from '@gradflow/core';
+import {checkNetwork,collapseGroups,expandedNetwork, type NetworkPlan,type WorkspaceState} from '@eidovel/core';
 import {NetworkCanvas,shapeText,tens} from './NetworkCanvas';
 
 export function ArchitectureView({state,plan,close,apply}:{state:WorkspaceState;plan:NetworkPlan;close:()=>void;apply:(next:NetworkPlan)=>void}){

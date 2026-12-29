@@ -63,7 +63,7 @@ it('retains the identity at zero residual strength and counts shared weights onc
   const call=plan.nodes.find(n=>opKey(n)==='module_call')!;
   src.op=setArg(src.op,'SHAPE',{type:'math_number',id:'w',fields:{NUM:16}});
   call.parents=[src.id];
-  call.op=setArg({...call.op,type:'gradflow_module_repeat'},'TIMES',{type:'math_number',id:'t',fields:{NUM:3}});
+  call.op=setArg({...call.op,type:'eidovel_module_repeat'},'TIMES',{type:'math_number',id:'t',fields:{NUM:3}});
   const repeated={...plan,nodes:[src,call],outputs:[call.id],train:undefined,losses:undefined};
   expect(checkNetwork(repeated).params).toBe(1632);
   call.op.fields!.WEIGHTS='shared';

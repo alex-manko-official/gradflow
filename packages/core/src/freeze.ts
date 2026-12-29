@@ -1,7 +1,7 @@
 import * as tf from '@tensorflow/tfjs-core';
 import type { LayersModel } from '@tensorflow/tfjs-layers';
 import { weightSlots } from './engine';
-import { GradflowError, type Model } from './ir';
+import { EidovelError, type Model } from './ir';
 import { connections, networkLayers } from './nativeNetwork';
 
 type Mask = Record<string, number[]>;
@@ -9,7 +9,7 @@ type Slots = ReturnType<typeof weightSlots>;
 const MAX_ELEMENTS = 5_000_000;
 const MAX_SLOTS = 4096;
 function check(ok: unknown, detail: string): asserts ok {
-  if (!ok) throw new GradflowError('Invalid frozen parameters. ' + detail);
+  if (!ok) throw new EidovelError('Invalid frozen parameters. ' + detail);
 }
 
 function checkMask(mask: Mask | undefined, slots?: Slots) {
@@ -220,7 +220,7 @@ export function decodeFrozen(model: Model, raw: unknown): void {
     check(typeof encoded === 'string' && encoded.length === Math.ceil(bytes / 3) * 4, 'Invalid mask size.');
     let data: string;
     try { data = atob(encoded); }
-    catch { throw new GradflowError('Invalid frozen parameter encoding.'); }
+    catch { throw new EidovelError('Invalid frozen parameter encoding.'); }
     check(data.length === bytes && btoa(data) === encoded, 'Invalid mask encoding.');
     const indices: number[] = [];
     for (let i = 0; i < data.length; i++) {

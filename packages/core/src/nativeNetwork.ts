@@ -2,7 +2,7 @@ import * as tf from '@tensorflow/tfjs-core';
 import * as tfl from '@tensorflow/tfjs-layers';
 import { createAdvancedLayer, isAdvancedLayer } from './advancedLayers';
 import { asArray, inferLayer, type Batches } from './graph';
-import { GradflowError, type LayerSpec, type Model, type Tensor, type Value } from './ir';
+import { EidovelError, type LayerSpec, type Model, type Tensor, type Value } from './ir';
 import { checkedSize, createTensor } from './tensor';
 import { weightLinks, checkWeightLink } from './components';
 
@@ -80,7 +80,7 @@ export function wireModel(model: Model, classes: number, blockId?: string): tfl.
       parameters += spec.type === 'op_parameter' ? checkedSize(shape, id) : params;
     }
     if (checkedSize(shape, id) > 1_000_000 || parameters > 5_000_000) {
-      throw new GradflowError('This network is too large for the browser. Reduce the layer width or input size.', { blockId: id });
+      throw new EidovelError('This network is too large for the browser. Reduce the layer width or input size.', { blockId: id });
     }
     shapes.push(shape);
   });
@@ -91,18 +91,18 @@ export function wireModel(model: Model, classes: number, blockId?: string): tfl.
     const last = specs[index];
     const activation = outputActivation(last);
     if (loss === 'crossentropy' && last.type === 'op_softmax' && last.axis !== -1 && last.axis !== result.length - 1) {
-      throw new GradflowError('CrossEntropy needs Softmax along the last axis (−1).', { blockId: model.layerIds?.[index] ?? blockId });
+      throw new EidovelError('CrossEntropy needs Softmax along the last axis (−1).', { blockId: model.layerIds?.[index] ?? blockId });
     }
     if (activation && ((loss === 'bce' && activation !== 'sigmoid') ||
         (loss === 'crossentropy' && activation !== 'softmax'))) {
-      throw new GradflowError('Output ' + (i + 1) + ' needs logits or a final ' + (loss === 'bce' ? 'Sigmoid.' : 'Softmax.'), {
+      throw new EidovelError('Output ' + (i + 1) + ' needs logits or a final ' + (loss === 'bce' ? 'Sigmoid.' : 'Softmax.'), {
         blockId: model.layerIds?.[index] ?? blockId,
         hint: 'Use the Dense output directly or change the final activation.',
       });
     }
     const classification = loss === 'bce' || loss === 'crossentropy';
     if (classification ? result.at(-1) !== width : !model.graph && (result.length !== 1 || result[0] !== width)) {
-      throw new GradflowError('Output ' + (i + 1) + ' needs [' + width + '], got [' + result + '].', {
+      throw new EidovelError('Output ' + (i + 1) + ' needs [' + width + '], got [' + result + '].', {
         blockId: model.layerIds?.[index] ?? blockId, hint: 'Use Flatten or global pooling before the final Dense layer.',
       });
     }
@@ -135,23 +135,23 @@ export function wireModel(model: Model, classes: number, blockId?: string): tfl.
     for (const layer of built) {
       try { layer.dispose(); } catch { /* not yet built */ }
     }
-    throw new GradflowError('Could not connect layer ' + built.length + '. ' + (e as Error).message,
+    throw new EidovelError('Could not connect layer ' + built.length + '. ' + (e as Error).message,
       { blockId: model.layerIds?.[built.length - 1] ?? blockId });
   }
 }
 
 export function checkBatches(model: Model, xs: Tensor[], id?: string) {
   const { inputs, parents } = connections(model);
-  if (inputs.length !== xs.length) throw new GradflowError('This model needs ' + inputs.length + ' input tensors in order.', { blockId: id });
+  if (inputs.length !== xs.length) throw new EidovelError('This model needs ' + inputs.length + ' input tensors in order.', { blockId: id });
   for (const [i, x] of xs.entries()) {
     if (x.shape[0] !== xs[0].shape[0] || !x.shape[0] || !x.data.every(Number.isFinite)) {
-      throw new GradflowError('Use the same nonzero batch size and finite numbers in each input.', { blockId: id });
+      throw new EidovelError('Use the same nonzero batch size and finite numbers in each input.', { blockId: id });
     }
     if (x.shape.slice(1).join() !== inputs[i].join()) {
       if (inputs[i].length === 1 && x.shape.length === 2) {
-        throw new GradflowError('The model expects ' + inputs[i][0] + ' features per row, got ' + x.shape[1] + '.', { blockId: id });
+        throw new EidovelError('The model expects ' + inputs[i][0] + ' features per row, got ' + x.shape[1] + '.', { blockId: id });
       }
-      throw new GradflowError('Input ' + (i + 1) + ' expects [batch, ' + inputs[i] + '], got [' + x.shape + '].', { blockId: id });
+      throw new EidovelError('Input ' + (i + 1) + ' expects [batch, ' + inputs[i] + '], got [' + x.shape + '].', { blockId: id });
     }
   }
   model.layers.forEach((layer, i) => {
@@ -159,7 +159,7 @@ export function checkBatches(model: Model, xs: Tensor[], id?: string) {
     if (layer.type === 'embedding' && source < 0) {
       const x = xs[-source - 1];
       if (!x.data.every(n => Number.isInteger(n) && n >= 0 && n < layer.vocab)) {
-        throw new GradflowError('Embedding requires token indices from 0 to ' + (layer.vocab - 1) + '.', { blockId: model.layerIds?.[i] ?? id });
+        throw new EidovelError('Embedding requires token indices from 0 to ' + (layer.vocab - 1) + '.', { blockId: model.layerIds?.[i] ?? id });
       }
     }
   });
@@ -170,7 +170,7 @@ export function nativeInput(x: Tensor): tf.Tensor {
 }
 
 function requireTrained(model: Model, blockId?: string) {
-  if (model.status !== 'trained' || !model.native) throw new GradflowError('Train or load the model first.', { blockId });
+  if (model.status !== 'trained' || !model.native) throw new EidovelError('Train or load the model first.', { blockId });
   return model.native as tfl.LayersModel;
 }
 
@@ -179,7 +179,7 @@ export function layerData(model: Model, number: number, key: string, id: string,
   const layers = networkLayers(native);
   const index = number - 1;
   const layer = layers[index];
-  if (!Number.isInteger(index) || !layer) throw new GradflowError('Choose a layer from 1 to ' + layers.length + '.', { blockId: id });
+  if (!Number.isInteger(index) || !layer) throw new EidovelError('Choose a layer from 1 to ' + layers.length + '.', { blockId: id });
   if (xs) {
     // Eager inference in a tidy scope avoids a second model owning the same layer variables.
     const inputs = asArray(xs);
@@ -201,7 +201,7 @@ export function layerData(model: Model, number: number, key: string, id: string,
   }
   const slot = key === 'weights' ? layer.weights[0] :
     layer.weights.find(w => w.originalName.split('/').at(-1) === key);
-  if (!slot) throw new GradflowError('Layer ' + number + ' has no ' + key + '.', {
+  if (!slot) throw new EidovelError('Layer ' + number + ' has no ' + key + '.', {
     blockId: id, hint: 'Available parameters: ' + (layer.weights.map(w => w.originalName.split('/').at(-1)).join(', ') || 'none'),
   });
   const tensor = slot.read();

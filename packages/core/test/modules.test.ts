@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import '@tensorflow/tfjs-backend-cpu';
 import * as tf from '@tensorflow/tfjs-core';
 import { WorkspaceRunner, type AstBlock, type WorkspaceState } from '../src/interpreter';
-import { GradflowError, type GraphNode, type Model, type Value } from '../src/ir';
+import { EidovelError, type GraphNode, type Model, type Value } from '../src/ir';
 import { MODULE_EXAMPLES } from '../src/moduleExamples';
 import { exportModule, importModule, listModuleNames } from '../src/moduleFile';
 import { moduleSettings, testModule } from '../src/moduleTest';
@@ -146,7 +146,7 @@ describe('visual modules', () => {
   it.each(MODULE_EXAMPLES)('trains, serializes and reloads $id with working weights', async example => {
     const before = tf.memory().numTensors;
     const s = example.workspace();
-    const errors: GradflowError[] = [];
+    const errors: EidovelError[] = [];
     let values!: ReadonlyMap<string, Value>;
     const runner = new WorkspaceRunner(s, {
       onVariables: globals => { values = globals; }, onError: e => errors.push(e),
@@ -195,6 +195,9 @@ describe('module library', () => {
     const s = state(layers, inner, outer, define('Other', project()));
     const file = exportModule(s, 'Outer');
     expect(file).not.toContain('Other');
+    const legacy = file.replaceAll('eidovel.module', 'gradflow.module').replaceAll('eidovel_', 'gradflow_');
+    const recovered = importModule({}, legacy);
+    expect(listModuleNames(recovered.state)).toEqual(listModuleNames(importModule({}, file).state));
     expect(() => importModule(s, file)).toThrow(/unique name/);
     const imported = importModule(s, file, 'Copy');
     expect(listModuleNames(imported.state)).toEqual(['Inner', 'Outer', 'Other', 'Copy', 'Inner 2']);
@@ -208,7 +211,7 @@ describe('module library', () => {
     const data = JSON.parse(exportModule(state(a), 'A'));
     data.state.blocks.blocks.push(op('when_clicked'));
     expect(() => importModule({}, JSON.stringify(data))).toThrow(/only module/);
-    expect(() => importModule({}, '{')).toThrow(/valid Gradflow/);
+    expect(() => importModule({}, '{')).toThrow(/valid Eidovel/);
     expect(() => exportModule(state(a), 'A', '{}')).toThrow(/model or weights/);
   });
 });

@@ -6,6 +6,7 @@ export * from './tensorOps';
 export * from './table';
 export * from './files';
 export * from './project';
+export * from './compatibility';
 export * from './modelFile';
 export * from './datasets';
 export * from './engine';

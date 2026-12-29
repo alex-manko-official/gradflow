@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { AstBlock } from '../src/interpreter';
-import { GradflowError, isTensor, type Tensor, type Value } from '../src/ir';
+import { EidovelError, isTensor, type Tensor, type Value } from '../src/ir';
 import { createIntTensor, createTensor, fromNested, toNested } from '../src/tensor';
 import { evalTensorOp, isTensorOp, tensorPython } from '../src/tensorOps';
 
 type Params = Record<string, Value>;
-const operation = (op: string): AstBlock => ({ type: 'gradflow_tensor_' + op, id: 'target' });
+const operation = (op: string): AstBlock => ({ type: 'eidovel_tensor_' + op, id: 'target' });
 function run(op: string, inputs: Params, OP = 'add'): Value {
   const block = { ...operation(op), fields: { OP } };
   return evalTensorOp(block, (name, fallback) => Object.hasOwn(inputs, name) ? inputs[name] : fallback);
@@ -28,8 +28,8 @@ describe('creating and transforming tensors', () => {
     expect(random.data.every(value => value >= 0 && value < 1)).toBe(true);
     expect(run('dimensions', { TENSOR: matrix })).toEqual([2, 3]);
     expect(run('to_list', { TENSOR: matrix })).toEqual([[1, 2, 3], [4, 5, 6]]);
-    expect(isTensorOp('gradflow_tensor_rows')).toBe(false);
-    expect(isTensorOp('gradflow_tensor_cols')).toBe(false);
+    expect(isTensorOp('eidovel_tensor_rows')).toBe(false);
+    expect(isTensorOp('eidovel_tensor_cols')).toBe(false);
   });
 
   it('keeps arange exclusive even for fractional or descending steps', () => {
@@ -162,12 +162,12 @@ describe('validation and PyTorch previews', () => {
     }
     const large = values('zeros', { SHAPE: [500, 500] });
     expect(() => run('matmul', { A: large, B: large })).toThrow(/too large/);
-    expect(() => createTensor([NaN], [1])).toThrow(GradflowError);
-    expect(() => fromNested([1e50])).toThrow(GradflowError);
+    expect(() => createTensor([NaN], [1])).toThrow(EidovelError);
+    expect(() => fromNested([1e50])).toThrow(EidovelError);
     expect(() => fromNested([[1, 2], [1]])).toThrow(/rectangular/);
     const cycle: unknown[] = [];
     cycle.push(cycle);
-    expect(() => fromNested(cycle)).toThrow(GradflowError);
+    expect(() => fromNested(cycle)).toThrow(EidovelError);
   });
 
   it('mirrors dimensions, step and standard deviation conventions in Python', () => {
@@ -182,6 +182,6 @@ describe('validation and PyTorch previews', () => {
       .toBe('torch.reshape(x, [3, -1])');
     expect(tensorPython({ ...operation('slice'), inputs: { TENSOR, AXIS: text('1'), END: { type: 'math_number', id: '3' } } }, expr))
       .toBe('x[:, 0:3]');
-    expect(tensorPython({ type: 'gradflow_tensor_rows', id: 'old' }, expr)).toBeUndefined();
+    expect(tensorPython({ type: 'eidovel_tensor_rows', id: 'old' }, expr)).toBeUndefined();
   });
 });

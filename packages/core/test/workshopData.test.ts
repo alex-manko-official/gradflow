@@ -3,7 +3,7 @@ import { workshopValue } from '../src/workshop';
 import { type Tensor, type Dictionary, type Value } from '../src/ir';
 
 function read(type:string,MODE:string,values:Record<string,Value>){
-  return workshopValue({type:'gradflow_'+type,id:'case',fields:{MODE}},(k,fallback)=>values[k]??fallback??null);
+  return workshopValue({type:'eidovel_'+type,id:'case',fields:{MODE}},(k,fallback)=>values[k]??fallback??null);
 }
 
 it('shifts across window boundaries, preserves Unicode and ignores padding at the end of each sample',()=>{

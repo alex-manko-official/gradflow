@@ -15,7 +15,7 @@ const metric = dropdown('METRIC', [...monitorOptions.slice(2), ...monitorOptions
 const layer = input('LAYER', 'Layer');
 type Arg = Record<string, unknown>;
 const def = (type: string, message0: string, args0: Arg[], tooltip: string, output: string | null | false, colour: string) => ({
-  type: 'gradflow_' + type, message0, args0, tooltip, colour,
+  type: 'eidovel_' + type, message0, args0, tooltip, colour,
   ...(output === false ? { previousStatement: null, nextStatement: null } : { output }),
 });
 const branch = (type: string, message: string, args: Arg[], tip: string, output = 'Node') =>
@@ -90,8 +90,8 @@ export function defineComposerBlocks() {
 }
 
 export function composerShadow(type: string, name: string): Blockly.serialization.blocks.State | undefined {
-  if (name === 'LAYER') return type.endsWith('_attention') ? { type: 'gradflow_attention' } :
-    { type: 'gradflow_linear', inputs: { UNITS: { shadow: { type: 'math_number', fields: { NUM: 8 } } } } };
+  if (name === 'LAYER') return type.endsWith('_attention') ? { type: 'eidovel_attention' } :
+    { type: 'eidovel_linear', inputs: { UNITS: { shadow: { type: 'math_number', fields: { NUM: 8 } } } } };
   if (name === 'SHAPE' || name === 'FILE') return { type: 'text', fields: { TEXT: name === 'SHAPE' ? '4' : 'best_model' } };
   const defaults: Record<string, number> = {
     VALIDATION: 15, TEST: 15, AXIS: -1, INDEX: 1, PERCENT: 20, PATIENCE: 10, DELTA: 0.001,

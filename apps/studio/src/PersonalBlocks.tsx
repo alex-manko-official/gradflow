@@ -1,18 +1,22 @@
 import { useState } from 'react';
 import * as Blockly from 'blockly';
+import { canonicalFormat, upgradeBlockTypes } from '@eidovel/core';
+import { readStudioStorage } from './storage';
 import {downloadFile} from './fileLibrary';
 import './personalBlocks.css';
-const key='gradflow:blocks:v1';
+const key='eidovel:blocks:v1';
 type Saved={name:string;category:string;note:string;color:string;block:Blockly.serialization.blocks.State};
 export function myBlocks():Saved[]{
   try{
-    const items=JSON.parse(localStorage.getItem(key)??'[]');
-    return Array.isArray(items)?items.filter(s=>s&&Object.hasOwn(Blockly.Blocks,s.block?.type)&&typeof s.name==='string'):[];
+    const items=JSON.parse(readStudioStorage(key)??'[]');
+    if (!Array.isArray(items)) return [];
+    for (const item of items) upgradeBlockTypes(item?.block);
+    return items.filter(s=>s&&Object.hasOwn(Blockly.Blocks,s.block?.type)&&typeof s.name==='string');
   }catch{return []}
 }
 function check(item:Saved){
   if(typeof item.name!=='string'||!item.name.trim()||item.name.length>80||typeof item.note!=='string'||
-    typeof item.category!=='string'||!/^#[0-9a-f]{6}$/i.test(item.color))throw new Error('Choose a block from your Gradflow library.');
+    typeof item.category!=='string'||!/^#[0-9a-f]{6}$/i.test(item.color))throw new Error('Choose a block from your Eidovel library.');
   let count=0;
   const visit=(b:Blockly.serialization.blocks.State,d=0)=>{
     if(!b||++count>1000||d>128||!Object.hasOwn(Blockly.Blocks,b.type))throw new Error('Invalid or unsupported block in this file.');
@@ -35,7 +39,7 @@ export function registerShelf(ws:Blockly.WorkspaceSvg,open:(block?:Blockly.Block
   const registry=Blockly.ContextMenuRegistry.registry;
   const id='gf_personal_'+ws.id;
   registry.register({id,scopeType:Blockly.ContextMenuRegistry.ScopeType.BLOCK,weight:3,displayText:'Save to My blocks…',
-    preconditionFn:({block})=>block&&block.workspace===ws&&!block.isShadow()&&block.type!=='gradflow_when_clicked'?'enabled':'hidden',
+    preconditionFn:({block})=>block&&block.workspace===ws&&!block.isShadow()&&block.type!=='eidovel_when_clicked'?'enabled':'hidden',
     callback:({block})=>open(block)});
   return ()=>registry.unregister(id);
 }
@@ -73,8 +77,8 @@ export function PersonalBlocks({source,close}:{source:Blockly.Block|null;close:(
       {items.map(item=><div key={item.name} style={{borderLeft:'4px solid '+item.color}}>
         <span><b>{item.name}</b> · {item.category}<small>{item.note}</small></span>
         <button onClick={()=>{
-          const text=JSON.stringify({format:'gradflow.block',version:1,item});
-          downloadFile({text,name:item.name.replace(/[^\w-]/g,'-')+'.gradflow.block.json',size:text.length,kind:'json',source:'result'});
+          const text=JSON.stringify({format:'eidovel.block',version:1,item});
+          downloadFile({text,name:item.name.replace(/[^\w-]/g,'-')+'.eidovel.block.json',size:text.length,kind:'json',source:'result'});
         }}>Export</button>
         <button onClick={()=>change(items.filter(i=>i!==item))}>Remove</button>
       </div>)}
@@ -83,7 +87,8 @@ export function PersonalBlocks({source,close}:{source:Blockly.Block|null;close:(
         try{
           if(file.size>2**20)throw new Error('Choose a block under 1 MiB.');
           const data=JSON.parse(await file.text());
-          if(data?.format!=='gradflow.block'||data.version!==1)throw new Error('Choose a Gradflow block file.');
+          if(canonicalFormat(data?.format)!=='eidovel.block'||data.version!==1)throw new Error('Choose a Eidovel block file.');
+          upgradeBlockTypes(data.item?.block);
           save(data.item);
         }catch(e){warn((e as Error).message)}
       }}/></label>

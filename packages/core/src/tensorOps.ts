@@ -2,14 +2,14 @@
 import type { AstBlock } from './interpreter';
 import { inferLayer } from './graph';
 import {
-  GradflowError, formatShape, isNode, isShapeInfo, isTensor, shortType, toNumber,
+  EidovelError, formatShape, isNode, isShapeInfo, isTensor, shortType, toNumber,
   type Dtype, type GraphNode, type LayerSpec, type Tensor, type Value,
 } from './ir';
 import {
   MAX_TENSOR_RANK, checkedSize, clamp, createTensor, equalsShape, product, toNested,
 } from './tensor';
 
-const PREFIX = 'gradflow_tensor_';
+const PREFIX = 'eidovel_tensor_';
 const reductions = ['sum', 'mean', 'min', 'max', 'argmax', 'std'];
 const operations = new Set([
   'zeros', 'ones', 'random', 'arange', 'binary', 'dot', 'matmul', 'reshape',
@@ -26,7 +26,7 @@ type Shape = readonly number[];
 type Buffer = Tensor['data'];
 
 function error(message: string, hint?: string): never {
-  throw new GradflowError(message, { hint });
+  throw new EidovelError(message, { hint });
 }
 
 function tensor(value: Value, name: string): Tensor {
@@ -506,8 +506,8 @@ export function evalTensorOp(block: AstBlock, input: Input): Value {
   try {
     return evaluate(block, input);
   } catch (e) {
-    if (e instanceof GradflowError && !e.blockId) {
-      throw new GradflowError(e.message, { blockId: block.id, hint: e.hint });
+    if (e instanceof EidovelError && !e.blockId) {
+      throw new EidovelError(e.message, { blockId: block.id, hint: e.hint });
     }
     throw e;
   }

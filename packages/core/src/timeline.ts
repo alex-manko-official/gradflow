@@ -1,6 +1,6 @@
 import * as tf from '@tensorflow/tfjs-core';
 import type { LayersModel } from '@tensorflow/tfjs-layers';
-import { type Model, type Tensor, type LossName, GradflowError } from './ir';
+import { type Model, type Tensor, type LossName, EidovelError } from './ir';
 import { buildCompiled, disposeModel, installModelWeights, weightSlots, evaluationTarget, type ModelWeight } from './engine';
 import { asArray, inputSize } from './graph';
 import { connections } from './nativeNetwork';
@@ -210,11 +210,11 @@ export async function saveFrame(trace:WeightTrace,frame:WeightFrame,weights:Mode
   try{
     if(resume){
       const slots=weightSlots(model.native as LayersModel);
-      if(slots.length!==weights.length)throw new GradflowError('This checkpoint has a different topology.');
+      if(slots.length!==weights.length)throw new EidovelError('This checkpoint has a different topology.');
       slots.forEach(({variable,name,layer},i)=>{
         const w=weights[i];
         if(name!==w.name || layer!==w.layer || variable.shape.join()!==w.shape.join())
-          throw new GradflowError('Weight layout changed. Reopen this model.');
+          throw new EidovelError('Weight layout changed. Reopen this model.');
         tf.tidy(()=>{variable.write(tf.tensor(w.values,w.shape,'float32'));});
       });
     }

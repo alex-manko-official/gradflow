@@ -18,8 +18,8 @@ export function moduleHints(def:AstBlock){
 
 /** Convert a pure module body to a temporary graph. No user code is evaluated. */
 export function modulePlan(state:WorkspaceState,name:string,shapes?:number[][],width?:number):NetworkPlan{
-  const defs=state.blocks?.blocks?.filter(b=>['gradflow_module_define','gradflow_component_define'].includes(b.type))??[];
-  const def=defs.find(d=>d.type==='gradflow_module_define'&&String(d.fields?.NAME).trim()===name);
+  const defs=state.blocks?.blocks?.filter(b=>['eidovel_module_define','eidovel_component_define'].includes(b.type))??[];
+  const def=defs.find(d=>d.type==='eidovel_module_define'&&String(d.fields?.NAME).trim()===name);
   if(!def)throw new Error('Missing module '+name+'.');
   const meta=moduleHints(def);
   shapes??=meta?.shapes;
@@ -28,7 +28,7 @@ export function modulePlan(state:WorkspaceState,name:string,shapes?:number[][],w
   const output=child(def,'RESULT');
   if(!output)throw new Error('Connect a return value in Blocks first.');
   const body=stack(child(def,'BODY')??undefined);
-  if(body.length>256||body.some(b=>!['gradflow_set','variables_set'].includes(b.type)))
+  if(body.length>256||body.some(b=>!['eidovel_set','variables_set'].includes(b.type)))
     throw new Error('Open this module in Blocks to edit its control flow.');
   const labels=String(def.fields?.LABELS??'').split(',');
   const inputs=Array.from({length:n},(_,i)=>({name:labels[i]?.trim()||'Input '+(i+1),id:'external_'+i+'_'+def.id}));
@@ -38,7 +38,7 @@ export function modulePlan(state:WorkspaceState,name:string,shapes?:number[][],w
   const ref=(i:number):AstBlock=>({type:'variables_get',id:id(),fields:{VAR:{id:inputs[i]?.id}}});
   const replace=(b:AstBlock,depth=0):AstBlock=>{
     if(depth>128||serial>20000)throw new Error('Open deeply nested expressions in Blocks.');
-    if(b.type==='gradflow_module_port')return ref(Number(b.fields?.INDEX)-1);
+    if(b.type==='eidovel_module_port')return ref(Number(b.fields?.INDEX)-1);
     const item={...b,inputs:{...b.inputs}};
     delete item.next;
     for(const k of Object.keys(b.inputs??{})){
@@ -58,8 +58,8 @@ export function modulePlan(state:WorkspaceState,name:string,shapes?:number[][],w
   if(!plan||plan.locked||plan.statements.length!==code.length-1)
     throw new Error('Open this module in Blocks to preserve dynamic expressions and disconnected statements.');
   if(plan.outputs.length!==Number(def.fields?.OUTPUTS??1))throw new Error('Return every declared module output.');
-  plan.modules=new Map(defs.filter(b=>b.type==='gradflow_module_define').map(d=>[String(d.fields?.NAME).trim(),d]));
-  plan.components=new Map(defs.filter(b=>b.type==='gradflow_component_define').map(d=>[String(d.fields?.NAME).trim(),d]));
+  plan.modules=new Map(defs.filter(b=>b.type==='eidovel_module_define').map(d=>[String(d.fields?.NAME).trim(),d]));
+  plan.components=new Map(defs.filter(b=>b.type==='eidovel_component_define').map(d=>[String(d.fields?.NAME).trim(),d]));
   plan.nodes.forEach((node,i)=>{
     const point=meta?.layout[i];
     if(Array.isArray(point)&&point.length===2&&point.every(n=>Number.isFinite(n)&&n>=0&&n<=100000))

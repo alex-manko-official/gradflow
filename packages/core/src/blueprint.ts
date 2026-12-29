@@ -9,8 +9,8 @@ import type { Value } from './ir';
 export const child = (b: Block | undefined | null, key: string) => pickBlock(b?.inputs?.[key]);
 export const refId = (v: unknown) => typeof v === 'string' ? v : (v as {id?: string})?.id ?? '';
 const get = (b?: Block | null) => b?.type === 'variables_get' ? refId(b.fields?.VAR) : '';
-const set = (b: Block) => b.type === 'gradflow_set' ? refId(b.fields?.NAME) : b.type === 'variables_set' ? refId(b.fields?.VAR) : '';
-const key = (b: Block) => b.type.replace(/^gradflow_/, '');
+const set = (b: Block) => b.type === 'eidovel_set' ? refId(b.fields?.NAME) : b.type === 'variables_set' ? refId(b.fields?.VAR) : '';
+const key = (b: Block) => b.type.replace(/^eidovel_/, '');
 export function stack(top?: Block) {
   const blocks: Block[] = [];
   for (let b = top; b && blocks.length < 10000; b = b.next?.block) blocks.push(b);
@@ -71,7 +71,7 @@ export interface NetworkCheck {
 
 function list(b?: Block | null): (Block | null)[] {
   if (!b) return [];
-  if (b.type === 'gradflow_graph_pair') return [child(b, 'A'), child(b, 'B')];
+  if (b.type === 'eidovel_graph_pair') return [child(b, 'A'), child(b, 'B')];
   if (b.type === 'lists_create_with') return Array.from({length: Math.min(256, Number(b.extraState?.itemCount ?? 0))}, (_, i) => child(b, 'ADD' + i));
   return [b];
 }
@@ -79,21 +79,21 @@ function list(b?: Block | null): (Block | null)[] {
 export function literal(b: Block | null, plan: NetworkPlan, depth = 0): Value | undefined {
   if (!b || depth > 12) return;
   if (get(b)) return plan.literals.get(get(b));
-  if (b.type==='gradflow_dimension'){
+  if (b.type==='eidovel_dimension'){
     const mode=String(b.fields?.MODE??'value');
     const left=literal(child(b,'A'),plan,depth+1);
     const right=mode==='value'||mode==='round'?1:literal(child(b,'B'),plan,depth+1);
     if(typeof left==='number'&&typeof right==='number')return calculateSize(mode,left,right,b.id);
     return;
   }
-  if (b.type === 'gradflow_module_setting') {
+  if (b.type === 'eidovel_module_setting') {
     const k=String(b.fields?.KEY??'').trim();
     return plan.settings?.get(k)??(child(b,'DEFAULT')?literal(child(b,'DEFAULT'),plan,depth+1):1);
   }
-  if (b.type === 'gradflow_module_width') return plan.moduleWidth;
+  if (b.type === 'eidovel_module_width') return plan.moduleWidth;
   if (b.type === 'math_number' || b.type === 'math_integer') return Number(b.fields?.NUM ?? 0);
   if (b.type === 'text') return String(b.fields?.TEXT ?? '');
-  if (b.type === 'gradflow_auto_shape' || b.type === 'gradflow_auto_size') {
+  if (b.type === 'eidovel_auto_shape' || b.type === 'eidovel_auto_size') {
     const data = child(b, 'DATA');
     return autoSize(b.type.endsWith('shape') ? 'shape' : String(b.fields?.MODE ?? 'output'), facts(data, plan, depth + 1) ?? {}, b.id);
   }
@@ -102,10 +102,10 @@ export function literal(b: Block | null, plan: NetworkPlan, depth = 0): Value | 
     if (values.every((v): v is number => typeof v === 'number')) return values;
     if (values.every((v): v is string => typeof v === 'string')) return values;
   }
-  if (b.type === 'gradflow_list_length' && child(b, 'LIST')?.type === 'gradflow_classes') {
+  if (b.type === 'eidovel_list_length' && child(b, 'LIST')?.type === 'eidovel_classes') {
     return facts(child(child(b, 'LIST'), 'DATASET'), plan, depth + 1)?.classes;
   }
-  if (b.type === 'gradflow_vocab_size') return facts(child(b, 'VOCABULARY'), plan, depth + 1)?.tokens;
+  if (b.type === 'eidovel_vocab_size') return facts(child(b, 'VOCABULARY'), plan, depth + 1)?.tokens;
 }
 
 /** Infer dimensions from constant metadata only. Never read files, prompt, run
@@ -169,7 +169,7 @@ export function facts(b: Block | null, plan: NetworkPlan, depth = 0): SampleInfo
       }
       return;
     }
-    case 'tensor_unsqueeze': if (number('AXIS') === 1 && child(b,'TENSOR')?.type === 'gradflow_tensor_arange') return {shape:[1],target:[1]}; return;
+    case 'tensor_unsqueeze': if (number('AXIS') === 1 && child(b,'TENSOR')?.type === 'eidovel_tensor_arange') return {shape:[1],target:[1]}; return;
     case 'lists_create_with': {
       const first = child(b,'ADD0');
       if (first?.type === 'lists_create_with') return {shape:[list(first).length], target:[list(first).length]};
@@ -178,7 +178,7 @@ export function facts(b: Block | null, plan: NetworkPlan, depth = 0): SampleInfo
     }
     case 'tensor': {
       const raw = child(b,'LIST');
-      if (raw?.type !== 'gradflow_parse_data' || raw.fields?.FORMAT !== 'json') return trace('LIST');
+      if (raw?.type !== 'eidovel_parse_data' || raw.fields?.FORMAT !== 'json') return trace('LIST');
       const text = literal(child(raw,'TEXT'),plan,depth+1);
       if (typeof text !== 'string' || text.length > 100000) return;
       try {
@@ -193,14 +193,14 @@ export function facts(b: Block | null, plan: NetworkPlan, depth = 0): SampleInfo
 
 export function basePlan(state: WorkspaceState, id: string, name: string): NetworkPlan {
   return { id, name, kind:'chain', nodes:[], outputs:[], statements:[], facts:new Map(), literals:new Map(),
-    modules:new Map((state.blocks?.blocks ?? []).filter(b => b.type === 'gradflow_module_define').map(b=>[String(b.fields?.NAME ?? '').trim(),b])),
-    components:new Map((state.blocks?.blocks ?? []).filter(b => b.type === 'gradflow_component_define').map(b => [String(b.fields?.NAME ?? '').trim(), b])) };
+    modules:new Map((state.blocks?.blocks ?? []).filter(b => b.type === 'eidovel_module_define').map(b=>[String(b.fields?.NAME ?? '').trim(),b])),
+    components:new Map((state.blocks?.blocks ?? []).filter(b => b.type === 'eidovel_component_define').map(b => [String(b.fields?.NAME ?? '').trim(), b])) };
 }
 
 /** Inspect each block once, including inactive stacks, custom functions and every
  * branch of a multi-way conditional. No recursion through user-controlled stacks. */
 const limitReason = 'The diagram cannot safely read this program. Check its size, nesting and block IDs in Blocks.';
-const modelTypes = new Set(['gradflow_sequential', 'gradflow_new_model', 'gradflow_graph_model']);
+const modelTypes = new Set(['eidovel_sequential', 'eidovel_new_model', 'eidovel_graph_model']);
 
 function scanProgram(state: WorkspaceState, entry: Block | undefined) {
   const reads = new Map<string, Set<string>>();
@@ -225,14 +225,14 @@ function scanProgram(state: WorkspaceState, entry: Block | undefined) {
       if (!reads.has(read)) reads.set(read, new Set());
       reads.get(read)!.add(owner);
     }
-    if (!main && block.type === 'gradflow_add_layer') dynamicModels.add(get(child(block, 'MODEL')));
+    if (!main && block.type === 'eidovel_add_layer') dynamicModels.add(get(child(block, 'MODEL')));
     if (!main && set(block)) changed.add(set(block));
-    if (['gradflow_change', 'math_change', 'gradflow_ask'].includes(block.type)) {
+    if (['eidovel_change', 'math_change', 'eidovel_ask'].includes(block.type)) {
       changed.add(refId(block.fields?.NAME ?? block.fields?.VAR));
     }
-    if (['gradflow_for', 'gradflow_for_each', 'gradflow_for_dict'].includes(block.type)) {
+    if (['eidovel_for', 'eidovel_for_each', 'eidovel_for_dict'].includes(block.type)) {
       changed.add(refId(block.fields?.VAR));
-      if (block.type === 'gradflow_for_dict') changed.add(refId(block.fields?.KEY));
+      if (block.type === 'eidovel_for_dict') changed.add(refId(block.fields?.KEY));
     }
     const next = block.next?.block;
     if (next) pending.push({ block: next, owner: main ? next.id : owner, main, depth });
@@ -256,7 +256,7 @@ export function safeFacts(block: Block | null, plan: NetworkPlan) {
 const dynamicReason = 'Built by a function, loop or changing expression. Edit its blocks or run to inspect the resulting network.';
 const graphTypes = ['graph_input','graph_apply','graph_attention','graph_merge','graph_concat','module_call','module_output','module_repeat','module_scan'];
 export function readNetworks(state: WorkspaceState): NetworkPlan[] {
-  const entry = state.blocks?.blocks?.find(b => b?.type === 'gradflow_when_clicked');
+  const entry = state.blocks?.blocks?.find(b => b?.type === 'eidovel_when_clicked');
   const scan = scanProgram(state, entry);
   if (!scan) {
     const plan = basePlan({}, 'limited', 'Large program');
@@ -290,7 +290,7 @@ export function readNetworks(state: WorkspaceState): NetworkPlan[] {
       type==='module_call'||type==='module_repeat'?Array.from({length:Math.min(64,Number(def?.fields?.INPUTS??parents.length))},(_,i)=>names[i]?.trim()||'In '+(i+1)):undefined;
     const relative=['UNITS','FILTERS','DIM'].find(k=>{
       const arg=child(op,k),source=get(child(arg,'DATA'));
-      return arg?.type==='gradflow_auto_size'&&source&&variableNodes.get(source)===parents[0]&&
+      return arg?.type==='eidovel_auto_size'&&source&&variableNodes.get(source)===parents[0]&&
         ['features','double','half'].includes(String(arg.fields?.MODE));
     });
     nodes.set(block.id, {id:block.id, parents, portNames, relative, op: op ?? {type:'missing',id:block.id}, source:block.id});
@@ -302,18 +302,18 @@ export function readNetworks(state: WorkspaceState): NetworkPlan[] {
     const b = varId ? child(s, 'VALUE') : null;
     const m = models.get(get(child(s,'MODEL')));
     if (m) {
-      if (s.type === 'gradflow_add_layer' && m.kind !== 'chain') m.locked = dynamicReason;
-      if (s.type === 'gradflow_add_layer' && m.kind === 'chain') {
+      if (s.type === 'eidovel_add_layer' && m.kind !== 'chain') m.locked = dynamicReason;
+      if (s.type === 'eidovel_add_layer' && m.kind === 'chain') {
         const op = child(s,'LAYER') ?? { type:'missing',id:s.id };
         m.nodes.push({id:op.id,op,source:op.id,parents:[m.nodes.at(-1)!.id]});
         m.outputs = [op.id];
         m.statements.push(s.id);
       }
-      if (s.type === 'gradflow_compile_network' || s.type === 'gradflow_compile') {
-        const losses = list(child(s,'LOSS')).map(l => l?.type.replace('gradflow_loss_','') ?? '');
+      if (s.type === 'eidovel_compile_network' || s.type === 'eidovel_compile') {
+        const losses = list(child(s,'LOSS')).map(l => l?.type.replace('eidovel_loss_','') ?? '');
         m.losses = losses.length ? losses : [String(s.fields?.LOSS ?? '')];
       }
-      if (s.type === 'gradflow_train' || s.type === 'gradflow_resume' || s.type === 'gradflow_backward') {
+      if (s.type === 'eidovel_train' || s.type === 'eidovel_resume' || s.type === 'eidovel_backward') {
         m.train = s;
         const data = list(child(s,'X'));
         const hint = safeFacts(data[0],env);
@@ -343,7 +343,7 @@ export function readNetworks(state: WorkspaceState): NetworkPlan[] {
         const plan = basePlan(state, s.id, vars.get(varId) ?? 'model');
         plan.binding = varId;
         plan.facts = new Map(env.facts); plan.literals = new Map(env.literals);
-        if (b.type === 'gradflow_graph_model') {
+        if (b.type === 'eidovel_graph_model') {
           plan.kind = 'graph';
           const inputs = list(child(b,'INPUTS')).map(resolve);
           plan.outputs = list(child(b,'OUTPUTS')).map(resolve);
@@ -357,14 +357,14 @@ export function readNetworks(state: WorkspaceState): NetworkPlan[] {
           }
           const selected = [...nodes.values()].filter(n => needed.has(n.id));
           plan.nodes = [...inputs.map(i => nodes.get(i)!), ...selected.filter(n => !inputs.includes(n.id))].filter(Boolean);
-          if (needed.has('') || inputs.some(i => nodes.get(i)?.op.type !== 'gradflow_graph_input') ||
+          if (needed.has('') || inputs.some(i => nodes.get(i)?.op.type !== 'eidovel_graph_input') ||
               new Set(inputs).size !== inputs.length || selected.some(n => !n.parents.length && !inputs.includes(n.id))) plan.locked = dynamicReason;
           for (const node of selected) if (node.variable) plan.statements.push(declared.get(node.variable)!.id);
         } else {
           const first = 'input_' + b.id;
           plan.nodes.push({ id:first, op:shapeBlock(first),parents:[],source:b.id });
           const n = Math.min(64, Number(b.fields?.COUNT ?? b.extraState?.count ?? 3));
-          if (b.type === 'gradflow_sequential') for (let i=0; i<n; i++) {
+          if (b.type === 'eidovel_sequential') for (let i=0; i<n; i++) {
             const op = child(b,'LAYER'+i) ?? {type:'missing',id:b.id + '_' + i};
             plan.nodes.push({id:op.id, op, parents:[plan.nodes.at(-1)!.id],source:op.type === 'missing' ? b.id : op.id});
           }
@@ -399,7 +399,7 @@ export function readNetworks(state: WorkspaceState): NetworkPlan[] {
     const indices = code.flatMap((b,i) => region.has(b.id) ? [i] : []);
     if (indices.length !== region.size || indices.at(-1)! - indices[0] + 1 !== indices.length ||
         dynamicModels.has(plan.binding!) || changed.has(plan.binding!)) plan.locked = dynamicReason;
-    if (plan.nodes.some(n => n.op.type === 'gradflow_dense')) plan.locked = 'Legacy Dense uses automatic sizing. Edit it in Blocks.';
+    if (plan.nodes.some(n => n.op.type === 'eidovel_dense')) plan.locked = 'Legacy Dense uses automatic sizing. Edit it in Blocks.';
     for (const n of plan.nodes) {
       if (!n.variable) continue;
       if (changed.has(n.variable)) plan.locked = dynamicReason;
@@ -421,7 +421,7 @@ export function readNetworks(state: WorkspaceState): NetworkPlan[] {
 
 function canRepeat(b: Block, plan: NetworkPlan) {
   if (get(b)) return plan.facts.has(get(b));
-  return ['gradflow_features','gradflow_labels'].includes(b.type) && !!get(child(b,'DATASET')) && plan.facts.has(get(child(b,'DATASET')));
+  return ['eidovel_features','eidovel_labels'].includes(b.type) && !!get(child(b,'DATASET')) && plan.facts.has(get(child(b,'DATASET')));
 }
 
 export function autoSource(plan: NetworkPlan, target: boolean, index = 0): Block | undefined {
@@ -431,7 +431,7 @@ export function autoSource(plan: NetworkPlan, target: boolean, index = 0): Block
 }
 
 export function makeOp(type: string, id: string, fields: Record<string,unknown> = {}, children: Record<string,Block> = {}): Block {
-  return {type:'gradflow_'+type,id,fields,inputs:Object.fromEntries(Object.entries(children).map(([k,block]) => [k,{block}]))};
+  return {type:'eidovel_'+type,id,fields,inputs:Object.fromEntries(Object.entries(children).map(([k,block]) => [k,{block}]))};
 }
 export function blockScalar(n: string|number, id: string): Block {
   return typeof n === 'number' ? {type:'math_number',id,fields:{NUM:n}} : {type:'text',id,fields:{TEXT:n}};

@@ -1,5 +1,5 @@
 import * as Blockly from 'blockly';
-import { spatialLabels, spatialDefaults, spatialFieldOptions, workshopDefaults, visionLabels, tokenLabels } from '@gradflow/core';
+import { spatialLabels, spatialDefaults, spatialFieldOptions, workshopDefaults, visionLabels, tokenLabels } from '@eidovel/core';
 import type { CategoryDef } from './blocks';
 
 const socket=(name:string,check?:string)=>({type:'input_value',name,check});
@@ -41,13 +41,13 @@ const spatial=Object.entries(spatialDefaults).map(([key,defaults])=>{
   const keys=Object.keys(defaults),options=Object.entries(spatialFieldOptions[type]??{});
   const message=[spatialLabels[type],...keys.map((k,i)=>(names[k]??k.toLowerCase())+' %'+(i+1))];
   options.forEach(([k],i)=>message.push(k.toLowerCase()+' %'+(keys.length+i+1)));
-  return {type:'gradflow_'+type,colour:Object.hasOwn(tokenLabels,type)?'#397D78':'#437795',message0:message.join(' '),
+  return {type:'eidovel_'+type,colour:Object.hasOwn(tokenLabels,type)?'#397D78':'#437795',message0:message.join(' '),
     output:'Layer',inputsInline:keys.length+options.length<=5,
     args0:[...keys.map(num),...options.map(([name,values])=>select(values,name))],
     tooltip:descriptions[type]??'Input [height, width, channels]. Use nearest interpolation for class labels.'};
 });
 function reporter(type:string,message0:string,args0:object[],tooltip:string,output='Tensor'){
-  return {type:'gradflow_'+type,colour:'#397D78',message0,args0,tooltip,output};
+  return {type:'eidovel_'+type,colour:'#397D78',message0,args0,tooltip,output};
 }
 const defs=[
   reporter('patch_mask','patch %1 tokens %2 batch %3 keep %4 seed %5',
@@ -71,18 +71,18 @@ const defs=[
     [socket('MODEL','Model'),vocab,socket('PROMPT','String'),num('STEPS'),num('TEMPERATURE'),num('TOP_K'),num('TOP_P')],
     'Use 1 step for the next character, temperature 0 for greedy choice. Top k 0 and top p 1 keep the full distribution.','String'),
 ];
-const layerIds=(labels:Record<string,string>)=>Object.keys(labels).map(key=>'gradflow_'+key);
+const layerIds=(labels:Record<string,string>)=>Object.keys(labels).map(key=>'eidovel_'+key);
 export const WORKSHOP_CATEGORIES:CategoryDef[]=[
   {id:'vision',label:'Patches & windows',hint:'Image tokens, patch merging and local attention',blocks:layerIds(visionLabels),colour:'#437795'},
   {id:'tokens',label:'Tokens & positions',hint:'CLS, masks, pooling, rotary embeddings and 2D positions',blocks:layerIds(tokenLabels),colour:'#397D78'},
-  {id:'spatial',label:'Resize & convolution',hint:'Upsampling, padding and spatial layers',blocks:spatial.map(d=>d.type).filter(k=>!Object.hasOwn(visionLabels,k.slice(9))&&!Object.hasOwn(tokenLabels,k.slice(9))),colour:'#437795'},
+  {id:'spatial',label:'Resize & convolution',hint:'Upsampling, padding and spatial layers',blocks:spatial.map(d=>d.type).filter(k=>!Object.hasOwn(visionLabels,k.slice('eidovel_'.length))&&!Object.hasOwn(tokenLabels,k.slice('eidovel_'.length))),colour:'#437795'},
   {id:'workshop',label:'Masks & generation',hint:'Segmentation and next-character modeling',blocks:defs.map(d=>d.type),colour:'#397D78'},
 ];
 export function defineWorkshopBlocks(){
   Blockly.defineBlocksWithJsonArray([...defs,...spatial].filter(d=>!Blockly.Blocks[d.type]));
 }
 export function workshopShadow(type:string,name:string):Blockly.serialization.blocks.State|undefined{
-  const k=type.slice(9);
+  const k=type.slice('eidovel_'.length);
   const v=(workshopDefaults[k]??spatialDefaults[k as keyof typeof spatialDefaults])?.[name];
   if(typeof v==='string')return {type:'text',fields:{TEXT:v}};
   if(typeof v==='number')return {type:'math_number',fields:{NUM:v}};

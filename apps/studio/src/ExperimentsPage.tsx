@@ -4,7 +4,7 @@ import { getBackend } from '@tensorflow/tfjs';
 import {
   experimentWorkspace, measureRun, runCandidate, serializeProject, sweepGrid, sweepParameters, sweepLimit,
   type ChartSpec, type Experiment, type WorkspaceState,
-} from '@gradflow/core';
+} from '@eidovel/core';
 import Brand from './Brand';
 import { Plot } from './visuals';
 import { COLORS } from './theme';
@@ -25,7 +25,7 @@ const accuracy = (run: Experiment) => {
   const last = run.report.accs.at(-1);
   return last !== undefined && Number.isFinite(last) ? last : -1;
 };
-const weightsName = (item: Experiment) => 'experiment-' + item.id.slice(0, 8) + '.gradflow.model.json';
+const weightsName = (item: Experiment) => 'experiment-' + item.id.slice(0, 8) + '.eidovel.model.json';
 const current = () => window.location.hash === '#experiments';
 const sizeOf = (item: Experiment) => item.checkpoint.length + JSON.stringify(item.state).length;
 const maxRecent = 48;
@@ -74,7 +74,7 @@ function saveExperiment(item: Experiment) {
   ]);
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
-  a.download = (item.title.replace(/[^a-z0-9_-]+/gi, '-') || 'experiment') + '.gradflow.json';
+  a.download = (item.title.replace(/[^a-z0-9_-]+/gi, '-') || 'experiment') + '.eidovel.json';
   a.click();
   window.setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
@@ -252,7 +252,7 @@ export default function ExperimentsPage(props: Props) {
   }, [order,runs]);
   useEffect(() => {
     const previous = document.title;
-    document.title = 'Experiments · Gradflow';
+    document.title = 'Experiments · Eidovel';
     const page = dialog.current!;
     page.showModal();
     return () => {

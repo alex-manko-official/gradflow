@@ -4,7 +4,7 @@ import * as tf from '@tensorflow/tfjs-core';
 import { createIntTensor, createTensor } from '../src/tensor';
 import { seededRandom, splitDataset } from '../src/datasets';
 import { featuresTensor } from '../src/engine';
-import { GradflowError, type Tensor, type Value } from '../src/ir';
+import { EidovelError, type Tensor, type Value } from '../src/ir';
 import { evalImageBlock, imageDataset, imagePython, loadDigits, type ImageHost, type ImageRequest } from '../src/images';
 import { imageOp } from '../src/imageOps';
 import { IMAGE_EXAMPLES } from '../src/imageExamples';
@@ -57,7 +57,7 @@ describe('pixels and batches', () => {
     const two = createTensor([0, 1, 0, 1], [2, 1, 2, 1]);
     const choices = [0.2, 0.8];
     expect([...op('flip', two, {}, () => choices.shift()!).data]).toEqual([1, 0, 0, 1]);
-    expect(() => op('crop', tiny, { PERCENT: 0 })).toThrow(GradflowError);
+    expect(() => op('crop', tiny, { PERCENT: 0 })).toThrow(EidovelError);
   });
 
   it('clips brightness and noise to the original range and preserves alpha', () => {
@@ -95,7 +95,7 @@ describe('image data and requests', () => {
     const calls: ImageRequest[] = [];
     const image = createIntTensor([255, 0, 0], [1, 1, 3]);
     const host: ImageHost = { onImages: async request => { calls.push(request); return image; } };
-    const block = { type: 'gradflow_image_camera', id: 'camera' };
+    const block = { type: 'eidovel_image_camera', id: 'camera' };
     expect(imagePython(block, () => '')).toEqual('capture_frame()');
     expect(calls).toHaveLength(0);
     expect(await evalImageBlock(block, () => null, host)).toEqual(image);
@@ -108,7 +108,7 @@ describe('image examples', () => {
   it.each(IMAGE_EXAMPLES)('runs $name with one CPU epoch, producing an image and a prediction', async ex => {
     const ws = ex.workspace();
     let stmt = ws.blocks?.blocks?.[0];
-    while (stmt && stmt.type !== 'gradflow_train') stmt = stmt.next?.block;
+    while (stmt && stmt.type !== 'eidovel_train') stmt = stmt.next?.block;
     const epochs = stmt?.inputs?.EPOCHS as { block: AstBlock };
     epochs.block.fields = { NUM: 1 };
     const RGB = (red: boolean) => createIntTensor(Array.from({ length: 16 * 16 * 3 },

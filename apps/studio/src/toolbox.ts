@@ -24,15 +24,15 @@ export function registerProjectToolbox(ws: Blockly.WorkspaceSvg) {
     ];
   });
   ws.registerToolboxCategoryCallback('GF_FUNCTIONS', workspace => {
-    const calls = workspace.getTopBlocks(true).filter(b => b.type === 'gradflow_define').flatMap(def => {
+    const calls = workspace.getTopBlocks(true).filter(b => b.type === 'eidovel_define').flatMap(def => {
       const NAME = def.getFieldValue('NAME');
       const ARGC = def.getFieldValue('ARGC');
-      return ['gradflow_call', 'gradflow_call_stmt'].map(type => ({
+      return ['eidovel_call', 'eidovel_call_stmt'].map(type => ({
         kind: 'block', type, fields: { NAME, ARGC }, extraState: { argc: Number(ARGC) },
       }));
     });
     const category = CATEGORIES.find(cat => cat.id === 'functions')!;
-    const templates = category.blocks.filter(t => !calls.length || !t.startsWith('gradflow_call'));
+    const templates = category.blocks.filter(t => !calls.length || !t.startsWith('eidovel_call'));
     return [...templates.map(type => ({ kind: 'block', ...paletteBlock(type) })), ...calls];
   });
 }

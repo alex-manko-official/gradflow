@@ -8,7 +8,7 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     fs: {
-      // allow importing the monorepo @gradflow/core sources and CSV data
+      // allow importing the monorepo @eidovel/core sources and CSV data
       allow: ['..', '../..'],
     },
   },

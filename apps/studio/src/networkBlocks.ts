@@ -1,5 +1,5 @@
 import * as Blockly from 'blockly';
-import { ACTIVATIONS, LOSSES, OPTIMIZERS } from '@gradflow/core';
+import { ACTIVATIONS, LOSSES, OPTIMIZERS } from '@eidovel/core';
 import type { CategoryDef } from './blocks';
 import { COLORS } from './theme';
 
@@ -35,8 +35,8 @@ const input = (name: string, check?: string | string[]) => ({ type: 'input_value
 
 /** Named inputs preserve the upper connections when the layer count changes. */
 function defineSequential(): void {
-  if (Blockly.Blocks.gradflow_sequential) return;
-  Blockly.Blocks.gradflow_sequential = {
+  if (Blockly.Blocks.eidovel_sequential) return;
+  Blockly.Blocks.eidovel_sequential = {
     init(this: Blockly.Block) {
       let size = 0;
       const resize = (count: number) => {
@@ -63,33 +63,33 @@ export function defineNetworkBlocks(): void {
   defineSequential();
   const defs = [
     {
-      type: 'gradflow_linear', message0: 'Dense %1 units', args0: [input('UNITS', 'Number')],
+      type: 'eidovel_linear', message0: 'Dense %1 units', args0: [input('UNITS', 'Number')],
       output: 'Layer', colour: COLORS.layer,
       tooltip: 'A linear layer with bias. Add an activation block separately. The output size stays exactly as specified.',
     },
     {
-      type: 'gradflow_batchnorm', message0: 'BatchNorm', output: 'Layer', colour: COLORS.layer,
+      type: 'eidovel_batchnorm', message0: 'BatchNorm', output: 'Layer', colour: COLORS.layer,
       tooltip: 'Normalize features over a training batch. Use a batch size of at least two.',
     },
     {
-      type: 'gradflow_reshape', message0: 'Reshape %1', args0: [input('SHAPE')],
+      type: 'eidovel_reshape', message0: 'Reshape %1', args0: [input('SHAPE')],
       output: 'Layer', colour: COLORS.layer, tooltip: 'Set the shape of one sample. Connect a list of dimensions such as [2, 2].',
     },
     ...keys(ACTIVATIONS).map(key => ({
-      type: 'gradflow_' + key, message0: ACTIVATIONS[key], output: 'Layer',
+      type: 'eidovel_' + key, message0: ACTIVATIONS[key], output: 'Layer',
       colour: activationColour, tooltip: activationTips[key],
     })),
     ...keys(OPTIMIZERS).map(key => ({
-      type: 'gradflow_optimizer_' + key, message0: OPTIMIZERS[key] + ' lr %1',
+      type: 'eidovel_optimizer_' + key, message0: OPTIMIZERS[key] + ' lr %1',
       args0: [input('LR', 'Number')], output: 'Optimizer', colour: optimizerColour,
       tooltip: optimizerTips[key],
     })),
     ...keys(LOSSES).map(key => ({
-      type: 'gradflow_loss_' + key, message0: LOSSES[key], output: 'Loss',
+      type: 'eidovel_loss_' + key, message0: LOSSES[key], output: 'Loss',
       colour: lossColour, tooltip: lossTips[key],
     })),
     {
-      type: 'gradflow_compile_network', message0: 'compile %1 optimizer %2 loss %3',
+      type: 'eidovel_compile_network', message0: 'compile %1 optimizer %2 loss %3',
       args0: [input('MODEL', 'Model'), input('OPTIMIZER', 'Optimizer'), input('LOSS', ['Loss', 'Array'])],
       previousStatement: null, nextStatement: null, colour: COLORS.model, inputsInline: false,
       tooltip: 'Choose an optimizer and a loss function before training the model.',
@@ -101,22 +101,22 @@ export function defineNetworkBlocks(): void {
 export const NETWORK_CATEGORIES: CategoryDef[] = [
   {
     id: 'model', label: 'Model', hint: 'Build a network in order', colour: COLORS.model,
-    blocks: ['gradflow_sequential', 'gradflow_new_model', 'gradflow_add_layer'],
+    blocks: ['eidovel_sequential', 'eidovel_new_model', 'eidovel_add_layer'],
   },
   {
     id: 'layers', label: 'Layers', hint: 'Dense, BatchNorm, Dropout and shapes', colour: COLORS.layer,
-    blocks: ['gradflow_linear', 'gradflow_batchnorm', 'gradflow_dropout', 'gradflow_flatten', 'gradflow_reshape'],
+    blocks: ['eidovel_linear', 'eidovel_batchnorm', 'eidovel_dropout', 'eidovel_flatten', 'eidovel_reshape'],
   },
   {
     id: 'activations', label: 'Activations', hint: 'Nonlinear layers and probabilities', colour: activationColour,
-    blocks: keys(ACTIVATIONS).map(key => 'gradflow_' + key),
+    blocks: keys(ACTIVATIONS).map(key => 'eidovel_' + key),
   },
   {
     id: 'optimizers', label: 'Optimizers', hint: 'Update the network parameters', colour: optimizerColour,
-    blocks: keys(OPTIMIZERS).map(key => 'gradflow_optimizer_' + key),
+    blocks: keys(OPTIMIZERS).map(key => 'eidovel_optimizer_' + key),
   },
   {
     id: 'losses', label: 'Losses', hint: 'Classification and regression objectives', colour: lossColour,
-    blocks: keys(LOSSES).map(key => 'gradflow_loss_' + key),
+    blocks: keys(LOSSES).map(key => 'eidovel_loss_' + key),
   },
 ];

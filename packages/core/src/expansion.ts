@@ -72,7 +72,7 @@ export function unfoldModule(state:WorkspaceState,plan:NetworkPlan,id:string){
   const calls:NetworkNode[]=[];
   for(let i=0;i<times;i++){
     const op=copyExpression(node.op);
-    op.type='gradflow_module_call';
+    op.type='eidovel_module_call';
     if(op.inputs)delete op.inputs.TIMES;
     calls.push({id:i===times-1?id:diagramId(),parents:i?[calls[i-1].id]:node.parents,op});
   }

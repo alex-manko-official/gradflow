@@ -1,7 +1,7 @@
 /** Differentiable graph operations. Shapes and axes in the editor always exclude batch. */
 import * as tf from '@tensorflow/tfjs-core';
 import * as tfl from '@tensorflow/tfjs-layers';
-import { GradflowError, isShapeInfo, toNumber, type Value } from './ir';
+import { EidovelError, isShapeInfo, toNumber, type Value } from './ir';
 import { checkedSize } from './tensor';
 import { transforms, type Transform, transformLabels, isTransform, isTransformType, readTransform, validateTransform, applyTransform, transformLayout } from './transformations';
 import type { AstBlock } from './interpreter';
@@ -37,7 +37,7 @@ export function isMathLayer(raw: unknown): raw is MathLayer {
 }
 
 function ensure(condition: unknown, message: string): asserts condition {
-  if (!condition) throw new GradflowError(message);
+  if (!condition) throw new EidovelError(message);
 }
 
 function dimensions(raw: unknown): string[] {
@@ -306,7 +306,7 @@ function initialize(spec: Extract<MathLayer, { type: 'op_parameter' }>) {
 }
 
 class TensorOperation extends tfl.layers.Layer {
-  static className = 'GradflowTensorOperation';
+  static className = 'EidovelTensorOperation';
   private parameter?: tfl.LayerVariable;
 
   constructor(private readonly spec: MathLayer) { super({}); }
@@ -392,7 +392,7 @@ function checked(block: AstBlock, field: string, fallback = false) {
 }
 
 export function mathValue(block: AstBlock, input: Input): MathLayer {
-  const type = block.type.slice('gradflow_'.length);
+  const type = block.type.slice('eidovel_'.length);
   const fields = block.fields;
   const number = (key: string, fallback: number) => toNumber(input(key, fallback), block.id, key.toLowerCase());
   const axis = () => number('AXIS', type === 'op_softmax' || type === 'op_reduce' ? -1 : 0);
@@ -427,14 +427,14 @@ export function mathValue(block: AstBlock, input: Input): MathLayer {
   try {
     return parseMathLayer(spec);
   } catch (error) {
-    if (error instanceof GradflowError) throw new GradflowError(error.message, { blockId: block.id });
+    if (error instanceof EidovelError) throw new EidovelError(error.message, { blockId: block.id });
     throw error;
   }
 }
 
 /** Preview helpers use sample axes and implicit batch, just like the graph blocks. */
 export function mathPython(block: AstBlock, expr: (b: AstBlock | null) => string): string | undefined {
-  const type = block.type.slice('gradflow_'.length);
+  const type = block.type.slice('eidovel_'.length);
   const arg = (key: string, fallback: string | number = 0) => {
     const raw = block.inputs?.[key] as { block?: AstBlock; shadow?: AstBlock } | undefined;
     const value = raw?.block ?? raw?.shadow;

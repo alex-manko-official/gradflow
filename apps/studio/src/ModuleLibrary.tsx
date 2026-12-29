@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  architectureModules, architectureModule, type ArchitectureModule,
+  architectureModules, architectureModule, canonicalFormat, type ArchitectureModule,
   moduleHints, modulePlan, inputNode, portRole, diagramId, disposeModel, exportModule, importModule, listModuleNames, makeOp, moduleSettings, restoreModel, saveFrame, testModule,
   type AstBlock, type ProgramFile, type WeightTimeline, type WorkspaceState,
-} from '@gradflow/core';
+} from '@eidovel/core';
 import { downloadFile, type StudioFile } from './fileLibrary';
+import { readStudioStorage } from './storage';
 import './moduleLibrary.css';
 
 interface Props {
@@ -18,7 +19,7 @@ interface Props {
 
 const nameOf = (b: AstBlock) => String(b.fields?.NAME ?? '').trim();
 const find = (s: WorkspaceState, name: string) => s.blocks?.blocks?.find(b =>
-  b.type === 'gradflow_module_define' && nameOf(b) === name);
+  b.type === 'eidovel_module_define' && nameOf(b) === name);
 const stem = (name: string) => name.replace(/[^\p{Letter}\p{Number}_-]+/gu, '-').slice(0, 80) || 'module';
 function freshName(base: string, names: string[]) {
   let name = base, i = 1;
@@ -152,9 +153,9 @@ type Pending = { text: string; name: string; def: AstBlock; companion: boolean; 
 export default function ModuleLibrary({ state, onApply, onOpen, onClose, timeline, put }: Props) {
   const names = listModuleNames(state);
   const [page, view] = useState<Page>(names.length ? 'inspect' : 'create');
-  const shelfKey='gradflow:modules:v1';
+  const shelfKey='eidovel:modules:v1';
   const [shelf,saveShelf]=useState<{name:string;text:string}[]>(()=>{
-    try{const data=JSON.parse(localStorage.getItem(shelfKey)??'[]');
+    try{const data=JSON.parse(readStudioStorage(shelfKey)??'[]');
       return Array.isArray(data)?data.filter(v=>typeof v?.name==='string'&&typeof v.text==='string'):[];}
     catch{return [];}
   });
@@ -223,9 +224,9 @@ export default function ModuleLibrary({ state, onApply, onOpen, onClose, timelin
         const result = importModule(state, pending?.text ?? exportModule(state, name), label);
         updated = result.state;
         if (result.modelText && include) {
-          const weights = JSON.parse(result.modelText).format === 'gradflow.weights';
+          const weights = canonicalFormat(JSON.parse(result.modelText).format) === 'eidovel.weights';
           if (!weights) disposeModel(await restoreModel(result.modelText));
-          const file = stem(label) + (weights ? '.gradflow.weights.json' : '.gradflow.model.json');
+          const file = stem(label) + (weights ? '.eidovel.weights.json' : '.eidovel.model.json');
           fileName = put({ name: file, text: result.modelText }, 'upload').name;
         }
       }
@@ -243,7 +244,7 @@ export default function ModuleLibrary({ state, onApply, onOpen, onClose, timelin
       if (traceId && !frame) throw new Error('The snapshot is no longer available.');
       const model = trace && frame ? await saveFrame(trace, frame, frame.weights, trace.model.frozen) : undefined;
       const text = exportModule(state, name, model);
-      downloadFile({ name: stem(name) + '.gradflow.module.json', text, source: 'result', kind: 'json', size: text.length });
+      downloadFile({ name: stem(name) + '.eidovel.module.json', text, source: 'result', kind: 'json', size: text.length });
       navigate('inspect'); notify('Downloaded ' + name + '.');
     } catch (e) { warn((e as Error).message); }
     finally { wait(false); }

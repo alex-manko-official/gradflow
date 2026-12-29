@@ -1,5 +1,5 @@
 /**
- * Gradflow interpreter: runs a Blockly workspace AST without generating JS.
+ * Eidovel interpreter: runs a Blockly workspace AST without generating JS.
  *
  * It is a generator-based tree walker so the UI can pause, single-step and stop:
  *   - every statement yields before it executes (a "step point"),
@@ -8,7 +8,7 @@
  */
 import { calculateSize } from './dimensions';
 import {
-  GradflowError,
+  EidovelError,
   layerName,
   StopSignal,
   describeValue,
@@ -171,7 +171,7 @@ export interface InterpreterEvents extends FileHost, ImageHost {
   /** Called once when the run finishes (no error). */
   onFinish?: () => void;
   /** Called on an error with the offending block id. */
-  onError?: (err: GradflowError) => void;
+  onError?: (err: EidovelError) => void;
   /** Called when training updates an epoch (progress text). */
   onProgress?: (text: string) => void;
 }
@@ -284,7 +284,7 @@ export class WorkspaceRunner {
     this.events.onVariables(snapshot);
   }
 
-  /** Find the first hat block (`gradflow_when_clicked`) and run its body. */
+  /** Find the first hat block (`eidovel_when_clicked`) and run its body. */
   async run(): Promise<void> {
     this.running = true;
     this.functions.clear();
@@ -292,26 +292,26 @@ export class WorkspaceRunner {
     this.frames.length = 0;
     this.events.onStart?.();
     try {
-      const hat = this.topBlocks.find((b) => b.type === 'gradflow_when_clicked');
+      const hat = this.topBlocks.find((b) => b.type === 'eidovel_when_clicked');
       if (!hat) {
-        throw new GradflowError('No "when ▶ clicked" block found', {
+        throw new EidovelError('No "when ▶ clicked" block found', {
           hint: 'Drag the amber "when ▶ clicked" block from Events to the top of the workspace.',
         });
       }
       const body = hat.next?.block;
       if (!body) {
-        throw new GradflowError('The "when ▶ clicked" block has nothing attached under it', {
+        throw new EidovelError('The "when ▶ clicked" block has nothing attached under it', {
           hint: 'Connect your blocks right below it.',
           blockId: hat.id,
         });
       }
       this.components = componentDefinitions(this.topBlocks);
       this.modules = new ModuleRuntime(moduleDefinitions(this.topBlocks));
-      for (const def of this.topBlocks.filter((b) => b.type === 'gradflow_define')) {
+      for (const def of this.topBlocks.filter((b) => b.type === 'eidovel_define')) {
         const name = String(def.fields?.NAME ?? '').trim();
-        if (!name) throw new GradflowError('Give your function a name.', { blockId: def.id });
+        if (!name) throw new EidovelError('Give your function a name.', { blockId: def.id });
         if (this.functions.has(name)) {
-          throw new GradflowError(`Two functions are named "${name}". Rename one of them.`, { blockId: def.id });
+          throw new EidovelError(`Two functions are named "${name}". Rename one of them.`, { blockId: def.id });
         }
         this.functions.set(name, def);
       }
@@ -366,11 +366,11 @@ export class WorkspaceRunner {
       if (err instanceof StopSignal) {
         this.events.onStop?.();
       } else if (err instanceof LoopControl) {
-        this.events.onError?.(new GradflowError(`Use "${err.action}" inside a loop.`, { blockId: err.id }));
-      } else if (err instanceof GradflowError) {
+        this.events.onError?.(new EidovelError(`Use "${err.action}" inside a loop.`, { blockId: err.id }));
+      } else if (err instanceof EidovelError) {
         this.events.onError?.(err);
       } else {
-        const ge = new GradflowError(String((err as Error)?.message ?? err));
+        const ge = new EidovelError(String((err as Error)?.message ?? err));
         this.events.onError?.(ge);
       }
     } finally {
@@ -408,7 +408,7 @@ export class WorkspaceRunner {
     return (name, fallback) => {
       if (values.has(name)) return values.get(name);
       if (fallback !== undefined) return fallback;
-      throw new GradflowError(`Missing ${humanizeInput(name)} input.`, { blockId: block.id });
+      throw new EidovelError(`Missing ${humanizeInput(name)} input.`, { blockId: block.id });
     };
   }
 
@@ -416,20 +416,20 @@ export class WorkspaceRunner {
     const name = String(block.fields?.NAME ?? '').trim();
     const def = this.functions.get(name);
     if (!def) {
-      throw new GradflowError(`Function "${name}" is not defined.`, { blockId: block.id, hint: 'Add a define block with the same name.' });
+      throw new EidovelError(`Function "${name}" is not defined.`, { blockId: block.id, hint: 'Add a define block with the same name.' });
     }
     if (this.frames.length >= 100) {
-      throw new GradflowError(`Too many nested calls to "${name}". Check your stopping condition.`, { blockId: block.id });
+      throw new EidovelError(`Too many nested calls to "${name}". Check your stopping condition.`, { blockId: block.id });
     }
     const argc = arity(def);
     if (arity(block) !== argc) {
-      throw new GradflowError(`"${name}" expects ${argc} arguments, got ${arity(block)}.`, { blockId: block.id });
+      throw new EidovelError(`"${name}" expects ${argc} arguments, got ${arity(block)}.`, { blockId: block.id });
     }
     // Arguments are evaluated in the calling frame, before binding any parameter.
     const locals = new Map<string, Value>();
     for (let i = 0; i < argc; i++) {
       const key = this.varName(def.fields?.[`ARG${i}`], `arg${i + 1}`);
-      if (locals.has(key)) throw new GradflowError(`Duplicate parameter "${key}" in "${name}".`, { blockId: def.id });
+      if (locals.has(key)) throw new EidovelError(`Duplicate parameter "${key}" in "${name}".`, { blockId: def.id });
       locals.set(key, yield* this.readInput(block, `ARG${i}`));
     }
     this.frames.push(locals);
@@ -442,7 +442,7 @@ export class WorkspaceRunner {
       // arguments and local values for the Variables inspector.
       this.failedFrame ??= locals;
       if (signal instanceof LoopControl) {
-        throw new GradflowError(`Use "${signal.action}" inside a loop in this function.`, { blockId: signal.id });
+        throw new EidovelError(`Use "${signal.action}" inside a loop in this function.`, { blockId: signal.id });
       }
       throw signal;
     } finally {
@@ -464,7 +464,7 @@ export class WorkspaceRunner {
   private *execStatement(block: AstBlock): Execution<Value> {
     const id = block.id;
     const fail = (msg: string, hint?: string): never => {
-      throw new GradflowError(msg, { blockId: id, hint });
+      throw new EidovelError(msg, { blockId: id, hint });
     };
     const input = (name: string, fallback?: Value) => this.readInput(block, name, fallback);
     const needBlock = (name: string): AstBlock => {
@@ -480,15 +480,15 @@ export class WorkspaceRunner {
       if (this.events.onInspect) {
         const model = params('MODEL');
         if (isModel(model)) {
-          if (block.type === 'gradflow_backward') this.events.onInspect(model,
+          if (block.type === 'eidovel_backward') this.events.onInspect(model,
             {kind:'backward', inputs:batches(params('X')), targets:batches(params('Y'))});
-          else if (['gradflow_optimizer_step','gradflow_formula_step','gradflow_set_parameter'].includes(block.type))
+          else if (['eidovel_optimizer_step','eidovel_formula_step','eidovel_set_parameter'].includes(block.type))
             this.events.onInspect(model, {kind:'step'});
         }
       }
       return result;
     }
-    if (block.type.startsWith('gradflow_fit_')) {
+    if (block.type.startsWith('eidovel_fit_')) {
       configureTraining(block, yield* this.collectInputs(block));
       return undefined;
     }
@@ -497,13 +497,13 @@ export class WorkspaceRunner {
       return undefined;
     }
     switch (block.type) {
-      case 'gradflow_read_file':
-      case 'gradflow_load_model':
-      case 'gradflow_load_weights': {
+      case 'eidovel_read_file':
+      case 'eidovel_load_model':
+      case 'eidovel_load_weights': {
         const name = checkFileName(yield* input('FILE', ''), id);
         const rawFormat = block.fields?.FORMAT ?? 'auto';
-        const kind = block.type === 'gradflow_load_model' ? 'model'
-          : block.type === 'gradflow_load_weights' ? 'weights'
+        const kind = block.type === 'eidovel_load_model' ? 'model'
+          : block.type === 'eidovel_load_weights' ? 'weights'
           : rawFormat === 'auto' ? 'auto' : dataFormat(rawFormat, id);
         const target = kind === 'weights' ? yield* input('MODEL') : undefined;
         if (kind === 'weights' && (!isModel(target) || !target.compile)) {
@@ -524,21 +524,21 @@ export class WorkspaceRunner {
         }
         return loaded;
       }
-      case 'gradflow_write_file':
-      case 'gradflow_save_model':
-      case 'gradflow_save_weights': {
-        const kind = block.type === 'gradflow_save_model' ? 'model'
-          : block.type === 'gradflow_save_weights' ? 'weights' : dataFormat(block.fields?.FORMAT ?? 'csv', id);
+      case 'eidovel_write_file':
+      case 'eidovel_save_model':
+      case 'eidovel_save_weights': {
+        const kind = block.type === 'eidovel_save_model' ? 'model'
+          : block.type === 'eidovel_save_weights' ? 'weights' : dataFormat(block.fields?.FORMAT ?? 'csv', id);
         const value = yield* input(kind === 'model' || kind === 'weights' ? 'MODEL' : 'VALUE');
         const filename = checkFileName(yield* input('FILE'), id);
         const saved = yield writeProgramFile(this.events, filename, value, kind, id, () => this.control.isStopped());
         this.events.onPrint?.(`Saved ${saved} · Files → Download`, id);
         return undefined;
       }
-      case 'gradflow_clear_terminal':
+      case 'eidovel_clear_terminal':
         this.events.onClear?.();
         return undefined;
-      case 'gradflow_ask': {
+      case 'eidovel_ask': {
         const prompt = toStringValue(yield* input('PROMPT', 'Enter a value'));
         const type = String(block.fields?.TYPE ?? 'text') as InputType;
         if (!INPUT_TYPES.includes(type)) return fail('Unknown input type.');
@@ -549,25 +549,25 @@ export class WorkspaceRunner {
         this.scope.set(this.varName(block.fields?.NAME, 'answer'), answer);
         return undefined;
       }
-      case 'gradflow_show':
-      case 'gradflow_print': {
+      case 'eidovel_show':
+      case 'eidovel_print': {
         const v = yield* input('VALUE');
         this.ctx.events.onPrint?.(describeValue(v), id);
         return undefined;
       }
-      case 'gradflow_set': {
+      case 'eidovel_set': {
         const name = this.varName(block.fields?.['NAME'], 'x');
         const value = yield* input('VALUE');
         this.scope.set(name, value);
         return undefined;
       }
-      case 'gradflow_change': {
+      case 'eidovel_change': {
         const name = this.varName(block.fields?.['NAME'], 'x');
         const delta = toNumber((yield* input('VALUE', 1)), id, 'the change amount');
         this.scope.set(name, toNumber(this.readVariable(name), id, `variable "${name}"`) + delta);
         return undefined;
       }
-      case 'gradflow_wait': {
+      case 'eidovel_wait': {
         const secs = Math.max(0, toNumber((yield* input('SECONDS', 0)), id, 'seconds'));
         this.ctx.events.onProgress?.(`waiting ${secs}s…`);
         // Pause-aware sleep: check stop/pause every 50 ms.
@@ -594,29 +594,29 @@ export class WorkspaceRunner {
         yield* this.execChain(pickBlock(block.inputs?.ELSE));
         return undefined;
       }
-      case 'gradflow_if': {
+      case 'eidovel_if': {
         const cond = toBoolean((yield* input('COND')));
         const branch = cond ? block.inputs?.['DO'] : block.inputs?.['ELSE'];
         const child = pickBlock(branch);
         if (child) yield* this.execChain(child);
         return undefined;
       }
-      case 'gradflow_repeat': {
+      case 'eidovel_repeat': {
         const times = Math.max(0, Math.trunc(toNumber((yield* input('TIMES', 1)), id, 'repeat count')));
         const body = pickBlock(block.inputs?.['DO']);
         if (body) for (let i = 0; i < times; i++) if (!(yield* this.iteration(body))) break;
         return undefined;
       }
-      case 'gradflow_while':
-      case 'gradflow_until':
-      case 'gradflow_forever': {
+      case 'eidovel_while':
+      case 'eidovel_until':
+      case 'eidovel_forever': {
         const body = needBlock('DO');
-        while (block.type === 'gradflow_forever' || toBoolean(yield* input('COND')) === (block.type === 'gradflow_while')) {
+        while (block.type === 'eidovel_forever' || toBoolean(yield* input('COND')) === (block.type === 'eidovel_while')) {
           if (!(yield* this.iteration(body))) break;
         }
         return undefined;
       }
-      case 'gradflow_for': {
+      case 'eidovel_for': {
         const from = toNumber(yield* input('FROM', 1), id);
         const to = toNumber(yield* input('TO', 5), id);
         const step = toNumber(yield* input('STEP', 1), id);
@@ -631,7 +631,7 @@ export class WorkspaceRunner {
         }
         return undefined;
       }
-      case 'gradflow_for_each': {
+      case 'eidovel_for_each': {
         const items = asList(yield* input('LIST'), id);
         const body = needBlock('DO');
         for (const item of items.slice()) {
@@ -640,7 +640,7 @@ export class WorkspaceRunner {
         }
         return undefined;
       }
-      case 'gradflow_for_dict': {
+      case 'eidovel_for_dict': {
         const dictionary = asDictionary(yield* input('DICT'), id);
         const body = needBlock('DO');
         const key = this.varName(block.fields?.KEY, 'key');
@@ -653,29 +653,29 @@ export class WorkspaceRunner {
         }
         return undefined;
       }
-      case 'gradflow_break':
-      case 'gradflow_continue':
-        throw new LoopControl(block.type === 'gradflow_break' ? 'break' : 'continue', id);
-      case 'gradflow_call_stmt':
+      case 'eidovel_break':
+      case 'eidovel_continue':
+        throw new LoopControl(block.type === 'eidovel_break' ? 'break' : 'continue', id);
+      case 'eidovel_call_stmt':
         return yield* this.call(block);
-      case 'gradflow_return':
+      case 'eidovel_return':
         if (!this.frames.length) return fail('Use "return" inside a function definition.');
         throw new FunctionReturn(yield* input('VALUE', null));
-      case 'gradflow_dict_set':
-      case 'gradflow_dict_remove':
-      case 'gradflow_list_append':
-      case 'gradflow_list_insert':
-      case 'gradflow_list_remove':
-      case 'gradflow_list_replace':
-      case 'gradflow_list_sort':
-      case 'gradflow_list_reverse': {
+      case 'eidovel_dict_set':
+      case 'eidovel_dict_remove':
+      case 'eidovel_list_append':
+      case 'eidovel_list_insert':
+      case 'eidovel_list_remove':
+      case 'eidovel_list_replace':
+      case 'eidovel_list_sort':
+      case 'eidovel_list_reverse': {
         mutateCollection(block, yield* this.collectInputs(block));
         return undefined;
       }
-      case 'gradflow_stop': {
+      case 'eidovel_stop': {
         throw new StopSignal();
       }
-      case 'gradflow_add_layer': {
+      case 'eidovel_add_layer': {
         const model = yield* input('MODEL');
         const layer = yield* input('LAYER');
         if (!isModel(model)) {
@@ -684,13 +684,13 @@ export class WorkspaceRunner {
         addLayer(model, layer, pickBlock(block.inputs?.LAYER)?.id ?? id);
         return model;
       }
-      case 'gradflow_compile_network': {
+      case 'eidovel_compile_network': {
         const model = compileNetwork(block, yield* this.collectInputs(block));
         this.emitChart(architectureChart(model, id));
         this.events.onProgress?.(`compiled · ${model.compile!.optimizer} · ${model.compile!.loss} · lr ${model.compile!.lr}`);
         return model;
       }
-      case 'gradflow_compile': {
+      case 'eidovel_compile': {
         const model = yield* input('MODEL');
         if (!isModel(model)) {
           return fail(`"compile" needs a model in the first slot, got ${shortType(model)}`);
@@ -705,7 +705,7 @@ export class WorkspaceRunner {
         );
         return compiled;
       }
-      case 'gradflow_train_loader': {
+      case 'eidovel_train_loader': {
         const model = yield* input('MODEL');
         if (!isModel(model)) return fail('Connect a compiled image classifier.');
         const loader = imageLoader(yield* input('LOADER'),id);
@@ -718,9 +718,9 @@ export class WorkspaceRunner {
         this.ctx.lastReport = report;
         return report;
       }
-      case 'gradflow_resume':
-      case 'gradflow_train': {
-        const resume = block.type === 'gradflow_resume';
+      case 'eidovel_resume':
+      case 'eidovel_train': {
+        const resume = block.type === 'eidovel_resume';
         const model = yield* input('MODEL');
         if (!isModel(model)) {
           return fail(`"train" needs a model in the first slot, got ${shortType(model)}`);
@@ -741,7 +741,7 @@ export class WorkspaceRunner {
         );
         return report;
       }
-      case 'gradflow_plot': {
+      case 'eidovel_plot': {
         const v = yield* input('REPORT', this.ctx.lastReport);
         if (!isReport(v)) {
           fail(`"plot" expects a training report, got ${shortType(v)}`, 'Train a model first, then plot.');
@@ -749,7 +749,7 @@ export class WorkspaceRunner {
         this.emitReport(v as Report);
         return undefined;
       }
-      case 'gradflow_show_probs': {
+      case 'eidovel_show_probs': {
         const model = yield* input('MODEL');
         if (!isModel(model)) fail(`"show probabilities" needs a model, got ${shortType(model)}`, 'Connect a model (violet).');
         const x = batches(yield* input('X'), id);
@@ -763,7 +763,7 @@ export class WorkspaceRunner {
         });
         return undefined;
       }
-      case 'gradflow_clear_visuals': {
+      case 'eidovel_clear_visuals': {
         this.visuals.reset();
         this.events.onVisual?.({ kind: 'bars', title: 'visuals cleared' });
         return undefined;
@@ -905,7 +905,7 @@ export class WorkspaceRunner {
     const result = expression.next();
     if (!result.done) {
       expression.return(undefined);
-      throw new GradflowError('This expression needs a running program.', { blockId });
+      throw new EidovelError('This expression needs a running program.', { blockId });
     }
     return result.value;
   }
@@ -914,7 +914,7 @@ export class WorkspaceRunner {
     const child = pickBlock(block.inputs?.[name]);
     if (!child) {
       if (fallback !== undefined) return fallback;
-      throw new GradflowError(`Block "${block.type}" is missing its ${humanizeInput(name)} input`, {
+      throw new EidovelError(`Block "${block.type}" is missing its ${humanizeInput(name)} input`, {
         blockId: block.id,
       });
     }
@@ -939,16 +939,16 @@ export class WorkspaceRunner {
     try {
       let count = 0;
       for (let line = pickBlock(def.inputs?.BODY); line; line = line.next?.block ?? null) {
-        if (++count > 256) throw new GradflowError('Limit a module to 256 local assignments.', { blockId: def.id });
-        if (line.type !== 'gradflow_set' && line.type !== 'variables_set') {
-          throw new GradflowError('Use Set variable to name a local connection inside a module.', { blockId: line.id });
+        if (++count > 256) throw new EidovelError('Limit a module to 256 local assignments.', { blockId: def.id });
+        if (line.type !== 'eidovel_set' && line.type !== 'variables_set') {
+          throw new EidovelError('Use Set variable to name a local connection inside a module.', { blockId: line.id });
         }
         const child = pickBlock(line.inputs?.VALUE);
-        if (!child) throw new GradflowError('Connect a value to this local variable.', { blockId: line.id });
-        locals.set(this.varName(line.fields?.[line.type === 'gradflow_set' ? 'NAME' : 'VAR']), this.evalBlock(child));
+        if (!child) throw new EidovelError('Connect a value to this local variable.', { blockId: line.id });
+        locals.set(this.varName(line.fields?.[line.type === 'eidovel_set' ? 'NAME' : 'VAR']), this.evalBlock(child));
       }
       const result = pickBlock(def.inputs?.RESULT);
-      if (!result) throw new GradflowError('Return a graph connection or list of connections.', { blockId: def.id });
+      if (!result) throw new EidovelError('Return a graph connection or list of connections.', { blockId: def.id });
       return this.evalBlock(result);
     } finally {
       this.frames.pop();
@@ -956,24 +956,24 @@ export class WorkspaceRunner {
   }
 
   private *expression(block: AstBlock): Execution<Value> {
-    if (block.type.startsWith('gradflow_module_')) {
+    if (block.type.startsWith('eidovel_module_')) {
       this.modules ??= new ModuleRuntime(moduleDefinitions(this.topBlocks));
       return this.modules.value(block, yield* this.collectInputs(block), def => this.moduleBody(def));
     }
-    if (block.type === 'gradflow_component_width') {
+    if (block.type === 'eidovel_component_width') {
       const current = this.componentFrames.at(-1);
-      if (!current) throw new GradflowError('Use component width inside a component definition.', { blockId: block.id });
+      if (!current) throw new EidovelError('Use component width inside a component definition.', { blockId: block.id });
       return current.width;
     }
-    if (block.type === 'gradflow_component') {
+    if (block.type === 'eidovel_component') {
       const name = String(block.fields?.NAME ?? '').trim();
       if (!this.components.size) this.components = componentDefinitions(this.topBlocks);
       const def = this.components.get(name);
-      if (!def) throw new GradflowError(`Component "${name}" is not defined.`, {
+      if (!def) throw new EidovelError(`Component "${name}" is not defined.`, {
         blockId: block.id, hint: 'Create a matching definition in Components or choose another name.',
       });
       if (this.componentFrames.some(f => f.definition === def) || this.componentFrames.length >= 32) {
-        throw new GradflowError('Components cannot call themselves or nest more than 32 levels deep.', { blockId: block.id });
+        throw new EidovelError('Components cannot call themselves or nest more than 32 levels deep.', { blockId: block.id });
       }
       const current = new ComponentFrame(def, block, yield* this.readInput(block, 'WIDTH', Number(def.fields?.DEFAULT_WIDTH ?? 8)));
       this.componentFrames.push(current);
@@ -988,21 +988,21 @@ export class WorkspaceRunner {
         this.componentFrames.pop();
       }
     }
-    if (block.type === 'gradflow_auto_shape' || block.type === 'gradflow_auto_size') {
+    if (block.type === 'eidovel_auto_shape' || block.type === 'eidovel_auto_size') {
       return autoValue(block, yield* this.readInput(block, 'DATA'));
     }
-    if (block.type === 'gradflow_choose_file') return '';
+    if (block.type === 'eidovel_choose_file') return '';
     if (isManualReporter(block.type)) return manualValue(block, yield* this.collectInputs(block));
     if (isWorkshopBlock(block.type)) return workshopValue(block, yield* this.collectInputs(block));
     if (isAdvancedBlock(block.type)) return advancedValue(block, yield* this.collectInputs(block));
-    if (block.type.startsWith('gradflow_graph_')) return graphValue(block, yield* this.collectInputs(block));
+    if (block.type.startsWith('eidovel_graph_')) return graphValue(block, yield* this.collectInputs(block));
     if (isImageBlock(block.type)) {
       const result = evalImageBlock(block, yield* this.collectInputs(block), this.events);
       const value = result instanceof Promise ? (yield result) as Value : result;
       if (isDataset(value)) this.emitChart(datasetPreview(value));
       return value;
     }
-    if (['gradflow_three_way','gradflow_mask_numeric','gradflow_mask_targets','gradflow_final_metric','gradflow_metric_history','gradflow_best_epoch'].includes(block.type)) {
+    if (['eidovel_three_way','eidovel_mask_numeric','eidovel_mask_targets','eidovel_final_metric','eidovel_metric_history','eidovel_best_epoch'].includes(block.type)) {
       const value = trainingValue(block, yield* this.collectInputs(block), this.ctx.lastReport, this.splitRandom);
       if (isSplit(value) && value.validation) this.emitChart({
         kind: 'bars', title: 'split · train, validation and test', blockId: block.id,
@@ -1023,7 +1023,7 @@ export class WorkspaceRunner {
     if (isNetworkBlock(block.type)) return newNetworkValue(block, yield* this.collectInputs(block));
     const id = block.id;
     const fail = (msg: string, hint?: string): never => {
-      throw new GradflowError(msg, { blockId: id, hint });
+      throw new EidovelError(msg, { blockId: id, hint });
     };
     const input = (name: string, fallback?: Value) => this.readInput(block, name, fallback);
     const field = (name: string, fallback = ''): string => {
@@ -1060,30 +1060,30 @@ export class WorkspaceRunner {
         return next;
       }
 
-      case 'gradflow_call':
+      case 'eidovel_call':
         return yield* this.call(block);
       case 'logic_null':
         return null;
-      case 'gradflow_type':
-      case 'gradflow_is_type':
-      case 'gradflow_convert':
-      case 'gradflow_dict':
-      case 'gradflow_dict_get':
-      case 'gradflow_dict_has':
-      case 'gradflow_dict_keys':
-      case 'gradflow_dict_values':
-      case 'gradflow_dict_length':
-      case 'gradflow_empty_list':
-      case 'gradflow_list_slice':
-      case 'gradflow_list_contains':
-      case 'gradflow_split_text':
-      case 'gradflow_replace_text':
-      case 'gradflow_text_slice':
-      case 'gradflow_character':
+      case 'eidovel_type':
+      case 'eidovel_is_type':
+      case 'eidovel_convert':
+      case 'eidovel_dict':
+      case 'eidovel_dict_get':
+      case 'eidovel_dict_has':
+      case 'eidovel_dict_keys':
+      case 'eidovel_dict_values':
+      case 'eidovel_dict_length':
+      case 'eidovel_empty_list':
+      case 'eidovel_list_slice':
+      case 'eidovel_list_contains':
+      case 'eidovel_split_text':
+      case 'eidovel_replace_text':
+      case 'eidovel_text_slice':
+      case 'eidovel_character':
         return evaluateLanguage(block, yield* this.collectInputs(block));
 
       /* --- operators --- */
-      case 'gradflow_dimension': {
+      case 'eidovel_dimension': {
         const mode=String(field('MODE')||'value');
         const a=toNumber(yield* input('A',1),id);
         const b=mode==='value'||mode==='round'?1:toNumber(yield* input('B',1),id);
@@ -1298,18 +1298,18 @@ export class WorkspaceRunner {
       }
 
       /* --- gradient / data blocks --- */
-      case 'gradflow_dataset': {
+      case 'eidovel_dataset': {
         const name = field('DATASET', 'Iris');
         const ds = loadDataset(name);
         this.ctx.events.onVisual?.(datasetPreview(ds));
         return ds;
       }
-      case 'gradflow_shuffle': {
+      case 'eidovel_shuffle': {
         const ds = yield* input('DATASET');
         if (!isDataset(ds)) fail(`shuffle needs a dataset, got ${shortType(ds)}`, 'Use "dataset …" (blue).');
         return shuffleDataset(ds as Dataset, this.splitRandom);
       }
-      case 'gradflow_split': {
+      case 'eidovel_split': {
         const ds = yield* input('DATASET');
         if (!isDataset(ds)) fail(`split needs a dataset, got ${shortType(ds)}`, 'Use "dataset …" (blue).');
         const pct = toNumber((yield* input('PERCENT', 20)), id, 'test percent');
@@ -1327,28 +1327,28 @@ export class WorkspaceRunner {
         });
         return { kind: 'split', train, test };
       }
-      case 'gradflow_split_part': {
+      case 'eidovel_split_part': {
         const split = yield* input('SPLIT');
         if (!isSplit(split)) return fail('Connect a split.');
         if (field('PART') === 'validation') return split.validation ?? fail('Use a three-way split for validation data.');
         return field('PART') === 'test' ? split.test : split.train;
       }
-      case 'gradflow_features': {
+      case 'eidovel_features': {
         const ds = yield* input('DATASET');
         if (!isDataset(ds)) fail(`"features" needs a dataset, got ${shortType(ds)}`, 'Use "dataset …" or the train/test part of a split.');
         return featuresTensor(ds as Dataset);
       }
-      case 'gradflow_labels': {
+      case 'eidovel_labels': {
         const ds = yield* input('DATASET');
         if (!isDataset(ds)) fail(`"labels" needs a dataset, got ${shortType(ds)}`);
         return labelsTensor(ds as Dataset);
       }
-      case 'gradflow_classes': {
+      case 'eidovel_classes': {
         const ds = yield* input('DATASET');
         if (!isDataset(ds)) return fail(`"classes of" needs a dataset, got ${shortType(ds)}`);
         return ds.classes.slice();
       }
-      case 'gradflow_ds_info': {
+      case 'eidovel_ds_info': {
         const ds = yield* input('DATASET');
         if (!isDataset(ds)) return fail(`"rows" needs a dataset, got ${shortType(ds)}`);
         return field('INFO') === 'features'
@@ -1357,25 +1357,25 @@ export class WorkspaceRunner {
             ? ds.classes.length
             : ds.features.length;
       }
-      case 'gradflow_normalise': {
+      case 'eidovel_normalise': {
         const t = yield* input('TENSOR');
         if (!isTensor(t)) fail(`"normalise" needs a tensor [rows, features], got ${shortType(t)}`, 'Use "features of dataset".');
         return normalise2D(t as Tensor, id);
       }
-      case 'gradflow_slice': {
+      case 'eidovel_slice': {
         const t = yield* input('TENSOR');
         if (!isTensor(t)) fail(`"slice rows" needs a tensor, got ${shortType(t)}`);
         const from = toNumber((yield* input('FROM', 0)), id);
         const to = toNumber((yield* input('TO', 1)), id);
         return sliceRows(t as Tensor, from, to, id);
       }
-      case 'gradflow_noise': {
+      case 'eidovel_noise': {
         const t = yield* input('TENSOR');
         if (!isTensor(t)) fail(`"add noise" needs a tensor, got ${shortType(t)}`);
         const amount = toNumber((yield* input('AMOUNT', 0.1)), id);
         return addNoise(t as Tensor, Math.max(0, amount));
       }
-      case 'gradflow_tensor': {
+      case 'eidovel_tensor': {
         const list = yield* input('LIST');
         return fromNested(list, 'float32', id);
       }
@@ -1385,7 +1385,7 @@ export class WorkspaceRunner {
         for (let i = 0; i < count; i++) items.push((yield* input(`ADD${i}`, 0)));
         return items;
       }
-      case 'gradflow_list_matrix': {
+      case 'eidovel_list_matrix': {
         const count = (block.extraState as { rows_?: number } | undefined)?.rows_ ?? 3;
         const rows: number[][] = [];
         for (let r = 0; r < count; r++) {
@@ -1394,21 +1394,21 @@ export class WorkspaceRunner {
         }
         return rows;
       }
-      case 'gradflow_shape': {
+      case 'eidovel_shape': {
         const v = yield* input('VALUE');
         return { kind: 'shape', text: shapeText(v) || '—' };
       }
-      case 'gradflow_tensor_rows': {
+      case 'eidovel_tensor_rows': {
         const v = yield* input('TENSOR');
         if (!isTensor(v)) return fail(`"rows" needs a tensor, got ${shortType(v)}`);
         return v.shape[0] ?? 0;
       }
-      case 'gradflow_tensor_cols': {
+      case 'eidovel_tensor_cols': {
         const v = yield* input('TENSOR');
         if (!isTensor(v)) fail(`"cols" needs a tensor, got ${shortType(v)}`);
         return numCols(v as Tensor);
       }
-      case 'gradflow_list_item': {
+      case 'eidovel_list_item': {
         const idx = Math.trunc(toNumber((yield* input('INDEX', 1)), id));
         const list = yield* input('LIST');
         if (isTensor(list)) {
@@ -1423,7 +1423,7 @@ export class WorkspaceRunner {
         if (idx < 1 || idx > arr.length) fail(`Item ${idx} is out of range (list has ${arr.length} items)`);
         return arr[idx - 1] as Value;
       }
-      case 'gradflow_list_length': {
+      case 'eidovel_list_length': {
         const list = yield* input('LIST');
         if (isTensor(list)) return list.shape[0] ?? 0;
         if (!Array.isArray(list)) fail(`"length" needs a list or tensor, got ${shortType(list)}`);
@@ -1431,35 +1431,35 @@ export class WorkspaceRunner {
       }
 
       /* --- model blocks --- */
-      case 'gradflow_new_model':
+      case 'eidovel_new_model':
         return newModel();
-      case 'gradflow_dense':
+      case 'eidovel_dense':
         return denseLayer((yield* input('UNITS', 8)), field('ACTIVATION', 'relu'));
-      case 'gradflow_dropout':
+      case 'eidovel_dropout':
         return dropoutLayer((yield* input('RATE', 0.2)));
-      case 'gradflow_flatten':
+      case 'eidovel_flatten':
         return flattenLayer();
-      case 'gradflow_reshape': {
+      case 'eidovel_reshape': {
         const v = yield* input('SHAPE');
         const dims = Array.isArray(v) ? v.map((d) => toNumber(d as Value, id)) : String(v).split(/[,×x\s]+/).filter(Boolean).map(Number);
         return reshapeLayer(dims);
       }
-      case 'gradflow_model_info': {
+      case 'eidovel_model_info': {
         const m = yield* input('MODEL');
         if (!isModel(m)) return fail(`"layers" needs a model, got ${shortType(m)}`);
         return m.layers.length;
       }
 
       /* --- evaluation blocks --- */
-      case 'gradflow_loss': {
+      case 'eidovel_loss': {
         const model = yield* input('MODEL');
         if (!isModel(model)) return fail('Connect a trained model to calculate its loss.');
         return evaluateLoss(model, batches(yield* input('X'), id), batches(yield* input('Y'), id), id);
       }
-      case 'gradflow_accuracy_head':
-      case 'gradflow_confusion_head':
-      case 'gradflow_accuracy':
-      case 'gradflow_confusion': {
+      case 'eidovel_accuracy_head':
+      case 'eidovel_confusion_head':
+      case 'eidovel_accuracy':
+      case 'eidovel_confusion': {
         const model = yield* input('MODEL');
         if (!isModel(model)) return fail('Connect a trained classification model.');
         const indexed = block.type.endsWith('_head');
@@ -1468,7 +1468,7 @@ export class WorkspaceRunner {
         const y = yield* input('Y');
         if (!isTensor(y)) return fail('Connect the labels tensor for a single classification output.');
         const suffix = (model.graph?.outputs.length ?? 1) > 1 ? ' · output ' + (head + 1) : '';
-        if (block.type.startsWith('gradflow_accuracy')) {
+        if (block.type.startsWith('eidovel_accuracy')) {
           const acc = evaluateAccuracy(model, x, y, id, head);
           this.emitChart({ kind: 'accuracy', title: 'accuracy' + suffix, value: acc });
           this.events.onPrint?.('accuracy ' + formatPercent(acc) + suffix, id);
@@ -1479,23 +1479,23 @@ export class WorkspaceRunner {
         this.emitChart({ kind: 'confusion', title: 'confusion matrix' + suffix, matrix, classNames: names });
         return matrix;
       }
-      case 'gradflow_layer_values':
-      case 'gradflow_layer_activation': {
+      case 'eidovel_layer_values':
+      case 'eidovel_layer_activation': {
         const model = yield* input('MODEL');
         if (!isModel(model)) return fail('Connect a trained model.');
         const index = toNumber(yield* input('INDEX', 1), id);
-        const source = block.type === 'gradflow_layer_activation' ? batches(yield* input('X'), id) : undefined;
+        const source = block.type === 'eidovel_layer_activation' ? batches(yield* input('X'), id) : undefined;
         return layerData(model, index, field('KEY', 'weights'), id, source);
       }
-      case 'gradflow_predict_head':
-      case 'gradflow_predict': {
+      case 'eidovel_predict_head':
+      case 'eidovel_predict': {
         const model = yield* input('MODEL');
         const x = batches(yield* input('X'), id);
         if (!isModel(model)) return fail('Connect a trained model.');
-        if (block.type === 'gradflow_predict_head' || (model.graph?.outputs.length ?? 1) > 1 || hasStructuredOutput(model) ||
+        if (block.type === 'eidovel_predict_head' || (model.graph?.outputs.length ?? 1) > 1 || hasStructuredOutput(model) ||
             (model.graph && isRegression(model))) {
           const values = predictHeads(model, x, id);
-          if (block.type === 'gradflow_predict_head') {
+          if (block.type === 'eidovel_predict_head') {
             const index = toNumber(yield* input('INDEX', 1), id);
             return values[index - 1] ?? fail('Choose an output from 1 to ' + values.length + '.');
           }
@@ -1524,30 +1524,30 @@ export class WorkspaceRunner {
       }
 
       /* --- report blocks --- */
-      case 'gradflow_last_report': {
+      case 'eidovel_last_report': {
         if (!this.ctx.lastReport) {
           fail('No training report yet', 'Run a "train" block before this one.');
         }
         return this.ctx.lastReport as Report;
       }
-      case 'gradflow_final_loss': {
+      case 'eidovel_final_loss': {
         const r = yield* input('REPORT', this.ctx.lastReport);
         if (!isReport(r)) fail(`"final loss" needs a training report, got ${shortType(r)}`, 'Train a model first.');
         const losses = (r as Report).losses;
         return losses[losses.length - 1] ?? NaN;
       }
-      case 'gradflow_final_acc': {
+      case 'eidovel_final_acc': {
         const r = yield* input('REPORT', this.ctx.lastReport);
         if (!isReport(r)) fail(`"final accuracy" needs a training report, got ${shortType(r)}`, 'Train a model first.');
         const accs = (r as Report).accs;
         return accs[accs.length - 1] ?? NaN;
       }
-      case 'gradflow_losses': {
+      case 'eidovel_losses': {
         const r = yield* input('REPORT', this.ctx.lastReport);
         if (!isReport(r)) fail(`"losses" needs a training report, got ${shortType(r)}`, 'Train a model first.');
         return (r as Report).losses.slice();
       }
-      case 'gradflow_epochs': {
+      case 'eidovel_epochs': {
         const r = yield* input('REPORT', this.ctx.lastReport);
         if (!isReport(r)) fail(`"epochs" needs a training report, got ${shortType(r)}`, 'Train a model first.');
         return (r as Report).epochs;
@@ -1709,7 +1709,7 @@ export function datasetPreview(ds: Dataset): ChartSpec {
 
 /** Find the active hat block in a saved workspace state (for tests / export). */
 export function findStartBlock(state: WorkspaceState): AstBlock | undefined {
-  return (state.blocks?.blocks ?? []).find((b) => b.type === 'gradflow_when_clicked');
+  return (state.blocks?.blocks ?? []).find((b) => b.type === 'eidovel_when_clicked');
 }
 
 export { BUILTIN_DATASETS };

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Brand from './Brand';
+import { readStudioStorage } from './storage';
 import {
   Blocks, Clock3, FlaskConical, FolderClosed, LayoutGrid, Network, PanelLeft, PanelRight,
   Pause, Play, Square, StepForward, TerminalSquare, Undo2, X,
@@ -17,12 +18,13 @@ import {
   collectProjectFiles,
   parseProject,
   serializeProject,
+  upgradeBlockTypes,
   PROJECT_MAX_BYTES,
   workspaceToPython,
   type InterpreterEvents,
   type ChartSpec,
   type WorkspaceState,
-} from '@gradflow/core';
+} from '@eidovel/core';
 import Workspace, { type WorkspaceHandle } from './Workspace';
 import type { ModuleBranchRequest } from './moduleBranch';
 import ModuleBranchDialog from './ModuleBranchDialog';
@@ -37,7 +39,7 @@ import FilesDrawer from './FilesDrawer';
 import { useFileLibrary, type PendingFile, type StudioFile } from './fileLibrary';
 import { paletteBlock, spawnBlock } from './spawn';
 
-const STORAGE_KEY = 'gradflow:project:v1';
+const STORAGE_KEY = 'eidovel:project:v1';
 
 /** Software WebGL runs every kernel through a CPU shader emulator. For small
  * networks this can turn a fit of a few seconds into several minutes. Only
@@ -531,10 +533,11 @@ export default function App() {
   const onHandle = useCallback((h: WorkspaceHandle) => {
     handleRef.current = h;
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = readStudioStorage(STORAGE_KEY);
       if (raw) {
-        const saved = JSON.parse(raw) as { name?: string; exampleId?: string; state?: unknown };
+        const saved = JSON.parse(raw) as { name?: string; exampleId?: string; state?: WorkspaceState };
         if (saved.state) {
+          upgradeBlockTypes(saved.state.blocks?.blocks);
           h.load(saved.state);
           loadExampleFiles(saved.exampleId);
           setProjectName(saved.name ?? 'Untitled');
@@ -561,8 +564,8 @@ export default function App() {
     if (!ws) return;
     if (networkDirty) return showToast('Apply or discard your network changes first.');
     setNetworkOpen(false);
-    const type = file.kind === 'model' ? 'gradflow_load_model'
-      : file.kind === 'weights' ? 'gradflow_load_weights' : 'gradflow_read_file';
+    const type = file.kind === 'model' ? 'eidovel_load_model'
+      : file.kind === 'weights' ? 'eidovel_load_weights' : 'eidovel_read_file';
     const state = paletteBlock(type);
     state.inputs = { ...state.inputs, FILE: { shadow: { type: 'text', fields: { TEXT: file.name } } } };
     spawnBlock(ws, type, undefined, state);
@@ -582,7 +585,7 @@ export default function App() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${projectName.replace(/[^a-z0-9_-]+/gi, '-').toLowerCase() || 'gradflow-project'}.gradflow.json`;
+    a.download = `${projectName.replace(/[^a-z0-9_-]+/gi, '-').toLowerCase() || 'eidovel-project'}.eidovel.json`;
     a.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     showToast(files.length ? `Exported project with ${files.length} files` : 'Project exported');

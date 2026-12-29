@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import * as Blockly from 'blockly';
-import { defineGradflowBlocks } from './blocks';
+import { defineEidovelBlocks } from './blocks';
 import { PersonalBlocks, registerShelf } from './PersonalBlocks';
 import { buildPaletteToolbox, registerProjectToolbox } from './toolbox';
 import { defineTheme } from './theme';
@@ -27,7 +27,7 @@ function separateStartBlocks(raw: unknown) {
     for (const edge of [block.next, ...Object.values(block.inputs ?? {})]) {
       if (!edge?.block) continue;
       pending.push(edge.block);
-      if (edge.block.type === 'gradflow_when_clicked') misplaced.push(edge);
+      if (edge.block.type === 'eidovel_when_clicked') misplaced.push(edge);
     }
   }
   if (!misplaced.length) return state;
@@ -78,7 +78,7 @@ export default function Workspace({ onWorkspaceReady, onHandle, onChanged, onMod
     // React StrictMode mounts effects twice in development: block definitions
     // live in a module-level registry, so define them exactly once.
     if (!blocksDefined) {
-      defineGradflowBlocks();
+      defineEidovelBlocks();
       blocksDefined = true;
     }
     const theme = defineTheme();
@@ -178,7 +178,7 @@ export default function Workspace({ onWorkspaceReady, onHandle, onChanged, onMod
 
       const unhighlight = () => {
         ws.highlightBlock(null);
-        for (const b of ws.getAllBlocks(false)) b.setWarningText(null, 'gradflow');
+        for (const b of ws.getAllBlocks(false)) b.setWarningText(null, 'eidovel');
       };
 
       const handle: WorkspaceHandle = {
@@ -203,7 +203,7 @@ export default function Workspace({ onWorkspaceReady, onHandle, onChanged, onMod
           // Show short programs in full. Keep tall stacks at a legible scale and
           // open on their first statement, with room for shape annotations.
           const stacks = ws.getTopBlocks(false);
-          const start = stacks.find(b => b.type === 'gradflow_when_clicked');
+          const start = stacks.find(b => b.type === 'eidovel_when_clicked');
           if (start && stacks.length === 1) {
             const view = ws.getMetricsManager().getViewMetrics();
             const bounds = start.getBoundingRectangle();
@@ -234,7 +234,7 @@ export default function Workspace({ onWorkspaceReady, onHandle, onChanged, onMod
           if (!blockId) return;
           const block = ws.getBlockById(blockId);
           if (block) {
-            block.setWarningText('Error. See Terminal', 'gradflow');
+            block.setWarningText('Error. See Terminal', 'eidovel');
             ws.centerOnBlock(blockId, true);
             block.select();
           }
@@ -249,7 +249,7 @@ export default function Workspace({ onWorkspaceReady, onHandle, onChanged, onMod
         if (e.isUiEvent) return;
         const definition = ev instanceof Blockly.Events.BlockChange && ev.blockId ? ws.getBlockById(ev.blockId)?.type : undefined;
         if (ev instanceof Blockly.Events.BlockChange && ev.element === 'field' &&
-            ev.name === 'NAME' && (definition === 'gradflow_define' || definition === 'gradflow_component_define')) {
+            ev.name === 'NAME' && (definition === 'eidovel_define' || definition === 'eidovel_component_define')) {
           const before = String(ev.oldValue ?? '').trim();
           const after = String(ev.newValue ?? '').trim();
           const hasOther = ws.getTopBlocks(false).some(b => b.type === definition &&
@@ -260,8 +260,8 @@ export default function Workspace({ onWorkspaceReady, onHandle, onChanged, onMod
             Blockly.Events.setGroup(ev.group);
             try {
               for (const b of ws.getAllBlocks(false)) {
-                const matches = definition === 'gradflow_component_define' ? b.type === 'gradflow_component'
-                  : b.type === 'gradflow_call' || b.type === 'gradflow_call_stmt';
+                const matches = definition === 'eidovel_component_define' ? b.type === 'eidovel_component'
+                  : b.type === 'eidovel_call' || b.type === 'eidovel_call_stmt';
                 if (matches &&
                     String(b.getFieldValue('NAME')).trim() === before) b.setFieldValue(after, 'NAME');
               }

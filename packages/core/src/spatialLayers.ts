@@ -1,7 +1,7 @@
 /** Channels-last image transformations and trainable positional offsets. */
 import * as tf from '@tensorflow/tfjs-core';
 import * as tfl from '@tensorflow/tfjs-layers';
-import { GradflowError, toNumber, type Value } from './ir';
+import { EidovelError, toNumber, type Value } from './ir';
 import type { AstBlock } from './interpreter';
 import { isVisionLayer, visionLabels, tokenLabels, visionDefaults, visionFields, visionRanges, visionLayout,
   applyVisionLayer, type VisionLayer } from './visionLayers';
@@ -26,7 +26,7 @@ export type SpatialLayer = VisionLayer
   | {type:'learned_position'};
 
 function check(v:unknown,msg:string):asserts v {
-  if(!v)throw new GradflowError(msg);
+  if(!v)throw new EidovelError(msg);
 }
 export function isSpatialLayer(v:unknown):v is SpatialLayer {
   return typeof v==='object' && v!==null && 'type' in v && typeof v.type==='string' && Object.hasOwn(spatialLabels,v.type);
@@ -62,7 +62,7 @@ export function parseSpatialLayer(raw:unknown):SpatialLayer {
 }
 
 export function spatialValue(block:AstBlock,input:(key:string,fallback?:Value)=>Value):SpatialLayer{
-  const type=block.type.slice(9) as SpatialLayer['type'];
+  const type=block.type.slice('eidovel_'.length) as SpatialLayer['type'];
   const spec:Record<string,unknown>={type};
   for(const [k,v] of Object.entries(spatialDefaults[type]))spec[k.toLowerCase()]=toNumber(input(k,v),block.id);
   for(const [name,choices] of Object.entries(spatialFieldOptions[type]??{}))spec[name.toLowerCase()]=block.fields?.[name]??choices[0];
@@ -130,7 +130,7 @@ function resizeAxis(x:tf.Tensor,axis:1|2,size:number,method:ResizeMode){
 }
 
 class Spatial extends tfl.layers.Layer {
-  static className='GradflowSpatial';
+  static className='EidovelSpatial';
   constructor(private spec:SpatialLayer){super({});}
   private layout(raw:tfl.Shape|tfl.Shape[]){
     const s=(Array.isArray(raw[0])?raw[0]:raw) as tfl.Shape;
@@ -179,7 +179,7 @@ class Spatial extends tfl.layers.Layer {
         const filter=tf.reshape(tf.gather(taps,tf.tensor1d(indices,'int32')),[side,side,c,l.filters]) as tf.Tensor4D;
         return tf.add(tf.conv2d(x,filter,1,'same'),bias);
       }
-      throw new GradflowError('Use a supported image operation.');
+      throw new EidovelError('Use a supported image operation.');
     });
   }
 }
@@ -191,7 +191,7 @@ export function createSpatialLayer(l:SpatialLayer):tfl.layers.Layer{
 }
 
 export function spatialPython(block:AstBlock,expr:(b:AstBlock|null)=>string){
-  const type=block.type.slice(9) as SpatialLayer['type'];
+  const type=block.type.slice('eidovel_'.length) as SpatialLayer['type'];
   const args=Object.entries(spatialDefaults[type]).map(([key,fallback])=>{
     const slot=block.inputs?.[key] as {block?:AstBlock;shadow?:AstBlock};
     const v=slot?.block??slot?.shadow;

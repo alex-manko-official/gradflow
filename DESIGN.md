@@ -1,6 +1,6 @@
-# Gradflow 0.8.0 — design and runtime
+# Eidovel 0.8.0 — design and runtime
 
-Gradflow teaches programming and machine learning with Blockly. Students write a vertical stack of statements, step through an example and inspect the numbers that changed. A network can branch even though its construction reads from top to bottom. Training runs locally with TensorFlow.js.
+Eidovel is a visual language for building and inspecting neural networks with Blockly. Users connect statements in a vertical stack, step through the program and inspect how each operation changes the data. A network can branch even though its construction reads from top to bottom. Training runs locally with TensorFlow.js.
 
 See [the example guide](README.md#choose-an-example) for starting programs and [the quick start](README.md#quick-start) for setup.
 
@@ -56,7 +56,7 @@ The Python panel translates the workspace for study. It uses helper calls for op
 | Tensor axes, tensor coordinates and batch image positions | Start at 0, negative values count from the end, slice end excluded |
 | Class IDs | Start at 0 in the dataset's class order |
 
-A Gradflow tensor stores its shape and a flat `Float32Array` or `Int32Array`. The shape determines how the same values form rows, sequences or images. An individual tensor can have up to 16 dimensions and 4,194,304 values. Reshape preserves the element count and can infer one dimension from `-1`.
+A Eidovel tensor stores its shape and a flat `Float32Array` or `Int32Array`. The shape determines how the same values form rows, sequences or images. An individual tensor can have up to 16 dimensions and 4,194,304 values. Reshape preserves the element count and can infer one dimension from `-1`.
 
 Elementwise arithmetic broadcasts from the trailing axes. Matrix multiplication contracts the last matrix dimensions and broadcasts leading batches. Reductions accept a chosen axis or all values. Concat extends an existing axis. Stack inserts one.
 
@@ -152,10 +152,12 @@ The gallery holds up to 24 figures per run. Named series can share a line plot, 
 
 ## Persistence and file boundaries
 
-- **Project.** The current name and Blockly state are autosaved in `gradflow:project:v1`. A version 1 `.gradflow.json` export contains the program and variable definitions. Version 2 also includes the entire file library. The project parser validates filenames, sizes and duplicates before replacing the library. The project file limit is 208 MiB including escaped text. Terminal history and original picker images are temporary.
+New files use the Eidovel name. Readers also accept the previous Gradflow format tags and file extensions. When restoring a workspace, module or saved block, convert only the old Blockly type prefix. Leave user text, IDs, filenames and program data intact. For each browser library, use the older storage key only if the Eidovel key is absent. Writes go to the Eidovel key. Keep the existing file versions and validation rules.
+
+- **Project.** The current name and Blockly state are autosaved in `eidovel:project:v1`. A version 1 `.eidovel.json` export contains the program and variable definitions. Version 2 also includes the entire file library. The project parser validates filenames, sizes and duplicates before replacing the library. The project file limit is 208 MiB including escaped text. Terminal history and original picker images are temporary.
 - **Files.** A browser tab keeps up to 100 files and 96 MiB in memory. Individual data files are capped at 8 MiB and model or weight files at 32 MiB. Upload or drop a file, inspect it and add a read block. Program exports and checkpoints appear as downloadable results. Refreshing or closing the tab clears temporary files.
 - **Snapshots.** Before disposing a runner, the host serializes trained models and global dictionaries, tables and reports. The library stores these as model files, JSON and CSV. Reuse a vocabulary or fitted table through a named read block. Export includes snapshots and all other files from the current tab.
-- **Models.** A `.gradflow.model.json` file includes the architecture, compile settings, shapes, available labels and learned values. A `.gradflow.weights.json` file needs a matching compiled architecture. Extended version 2 supports branch connections, advanced layers and higher-rank inputs. The loader validates topology, shapes and finite weight data.
+- **Models.** A `.eidovel.model.json` file includes the architecture, compile settings, shapes, available labels and learned values. A `.eidovel.weights.json` file needs a matching compiled architecture. Extended version 2 supports branch connections, advanced layers and higher-rank inputs. The loader validates topology, shapes and finite weight data.
 - **Continuation.** Fitted model files carry `trainingState` with the epoch represented by their weights, metric history, optimizer iteration and moments, schedule, early stopping options and any validation fraction. Explicit validation tensors and checkpoint destinations are supplied by the program. Resume appends to history through the saved epoch. Restoring the best epoch restores its optimizer state as well. Loading legacy models and standalone weights preserves inference support.
 
 ## Implementation map

@@ -15,7 +15,7 @@ import { workspaceToPython } from '../src/python';
 beforeAll(async () => { await tf.setBackend('cpu'); await tf.ready(); });
 
 const op = (type: string, inputs: Record<string, Value>, fields: Record<string, unknown> = {}) =>
-  manualValue({ id: type, type: 'gradflow_' + type, fields }, (name, fallback) => inputs[name] ?? fallback);
+  manualValue({ id: type, type: 'eidovel_' + type, fields }, (name, fallback) => inputs[name] ?? fallback);
 const formula = (...code: FormulaCode) => ({ kind: 'formula' as const, code });
 const loss: FormulaCode = ['pred','target','sub','square',0.5,'mul'];
 const parameter = (MODEL: Model, INDEX: number, KEY = 'value') =>

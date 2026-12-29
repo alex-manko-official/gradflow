@@ -1,11 +1,12 @@
+import { canonicalFormat, upgradeBlockTypes } from './compatibility';
 import type { AstBlock, WorkspaceState } from './interpreter';
 import { componentDefinitions } from './components';
 import { moduleDefinitions } from './modules';
-import { GradflowError } from './ir';
+import { EidovelError } from './ir';
 import { MODEL_FILE_MAX_BYTES } from './modelFile';
 
 interface ModuleFile {
-  format: 'gradflow.module';
+  format: 'eidovel.module';
   version: 1;
   name: string;
   state: WorkspaceState;
@@ -13,16 +14,16 @@ interface ModuleFile {
   modelText?: string;
 }
 
-const uses = ['gradflow_module_call', 'gradflow_module_repeat', 'gradflow_module_scan'];
-const definition = 'gradflow_module_define';
-const component = 'gradflow_component_define';
-const componentUse = 'gradflow_component';
+const uses = ['eidovel_module_call', 'eidovel_module_repeat', 'eidovel_module_scan'];
+const definition = 'eidovel_module_define';
+const component = 'eidovel_component_define';
+const componentUse = 'eidovel_component';
 const nameOf = (b: AstBlock) => String(b.fields?.NAME ?? '').trim();
 const maxBlocks = 5000;
 const maxBytes = 4 * 1024 * 1024;
 
 function check(valid: unknown, message: string): asserts valid {
-  if (!valid) throw new GradflowError(message);
+  if (!valid) throw new EidovelError(message);
 }
 
 /** Walk both real blocks and obscured shadows so restoring a shadow cannot revive a stale reference. */
@@ -48,7 +49,7 @@ function walk(root: AstBlock[], visit: (b: AstBlock) => void) {
 }
 
 function variableField(b: AstBlock) {
-  return b.type === 'gradflow_set' ? 'NAME' : b.type === 'variables_get' || b.type === 'variables_set' ? 'VAR' : undefined;
+  return b.type === 'eidovel_set' ? 'NAME' : b.type === 'variables_get' || b.type === 'variables_set' ? 'VAR' : undefined;
 }
 
 /** Collect the transitive closure without copying unrelated code, datasets or files. */
@@ -85,8 +86,8 @@ function checkModel(text: string | undefined) {
   if (text === undefined) return;
   check(typeof text === 'string' && text.length <= MODEL_FILE_MAX_BYTES, 'Invalid companion model or file larger than 32 MiB.');
   let format: unknown;
-  try { format = JSON.parse(text)?.format; } catch { /* checked below */ }
-  check(format === 'gradflow.model' || format === 'gradflow.weights', 'Choose a Gradflow model or weights file.');
+  try { format = canonicalFormat(JSON.parse(text)?.format); } catch { /* checked below */ }
+  check(format === 'eidovel.model' || format === 'eidovel.weights', 'Choose a Eidovel model or weights file.');
 }
 
 export function listModuleNames(state: WorkspaceState): string[] {
@@ -98,7 +99,7 @@ export function exportModule(state: WorkspaceState, name: string, modelText?: st
   const data = dependencies(state, name.trim());
   walk(data.blocks.blocks, () => {});
   check(JSON.stringify(data).length <= maxBytes, 'Module definitions exceed 4 MiB.');
-  const file: ModuleFile = { format: 'gradflow.module', version: 1, name: name.trim(), state: data, modelText };
+  const file: ModuleFile = { format: 'eidovel.module', version: 1, name: name.trim(), state: data, modelText };
   return JSON.stringify(file);
 }
 
@@ -113,9 +114,10 @@ export function importModule(state: WorkspaceState, text: string, rename?: strin
   check(typeof text === 'string' && text.length <= maxBytes + 2 * MODEL_FILE_MAX_BYTES, 'The module file is too large.');
   let file: ModuleFile;
   try { file = JSON.parse(text); }
-  catch { throw new GradflowError('Choose a valid Gradflow module JSON file.'); }
-  check(file?.format === 'gradflow.module' && file.version === 1 && typeof file.name === 'string', 'Unsupported Gradflow module format.');
+  catch { throw new EidovelError('Choose a valid Eidovel module JSON file.'); }
+  check(canonicalFormat(file?.format) === 'eidovel.module' && file.version === 1 && typeof file.name === 'string', 'Unsupported Eidovel module format.');
   const roots = file.state?.blocks?.blocks;
+  upgradeBlockTypes(roots);
   check(Array.isArray(roots) && roots.length > 0 && roots.every(b => b?.type === definition || b?.type === component),
     'A module can contain only module and component definitions.');
   check(Array.isArray(file.state.variables) && file.state.variables.every(v => typeof v?.id === 'string' && typeof v.name === 'string'),

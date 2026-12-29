@@ -1,6 +1,6 @@
 import { cellPaint } from './valueColors';
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
-import type { ModelWeight } from '@gradflow/core';
+import type { ModelWeight } from '@eidovel/core';
 import './parameterGrid.css';
 
 interface Props {

@@ -1,7 +1,7 @@
 import { cellPaint, signColor } from './valueColors';
 export { signColor };
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import type { LayerSpec, ModelWeight, Tensor } from '@gradflow/core';
+import type { LayerSpec, ModelWeight, Tensor } from '@eidovel/core';
 
 export interface LensProps {
   layer: LayerSpec;

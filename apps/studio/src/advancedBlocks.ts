@@ -12,7 +12,7 @@ const padding = (first: 'valid' | 'same') => ({
 });
 
 function layer(type: string, message0: string, args0: object[], tooltip: string, colour: string, inputsInline = true) {
-  return { type: 'gradflow_' + type, message0, args0, tooltip, colour, inputsInline, output: 'Layer' };
+  return { type: 'eidovel_' + type, message0, args0, tooltip, colour, inputsInline, output: 'Layer' };
 }
 
 const convolution = [1, 2].flatMap(rank => {
@@ -67,7 +67,7 @@ const texts = { type: 'input_value', name: 'TEXTS', check: ['String', 'Array'] }
 const vocabulary = { type: 'input_value', name: 'VOCABULARY', check: 'Dictionary' };
 const textDefs = [
   ...(['pad_sequences', 'sequence_lengths', 'sequence_mask'] as const).map(type => ({
-    type: 'gradflow_' + type, output: 'Tensor',
+    type: 'eidovel_' + type, output: 'Tensor',
     message0: type === 'sequence_lengths' ? 'sequence lengths of %1' :
       type === 'sequence_mask' ? 'mask from lengths %1 width %2' : 'pad sequences %1 width %2',
     args0: [{ type: 'input_value', name: 'ROWS', check: type === 'sequence_mask' ? ['Array','Tensor'] : 'Array' },
@@ -76,19 +76,19 @@ const textDefs = [
       'Width 0 uses the longest row in this batch. The remaining positions receive zero.',
   })),
   {
-    type: 'gradflow_tokenize', message0: 'tokenize %1', args0: [{ type: 'input_value', name: 'TEXT', check: 'String' }],
+    type: 'eidovel_tokenize', message0: 'tokenize %1', args0: [{ type: 'input_value', name: 'TEXT', check: 'String' }],
     output: 'Array', tooltip: 'Split text into lowercase words. Punctuation between words is ignored.',
   },
   {
-    type: 'gradflow_vocabulary', message0: 'build vocabulary from %1', args0: [texts], output: 'Dictionary',
+    type: 'eidovel_vocabulary', message0: 'build vocabulary from %1', args0: [texts], output: 'Dictionary',
     tooltip: 'Use a list of training texts. Word IDs start at 2. Padding uses 0 and unknown words use 1.',
   },
   {
-    type: 'gradflow_vocab_size', message0: 'vocabulary size %1', args0: [vocabulary], output: 'Number',
+    type: 'eidovel_vocab_size', message0: 'vocabulary size %1', args0: [vocabulary], output: 'Number',
     tooltip: 'Connect this number to the vocabulary size of an Embedding layer.',
   },
   {
-    type: 'gradflow_encode_tokens', message0: 'encode texts %1 vocabulary %2 length %3',
+    type: 'eidovel_encode_tokens', message0: 'encode texts %1 vocabulary %2 length %3',
     args0: [texts, vocabulary, number('LENGTH')], output: 'Tensor', inputsInline: false,
     tooltip: 'Use the training vocabulary. Short samples get zeros on the right, long samples keep their first words.',
   },

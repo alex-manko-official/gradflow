@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
-import type { ChartSpec } from '@gradflow/core';
+import type { ChartSpec } from '@eidovel/core';
 import { drawVisual, downloadVisual, type Figure, type Hit, type Legend, type Metric } from './charts';
 import { COLORS } from './theme';
 import './visuals.css';

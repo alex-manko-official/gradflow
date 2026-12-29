@@ -5,7 +5,7 @@ import type * as tfl from '@tensorflow/tfjs-layers';
 import { COMPONENT_EXAMPLES } from '../src/componentExamples';
 import { weightLinks } from '../src/components';
 import { WorkspaceRunner, type AstBlock } from '../src/interpreter';
-import { GradflowError, type LayerGroup, type Model } from '../src/ir';
+import { EidovelError, type LayerGroup, type Model } from '../src/ir';
 import { workspaceToPython } from '../src/python';
 import { restoreModel, restoreWeights, serializeModel, serializeWeights } from '../src/modelFile';
 import { loadXor } from '../src/datasets';
@@ -20,11 +20,11 @@ const block = (type: string, inputs: Record<string, AstBlock> = {}, fields: Reco
   type, id: 'component-' + ++count, fields, inputs: Object.fromEntries(Object.entries(inputs).map(([k, b]) => [k, { block: b }])),
 });
 const num = (NUM: number) => block('math_number', {}, { NUM });
-const width = () => block('gradflow_component_width');
-const dense = (UNITS: AstBlock) => block('gradflow_linear', { UNITS });
+const width = () => block('eidovel_component_width');
+const dense = (UNITS: AstBlock) => block('eidovel_linear', { UNITS });
 const call = (NAME: string, WIDTH: AstBlock = num(8), shared = false) =>
-  block('gradflow_component', { WIDTH }, { NAME, WEIGHTS: shared ? 'shared' : 'own' });
-const define = (NAME: string, ...layers: AstBlock[]) => block('gradflow_component_define',
+  block('eidovel_component', { WIDTH }, { NAME, WEIGHTS: shared ? 'shared' : 'own' });
+const define = (NAME: string, ...layers: AstBlock[]) => block('eidovel_component_define',
   Object.fromEntries(layers.map((l, i) => ['LAYER' + i, l])), { NAME, COUNT: layers.length });
 const interpreter = (...blocks: AstBlock[]) => new WorkspaceRunner({ blocks: { blocks } }, {}, control);
 const x = featuresTensor(loadXor()), y = labelsTensor(loadXor());
@@ -34,7 +34,7 @@ describe('reusable components', () => {
   it('resolves nested widths in the correct definition and keeps the originating block IDs', () => {
     const layer = dense(width());
     const outer = dense(width());
-    const runner = interpreter(define('Inner', layer, block('gradflow_relu')), define('Outer', call('Inner', num(3)), outer));
+    const runner = interpreter(define('Inner', layer, block('eidovel_relu')), define('Outer', call('Inner', num(3)), outer));
     const component = runner.evalBlock(call('Outer', num(5))) as LayerGroup;
     expect(component.layers).toEqual([
       { type: 'linear', units: 3 }, { type: 'activation', name: 'relu' }, { type: 'linear', units: 5 },
@@ -56,7 +56,7 @@ describe('reusable components', () => {
 
   it('shares one TF layer in sequential calls, saves it once and releases every variable', async () => {
     const before = tf.memory().numTensors;
-    const runner = interpreter(define('Repeated', dense(width()), block('gradflow_tanh')));
+    const runner = interpreter(define('Repeated', dense(width()), block('eidovel_tanh')));
     const component = runner.evalBlock(call('Repeated', num(2), true));
     const make = () => {
       const m = newModel();
@@ -101,7 +101,7 @@ describe('reusable components', () => {
 
   it.each(COMPONENT_EXAMPLES)('trains and reloads $id without losing the connections', async example => {
     const before = tf.memory().numTensors;
-    const errors: GradflowError[] = [];
+    const errors: EidovelError[] = [];
     let model: Model | undefined;
     const runner = new WorkspaceRunner(example.workspace(), {
       onVariables: values => { model = values.get('model') as Model; },

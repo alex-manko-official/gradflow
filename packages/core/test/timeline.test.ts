@@ -70,9 +70,9 @@ describe('weight timeline', () => {
     expect(after[0].values[1]).toBe(-2.5);
     expect(after[0].values[0]).not.toBe(before[0]);
     expect(JSON.parse(await serializeModel(copy)).trainingState.iterations).toBe(5);
-    const opened = await timeline.open(saved,'edited.gradflow.model.json');
+    const opened = await timeline.open(saved,'edited.eidovel.model.json');
     expect(opened.model.frozen).toEqual({'0':[1]});
-    expect(await timeline.open(saved,'edited.gradflow.model.json')).toBe(opened);
+    expect(await timeline.open(saved,'edited.eidovel.model.json')).toBe(opened);
     expect(timeline.error).toBe('');
   });
 

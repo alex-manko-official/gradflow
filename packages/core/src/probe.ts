@@ -3,7 +3,7 @@ import type { LayersModel } from '@tensorflow/tfjs-layers';
 import { classNamesOf, evaluationInputs, evaluationTarget, targetTensor } from './engine';
 import { objective } from './objectives';
 import { asArray, type Batches } from './graph';
-import { GradflowError, isModel, isTensor, layerName, type LayerSpec, type Model, type Tensor } from './ir';
+import { EidovelError, isModel, isTensor, layerName, type LayerSpec, type Model, type Tensor } from './ir';
 import { connections, nativeInput, networkLayers, outputActivation } from './nativeNetwork';
 import { createTensor } from './tensor';
 import { graphMask } from './mathLayers';
@@ -65,7 +65,7 @@ function snapshot(t: tf.Tensor): Tensor {
 function sampleBatch(batch: Batches, row: number, rows: number, id?: string): Tensor[] {
   return asArray(batch).map(t => {
     if (!isTensor(t) || !rows || t.shape[0] !== rows) {
-      throw new GradflowError('Use input and target tensors with the same number of samples.', { blockId: id });
+      throw new EidovelError('Use input and target tensors with the same number of samples.', { blockId: id });
     }
     const width = t.data.length / rows;
     return { ...t, shape: [1, ...t.shape.slice(1)], data: t.data.slice(row * width, (row + 1) * width),
@@ -118,7 +118,7 @@ function argmax(t: Tensor) {
  * tape. No references to TF.js tensors survive the enclosing tidy scope. */
 export function probeModel(model: Model, inputs: Batches, options: ProbeOptions = {}): ModelProbe {
   const { sample = 0, output = 0, blockId: id, gradients = true } = options;
-  const fail = (message: string): never => { throw new GradflowError(message, { blockId: id }); };
+  const fail = (message: string): never => { throw new EidovelError(message, { blockId: id }); };
   if (!isModel(model) || !model.compile || !model.native ||
       (model.status !== 'trained' && model.status !== 'compiled')) return fail('Train or load the model before inspecting a sample.');
   const native = model.native as LayersModel;
@@ -268,7 +268,7 @@ export function probeModel(model: Model, inputs: Batches, options: ProbeOptions 
     });
     return result;
   } catch (e) {
-    if (e instanceof GradflowError) throw e;
-    throw new GradflowError('Could not inspect this sample. ' + (e as Error).message, { blockId: id });
+    if (e instanceof EidovelError) throw e;
+    throw new EidovelError('Could not inspect this sample. ' + (e as Error).message, { blockId: id });
   }
 }

@@ -1,5 +1,5 @@
 /** Shared patch indexing for plain data, differentiable layers and Studio overlays. */
-import { GradflowError } from './ir';
+import { EidovelError } from './ir';
 import { checkedSize } from './tensor';
 
 export type PatchSize = { ph:number; pw:number }
@@ -12,11 +12,11 @@ export type PatchOptions = PatchSize & {
 /** Padding and cropping take place on the bottom and right edges only. */
 export function patchGeometry(h:number,w:number,o:PatchOptions) {
   const {ph,pw,edge,order}=o, sy=o.sy||ph, sx=o.sx||pw;
-  if(sy>ph || sx>pw)throw new GradflowError('Use a step no larger than the patch so every pixel is covered.');
+  if(sy>ph || sx>pw)throw new EidovelError('Use a step no larger than the patch so every pixel is covered.');
   const count=(length:number,size:number,step:number)=>{
     if(edge==='pad')return 1+Math.ceil(Math.max(0,length-size)/step);
-    if(length<size)throw new GradflowError('This patch is larger than the image. Choose Pad or a smaller patch.');
-    if(edge==='strict'&&(length-size)%step)throw new GradflowError('Patches do not tile this image. Choose Pad, Crop or a different size and step.');
+    if(length<size)throw new EidovelError('This patch is larger than the image. Choose Pad or a smaller patch.');
+    if(edge==='strict'&&(length-size)%step)throw new EidovelError('Patches do not tile this image. Choose Pad, Crop or a different size and step.');
     return 1+Math.floor((length-size)/step);
   };
   const rows=count(h,ph,sy), cols=count(w,pw,sx);

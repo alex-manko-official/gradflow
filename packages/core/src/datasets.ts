@@ -1,9 +1,9 @@
 /**
- * Built-in datasets for the Gradflow language. Each one is returned as a fresh
+ * Built-in datasets for the Eidovel language. Each one is returned as a fresh
  * Dataset value so learners can shuffle/split without touching the originals.
  */
 import irisCsv from './data/iris.csv?raw';
-import { GradflowError, type Dataset } from './ir';
+import { EidovelError, type Dataset } from './ir';
 
 export type BuiltinDatasetName = 'Iris' | 'XOR' | 'Spiral' | 'Blobs';
 
@@ -188,8 +188,8 @@ export function sliceDataset(ds: Dataset, start: number, end: number): Dataset {
 
 /** Shuffle first. Regression samples rows directly, classification keeps classes represented in training. */
 export function splitDataset(ds: Dataset, testFraction: number, rand: () => number = Math.random, blockId?: string): { train: Dataset; test: Dataset } {
-  if (ds.features.length < 2) throw new GradflowError('Splitting needs at least two rows.', { blockId });
-  if (!(testFraction > 0 && testFraction < 1)) throw new GradflowError('The test fraction must be between 0 and 1.', { blockId });
+  if (ds.features.length < 2) throw new EidovelError('Splitting needs at least two rows.', { blockId });
+  if (!(testFraction > 0 && testFraction < 1)) throw new EidovelError('The test fraction must be between 0 and 1.', { blockId });
   const shuffled = shuffleDataset(ds, rand);
   const n = shuffled.features.length;
   if (ds.classes.length === 0) {
@@ -210,7 +210,7 @@ export function splitDataset(ds: Dataset, testFraction: number, rand: () => numb
     trainIdx.push(...indices.slice(Math.min(k, indices.length - 1)));
   }
   if (testIdx.length === 0) {
-    throw new GradflowError('Every class has only one row.', {
+    throw new EidovelError('Every class has only one row.', {
       blockId, hint: 'Add more examples per class or choose regression for continuous numeric targets.',
     });
   }

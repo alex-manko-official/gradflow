@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   describeValue, formatShape, inspectModel, isDataset, isDictionary, isModel,
   isPrediction, isReport, isSplit, isTable, isTensor, shortType, type Value,
-} from '@gradflow/core';
+} from '@eidovel/core';
 
 /** Immutable display values only. Models and their native TF objects stay in the runner. */
 export interface VariableRow {

@@ -1,6 +1,6 @@
 import * as tf from '@tensorflow/tfjs-core';
 import type { LayersModel } from '@tensorflow/tfjs-layers';
-import { GradflowError } from './ir';
+import { EidovelError } from './ir';
 
 export interface OptimizerState {
   iterations: number;
@@ -31,7 +31,7 @@ export async function installOptimizer(seq: LayersModel, snapshot: OptimizerStat
   const shapes = optimizerShapes(seq);
   if (snapshot.slots.length !== shapes.length || !Number.isSafeInteger(snapshot.iterations) ||
       snapshot.iterations < 1 || snapshot.iterations > 0x7fffffff) {
-    throw new GradflowError('Invalid optimizer state.');
+    throw new EidovelError('Invalid optimizer state.');
   }
   const weights = [{ name: 'iter', tensor: tf.scalar(snapshot.iterations, 'int32') as tf.Tensor }];
   const previous = await seq.optimizer.getWeights();

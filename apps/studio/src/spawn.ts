@@ -1,5 +1,5 @@
 /**
- * Creating Gradflow blocks from the palette search results.
+ * Creating Eidovel blocks from the palette search results.
  *
  * The palette itself is Blockly's native toolbox + flyout (drag or click a
  * rendered block there). This helper handles the search-result path: create the
@@ -17,7 +17,7 @@ import { newModuleBlock } from './moduleBlocks';
 import { newComponentBlock } from './componentBlocks';
 import { imageShadow } from './imageBlocks';
 import { composerShadow, GRAPH_CATEGORY, FIT_CATEGORY, INSPECT_CATEGORY } from './composerBlocks';
-import { isTableBlock, isTensorOp, isAdvancedBlock, isImageBlock, isVisualBlock } from '@gradflow/core';
+import { isTableBlock, isTensorOp, isAdvancedBlock, isImageBlock, isVisualBlock } from '@eidovel/core';
 import { tensorShadow } from './tensorBlocks';
 import { tableShadow } from './tableBlocks';
 import { fileShadow, FILE_CATEGORY } from './fileBlocks';
@@ -55,12 +55,12 @@ function shadow(type: string, name: string, checks: string[] | null): BlockState
   if (MATH_LAYER_CATEGORY.blocks.includes(type)) return mathLayerShadow(type, name);
   if (OBJECTIVE_CATEGORY.blocks.includes(type)) return objectiveShadow(type, name);
   if (WORKSHOP_CATEGORIES.some(c => c.blocks.includes(type))) return workshopShadow(type, name);
-  if (isAdvancedBlock(type) || ['gradflow_pad_sequences', 'gradflow_sequence_lengths', 'gradflow_sequence_mask'].includes(type)) {
+  if (isAdvancedBlock(type) || ['eidovel_pad_sequences', 'eidovel_sequence_lengths', 'eidovel_sequence_mask'].includes(type)) {
     return advancedShadow(type, name);
   }
   if (isVisualBlock(type)) return visualShadow(type, name);
   if (isImageBlock(type)) return imageShadow(type, name);
-  if (type === 'gradflow_three_way' || [GRAPH_CATEGORY, FIT_CATEGORY, INSPECT_CATEGORY].some(c => c.blocks.includes(type))) {
+  if (type === 'eidovel_three_way' || [GRAPH_CATEGORY, FIT_CATEGORY, INSPECT_CATEGORY].some(c => c.blocks.includes(type))) {
     return composerShadow(type, name);
   }
   if (isTensorOp(type)) return tensorShadow(type, name);
@@ -69,8 +69,8 @@ function shadow(type: string, name: string, checks: string[] | null): BlockState
   const num = (NUM: number) => ({ type: 'math_number', fields: { NUM } });
   const str = (TEXT: string) => ({ type: 'text', fields: { TEXT } });
   if (name === 'PROMPT') return str('Enter a value');
-  if (type === 'gradflow_show') return str('Hello!');
-  if (type === 'gradflow_change') return num(1);
+  if (type === 'eidovel_show') return str('Hello!');
+  if (type === 'eidovel_change') return num(1);
   if (type === 'text_join' || name === 'TEXT') return str('text');
   if (name === 'KEY') return str('key');
   if (/^KEY\d+$/.test(name)) return str('key' + (Number(name.slice(3)) + 1));
@@ -80,19 +80,19 @@ function shadow(type: string, name: string, checks: string[] | null): BlockState
   if (name === 'WITH') return str('b');
   if (name === 'STEP' || name === 'START') return num(1);
   if (name === 'END') return num(3);
-  if (type === 'gradflow_for' && name === 'FROM') return num(1);
-  if (type === 'gradflow_compile_network') {
-    if (name === 'LOSS') return { type: 'gradflow_loss_crossentropy' };
-    if (name === 'OPTIMIZER') return { type: 'gradflow_optimizer_adam', inputs: { LR: { shadow: num(0.01) } } };
+  if (type === 'eidovel_for' && name === 'FROM') return num(1);
+  if (type === 'eidovel_compile_network') {
+    if (name === 'LOSS') return { type: 'eidovel_loss_crossentropy' };
+    if (name === 'OPTIMIZER') return { type: 'eidovel_optimizer_adam', inputs: { LR: { shadow: num(0.01) } } };
   }
-  if (type === 'gradflow_sequential') {
-    if (name === 'LAYER1') return { type: 'gradflow_relu' };
-    return { type: 'gradflow_linear', inputs: { UNITS: { shadow: num(name === 'LAYER0' ? 8 : 2) } } };
+  if (type === 'eidovel_sequential') {
+    if (name === 'LAYER1') return { type: 'eidovel_relu' };
+    return { type: 'eidovel_linear', inputs: { UNITS: { shadow: num(name === 'LAYER0' ? 8 : 2) } } };
   }
   if (checks?.includes('Boolean')) return { type: 'logic_boolean', fields: { BOOL: 'TRUE' } };
   if (checks?.includes('String')) return str('text');
   if (checks && !checks.includes('Number')) return;
-  if (name === 'VALUE' && type === 'gradflow_shape') return;
+  if (name === 'VALUE' && type === 'eidovel_shape') return;
   if (name in DEFAULT_NUMBERS) return num(DEFAULT_NUMBERS[name]);
   if (checks?.includes('Number')) return num(1);
 }
@@ -116,8 +116,8 @@ export function paletteBlock(type: string): BlockState {
       if (child) inputs[input.name] = { shadow: child };
     }
     const state: BlockState = { type, inputs };
-    if (['gradflow_train', 'gradflow_resume', 'gradflow_compile_network', 'gradflow_predict', 'gradflow_show_probs',
-      'gradflow_accuracy', 'gradflow_confusion', 'gradflow_loss'].includes(type)) state.inline = false;
+    if (['eidovel_train', 'eidovel_resume', 'eidovel_compile_network', 'eidovel_predict', 'eidovel_show_probs',
+      'eidovel_accuracy', 'eidovel_confusion', 'eidovel_loss'].includes(type)) state.inline = false;
     templates.set(type, state);
     return structuredClone(state);
   } finally {

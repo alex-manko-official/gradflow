@@ -2,7 +2,7 @@
  * Framework-free tensor helpers. All operations are pure and return new Tensor objects.
  * Training/model code lives in engine.ts and is the only place that touches TensorFlow.
  */
-import { GradflowError, isTensor, type Dtype, type Tensor, type Value } from './ir';
+import { EidovelError, isTensor, type Dtype, type Tensor, type Value } from './ir';
 
 /** One dense buffer may use up to 16 MiB. Check the shape before allocating. */
 export const MAX_TENSOR_VALUES = 4_194_304;
@@ -15,16 +15,16 @@ export const imageShape = (shape:readonly number[]) => shape.length===3 &&
 
 export function checkedSize(shape: readonly number[], blockId?: string): number {
   if (shape.length > MAX_TENSOR_RANK) {
-    throw new GradflowError(`A tensor can have at most ${MAX_TENSOR_RANK} dimensions.`, { blockId });
+    throw new EidovelError(`A tensor can have at most ${MAX_TENSOR_RANK} dimensions.`, { blockId });
   }
   let size = 1;
   for (const n of shape) {
     if (!Number.isSafeInteger(n) || n < 1) {
-      throw new GradflowError(`Tensor dimensions must be positive whole numbers, got [${shape.join(', ')}].`, { blockId });
+      throw new EidovelError(`Tensor dimensions must be positive whole numbers, got [${shape.join(', ')}].`, { blockId });
     }
     size *= n;
     if (size > MAX_TENSOR_VALUES) {
-      throw new GradflowError('This tensor would exceed 4,194,304 values.', {
+      throw new EidovelError('This tensor would exceed 4,194,304 values.', {
         blockId, hint: 'Use smaller dimensions or process one batch at a time.',
       });
     }
@@ -39,7 +39,7 @@ export function createTensor(
 ): Tensor {
   const size = checkedSize(shape);
   if (size !== data.length) {
-    throw new GradflowError(
+    throw new EidovelError(
       `Cannot build a tensor of shape [${shape.join(', ')}] from ${data.length} numbers`,
       { hint: `Shape [${shape.join(', ')}] needs exactly ${size} values.` },
     );
@@ -49,7 +49,7 @@ export function createTensor(
     const n = Number(data[i]);
     out[i] = n;
     if (!Number.isFinite(out[i]) || (dtype === 'int32' && out[i] !== n)) {
-      throw new GradflowError(`Tensor value ${n} cannot be stored as ${dtype}.`);
+      throw new EidovelError(`Tensor value ${n} cannot be stored as ${dtype}.`);
     }
   }
   return { kind: 'tensor', dtype, shape: shape.slice(), data: out };
@@ -70,17 +70,17 @@ export function shapeOf(t: Tensor): number[] {
 /** Turn a (possibly nested) JS list into a tensor. Numbers, booleans and numeric strings are accepted. */
 export function fromNested(list: Value, dtype: Dtype = 'float32', blockId?: string): Tensor {
   if (!Array.isArray(list)) {
-    throw new GradflowError(`A tensor needs a list of numbers, got ${typeof list}`, { blockId });
+    throw new EidovelError(`A tensor needs a list of numbers, got ${typeof list}`, { blockId });
   }
   const ragged = () =>
-    new GradflowError('A tensor list must be rectangular — every row needs the same length', { blockId });
+    new EidovelError('A tensor list must be rectangular — every row needs the same length', { blockId });
 
   // Infer from the first branch, then validate every row while filling the
   // checked buffer. A recursive list cannot overflow the call stack.
   const shape: number[] = [];
   let first: unknown = list;
   while (Array.isArray(first)) {
-    if (!first.length) throw new GradflowError('A tensor cannot contain an empty list.', { blockId });
+    if (!first.length) throw new EidovelError('A tensor cannot contain an empty list.', { blockId });
     shape.push(first.length);
     checkedSize(shape, blockId);
     first = first[0];
@@ -98,7 +98,7 @@ export function fromNested(list: Value, dtype: Dtype = 'float32', blockId?: stri
     const n = coerceNumber(v, blockId);
     data[pos] = n;
     if (!Number.isFinite(data[pos]) || (dtype === 'int32' && data[pos] !== n)) {
-      throw new GradflowError(`Tensor value ${n} cannot be stored as ${dtype}.`, { blockId });
+      throw new EidovelError(`Tensor value ${n} cannot be stored as ${dtype}.`, { blockId });
     }
     pos++;
   };
@@ -111,9 +111,9 @@ function coerceNumber(v: unknown, blockId?: string): number {
   if (typeof v === 'boolean') return v ? 1 : 0;
   if (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v))) return Number(v);
   if (typeof v === 'number') {
-    throw new GradflowError('Tensor values must be finite numbers', { blockId });
+    throw new EidovelError('Tensor values must be finite numbers', { blockId });
   }
-  throw new GradflowError(`Tensor values must be numbers, got ${v === null ? 'null' : typeof v}`, {
+  throw new EidovelError(`Tensor values must be numbers, got ${v === null ? 'null' : typeof v}`, {
     blockId,
   });
 }
@@ -126,7 +126,7 @@ export function toNested(t: Tensor, blockId?: string): unknown {
     width *= dim;
     nodes += width;
     if (nodes > 524_288) {
-      throw new GradflowError('Too many values or rows for a nested list.', { blockId, hint: 'Slice the tensor first.' });
+      throw new EidovelError('Too many values or rows for a nested list.', { blockId, hint: 'Slice the tensor first.' });
     }
   }
   return nest(t.data, t.shape, 0, 0);
@@ -154,7 +154,7 @@ export function numCols(t: Tensor): number {
 /** For a 2-D tensor return the i-th row as a number[]. */
 export function row2D(t: Tensor, i: number): number[] {
   if (t.shape.length !== 2) {
-    throw new GradflowError(`Expected a 2-D tensor, got ${t.shape.length}-D [${t.shape.join(', ')}]`);
+    throw new EidovelError(`Expected a 2-D tensor, got ${t.shape.length}-D [${t.shape.join(', ')}]`);
   }
   const cols = t.shape[1];
   return Array.from(t.data.slice(i * cols, i * cols + cols), Number);
@@ -162,7 +162,7 @@ export function row2D(t: Tensor, i: number): number[] {
 
 export function column2D(t: Tensor, col: number): number[] {
   if (t.shape.length !== 2) {
-    throw new GradflowError(`Expected a 2-D tensor, got ${t.shape.length}-D [${t.shape.join(', ')}]`);
+    throw new EidovelError(`Expected a 2-D tensor, got ${t.shape.length}-D [${t.shape.join(', ')}]`);
   }
   const [rows, cols] = t.shape;
   const out: number[] = [];
@@ -175,7 +175,7 @@ export function sliceRows(t: Tensor, start: number, end: number, blockId?: strin
   const a = clamp(Math.trunc(start), 0, n);
   const b = clamp(Math.trunc(end), 0, n);
   if (t.shape.length === 0 || a >= b) {
-    throw new GradflowError(
+    throw new EidovelError(
       `Row slice [${start}..${end}] is empty or out of range for a tensor with ${n} rows`,
       { blockId, hint: `Use rows 0 to ${n}.` },
     );
@@ -192,11 +192,11 @@ export function sliceRows(t: Tensor, start: number, end: number, blockId?: strin
 }
 
 export function concatRows(tensors: Tensor[], blockId?: string): Tensor {
-  if (tensors.length === 0) throw new GradflowError('Nothing to stack', { blockId });
+  if (tensors.length === 0) throw new EidovelError('Nothing to stack', { blockId });
   const shape = tensors[0].shape;
   for (const t of tensors) {
     if (t.shape.length !== shape.length || t.shape.slice(1).some((d, i) => d !== shape[i + 1])) {
-      throw new GradflowError('Only tensors with the same row size can be stacked', {
+      throw new EidovelError('Only tensors with the same row size can be stacked', {
         blockId,
         hint: `Got [${shape.join(', ')}] and [${t.shape.join(', ')}].`,
       });
@@ -218,7 +218,7 @@ export function concatRows(tensors: Tensor[], blockId?: string): Tensor {
 
 export function transpose2D(t: Tensor, blockId?: string): Tensor {
   if (t.shape.length !== 2) {
-    throw new GradflowError(`transpose needs a 2-D tensor, got [${t.shape.join(', ')}]`, { blockId });
+    throw new EidovelError(`transpose needs a 2-D tensor, got [${t.shape.join(', ')}]`, { blockId });
   }
   const [r, c] = t.shape;
   const data = t.dtype === 'int32' ? new Int32Array(r * c) : new Float32Array(r * c);
@@ -229,7 +229,7 @@ export function transpose2D(t: Tensor, blockId?: string): Tensor {
 /** Per-column z-score normalisation. 2-D tensors only; constant columns become 0. */
 export function normalise2D(t: Tensor, blockId?: string): Tensor {
   if (t.shape.length !== 2) {
-    throw new GradflowError(
+    throw new EidovelError(
       `normalise expects a dataset tensor [rows, features], got [${t.shape.join(', ')}]`,
       { blockId },
     );

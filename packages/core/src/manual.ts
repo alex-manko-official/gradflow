@@ -4,7 +4,7 @@ import { objective } from './objectives';
 import { inspectModel } from './network';
 import type { AstBlock } from './interpreter';
 import {
-  GradflowError, isModel, isTensor, toNumber, type Model, type Tensor, type Value,
+  EidovelError, isModel, isTensor, toNumber, type Model, type Tensor, type Value,
 } from './ir';
 import { checkedSize, createTensor } from './tensor';
 import { asArray, batches } from './graph';
@@ -46,17 +46,17 @@ export function restoreManualState(model: Model, saved: ManualState): void {
   tape.set(net, { step: saved.step, state: saved.state.map(values => values.slice()) });
 }
 const statements = new Set([
-  'gradflow_backward', 'gradflow_optimizer_step', 'gradflow_formula_step', 'gradflow_set_parameter', 'gradflow_zero_grad',
+  'eidovel_backward', 'eidovel_optimizer_step', 'eidovel_formula_step', 'eidovel_set_parameter', 'eidovel_zero_grad',
 ]);
 const reporters = new Set([
-  'gradflow_formula_arg', 'gradflow_formula_unary', 'gradflow_formula_binary', 'gradflow_formula_at',
-  'gradflow_loss_custom', 'gradflow_parameter_count', 'gradflow_parameter', 'gradflow_batch_loss',
-  'gradflow_pad_sequences', 'gradflow_sequence_lengths', 'gradflow_sequence_mask',
+  'eidovel_formula_arg', 'eidovel_formula_unary', 'eidovel_formula_binary', 'eidovel_formula_at',
+  'eidovel_loss_custom', 'eidovel_parameter_count', 'eidovel_parameter', 'eidovel_batch_loss',
+  'eidovel_pad_sequences', 'eidovel_sequence_lengths', 'eidovel_sequence_mask',
 ]);
 export const isManualStatement = (type: string) => statements.has(type);
 export const isManualReporter = (type: string) => reporters.has(type);
 
-function fail(message: string, blockId?: string): never { throw new GradflowError(message, { blockId }); }
+function fail(message: string, blockId?: string): never { throw new EidovelError(message, { blockId }); }
 
 function variables(net: LayersModel) {
   // Shared layers may have several graph paths. Differentiate and update the underlying variable once.
@@ -209,11 +209,11 @@ function execute(block: AstBlock, input: Input, track?: (model: Model) => void):
   const formula = (slot: string) => codeOf(input(slot), 'expression', id);
   const expression = (code: unknown): Value => ({ kind: 'formula', code: parseFormula(code, 'expression', id) });
   switch (type) {
-    case 'gradflow_formula_arg': return expression([fields?.ARG ?? 'x']);
-    case 'gradflow_formula_unary': return expression([...formula('A'), fields?.OP ?? 'square']);
-    case 'gradflow_formula_binary': return expression([...formula('A'), ...formula('B'), fields?.OP ?? 'mul']);
-    case 'gradflow_loss_custom': return { kind: 'loss', name: 'custom', formula: codeOf(input('FORMULA'), 'loss', id) };
-    case 'gradflow_formula_at': {
+    case 'eidovel_formula_arg': return expression([fields?.ARG ?? 'x']);
+    case 'eidovel_formula_unary': return expression([...formula('A'), fields?.OP ?? 'square']);
+    case 'eidovel_formula_binary': return expression([...formula('A'), ...formula('B'), fields?.OP ?? 'mul']);
+    case 'eidovel_loss_custom': return { kind: 'loss', name: 'custom', formula: codeOf(input('FORMULA'), 'loss', id) };
+    case 'eidovel_formula_at': {
       const code = codeOf(input('FORMULA'), 'activation', id);
       const arg = input('X');
       if (!isTensor(arg) && typeof arg !== 'number') fail('Use a number or tensor as x.', id);
@@ -225,12 +225,12 @@ function execute(block: AstBlock, input: Input, track?: (model: Model) => void):
       });
       return isTensor(arg) ? createTensor(result, [...arg.shape]) : result[0];
     }
-    case 'gradflow_sequence_lengths': case 'gradflow_sequence_mask': case 'gradflow_pad_sequences':
+    case 'eidovel_sequence_lengths': case 'eidovel_sequence_mask': case 'eidovel_pad_sequences':
       return sequenceBatch(type, input('ROWS'), toNumber(input('WIDTH', 0), id), id);
   }
   const m = input('MODEL');
   if (!isModel(m) || !m.compile) fail('Compile the model before working with its parameters.', id);
-  if (type === 'gradflow_backward') {
+  if (type === 'eidovel_backward') {
     track?.(m);
     backward(m, input('X'), input('Y'), id);
     return undefined;
@@ -239,8 +239,8 @@ function execute(block: AstBlock, input: Input, track?: (model: Model) => void):
   const net = m.native as LayersModel;
   const slots = tape.get(net);
   switch (type) {
-    case 'gradflow_optimizer_step': apply(m, id); return undefined;
-    case 'gradflow_formula_step': {
+    case 'eidovel_optimizer_step': apply(m, id); return undefined;
+    case 'eidovel_formula_step': {
       const lr = toNumber(input('LR', m.compile.lr), id, 'learning rate');
       if (lr <= 0 || !Number.isFinite(Math.fround(lr))) fail('Choose a finite, positive learning rate.', id);
       const update = codeOf(input('UPDATE'), 'update', id);
@@ -251,14 +251,14 @@ function execute(block: AstBlock, input: Input, track?: (model: Model) => void):
       apply(m, id, { lr, update, state });
       return undefined;
     }
-    case 'gradflow_zero_grad': if (slots) slots.gradients = undefined; return undefined;
-    case 'gradflow_batch_loss': return slots?.loss ?? fail('Compute gradients to read the batch loss.', id);
+    case 'eidovel_zero_grad': if (slots) slots.gradients = undefined; return undefined;
+    case 'eidovel_batch_loss': return slots?.loss ?? fail('Compute gradients to read the batch loss.', id);
   }
   const params = variables(net);
-  if (type === 'gradflow_parameter_count') return params.length;
+  if (type === 'eidovel_parameter_count') return params.length;
   const i = indexOf(input, params.length, id);
   const parameter = params[i];
-  if (type === 'gradflow_set_parameter') {
+  if (type === 'eidovel_set_parameter') {
     const value = input('VALUE');
     if (!isTensor(value) || value.shape.join() !== parameter.shape.join() || !value.data.every(Number.isFinite)) {
       fail('Use a finite tensor shaped [' + parameter.shape.join(', ') + '].', id);
@@ -283,7 +283,7 @@ function execute(block: AstBlock, input: Input, track?: (model: Model) => void):
 export function manualValue(block: AstBlock, input: Input, track?: (model: Model) => void): Value {
   try { return execute(block, input, track); }
   catch (error) {
-    if (error instanceof GradflowError && error.blockId) throw error;
-    throw new GradflowError((error as Error).message, { blockId: block.id });
+    if (error instanceof EidovelError && error.blockId) throw error;
+    throw new EidovelError((error as Error).message, { blockId: block.id });
   }
 }

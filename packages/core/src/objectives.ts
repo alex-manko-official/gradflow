@@ -1,7 +1,7 @@
 import * as tf from '@tensorflow/tfjs-core';
 import { metrics, type LayersModel } from '@tensorflow/tfjs-layers';
 import { asArray } from './graph';
-import { GradflowError, type LossName, type Model } from './ir';
+import { EidovelError, type LossName, type Model } from './ir';
 import { connections, outputActivation } from './nativeNetwork';
 import { lossFunction } from './engine';
 
@@ -90,7 +90,7 @@ export function controlledFit(model: Model, net: LayersModel, ys: tf.Tensor[], v
  * multipliers. Each head has its own denominator, including the final short window. */
 export function controlledEpoch(model: Model, net: LayersModel, xs: tf.Tensor[], ys: tf.Tensor[], batchSize: number, id?: string) {
   const params = [...new Set(net.trainableWeights.map(w => w.read() as tf.Variable))];
-  if (!params.length) throw new GradflowError('This model has no trainable parameters.', { blockId: id });
+  if (!params.length) throw new EidovelError('This model has no trainable parameters.', { blockId: id });
   const n = xs[0].shape[0]!;
   const order = tf.util.createShuffledIndices(n);
   const windowSize = batchSize * Math.min(n, model.training?.accumulate ?? 1);
@@ -123,7 +123,7 @@ export function controlledEpoch(model: Model, net: LayersModel, xs: tf.Tensor[],
           const { grads } = tf.variableGrads(() => objective(model, labels, forward(net, inputs), counts), params);
           return params.map((p, k) => {
             const g = grads[p.name];
-            if (!g) throw new GradflowError('A parameter has no gradient. Check its path to the output.', { blockId: id });
+            if (!g) throw new EidovelError('A parameter has no gradient. Check its path to the output.', { blockId: id });
             return previous ? tf.add(previous[k], g) : g;
           });
         });
@@ -133,6 +133,6 @@ export function controlledEpoch(model: Model, net: LayersModel, xs: tf.Tensor[],
       updated = true;
     } finally { if (sums) tf.dispose(sums); }
   }
-  if (!updated) throw new GradflowError('Training needs at least one enabled output with an unmasked target.', { blockId: id });
+  if (!updated) throw new EidovelError('Training needs at least one enabled output with an unmasked target.', { blockId: id });
   return scoreBatch(model, net, xs, ys, batchSize);
 }

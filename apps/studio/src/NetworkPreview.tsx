@@ -1,5 +1,5 @@
 import { ArrowUpRight, Terminal } from "lucide-react";
-import { inputNode, opKey, type NetworkCheck } from "@gradflow/core";
+import { inputNode, opKey, type NetworkCheck } from "@eidovel/core";
 
 // Only draw individual neurons for a fully connected chain with known widths.
 // A folded, branched or spatial model should never appear to be a dense network.

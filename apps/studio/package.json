@@ -1,5 +1,5 @@
 {
-  "name": "@gradflow/studio",
+  "name": "@eidovel/studio",
   "version": "0.8.0",
   "private": true,
   "type": "module",
@@ -12,7 +12,7 @@
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.2.7",
     "@fontsource/ibm-plex-sans": "^5.3.1",
-    "@gradflow/core": "*",
+    "@eidovel/core": "*",
     "@tensorflow/tfjs": "^4.22.0",
     "blockly": "^11.2.2",
     "lucide-react": "^0.562.0",

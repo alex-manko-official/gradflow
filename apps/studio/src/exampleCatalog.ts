@@ -1,4 +1,4 @@
-import { EXAMPLES, pickBlock, type AstBlock } from '@gradflow/core';
+import { EXAMPLES, pickBlock, type AstBlock } from '@eidovel/core';
 import { COLORS } from './theme';
 
 export const topics = {

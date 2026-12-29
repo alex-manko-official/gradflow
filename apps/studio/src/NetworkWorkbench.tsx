@@ -1,6 +1,6 @@
 import { createPortal } from 'react-dom';
 import { useEffect, useRef, useState, type ComponentProps } from 'react';
-import { type WeightTimeline, type WeightTrace, type ProgramFile, type Tensor, saveFrame, packTimeline, unpackTimeline, HISTORY_FILE_MAX_BYTES } from '@gradflow/core';
+import { type WeightTimeline, type WeightTrace, type ProgramFile, type Tensor, saveFrame, packTimeline, unpackTimeline, HISTORY_FILE_MAX_BYTES } from '@eidovel/core';
 import NetworkEditor from './NetworkEditor';
 import TraceLab from './TraceLab';
 import type { StudioFile } from './fileLibrary';
@@ -63,7 +63,7 @@ function Browser({timeline,files,put,busy,dirty,onDirty,mode,show}:Props & {mode
       const url=URL.createObjectURL(new Blob([text],{type:'application/json'}));
       const link=document.createElement('a');
       link.href=url;
-      link.download=(trace.name.replace(/[^\w-]/g,'-')||'network')+'.gradflow.history.json';
+      link.download=(trace.name.replace(/[^\w-]/g,'-')||'network')+'.eidovel.history.json';
       link.click();window.setTimeout(()=>URL.revokeObjectURL(url),2000);
       expand(false);
     }catch(e){warn((e as Error).message);}
@@ -103,8 +103,8 @@ function Browser({timeline,files,put,busy,dirty,onDirty,mode,show}:Props & {mode
   };
   const save=async(text:string,t:WeightTrace,custom?:Tensor[],transfer=false)=>{
     let n=1;
-    const stem=t.name.replace(/\.gradflow\.model\.json$/i,'').replace(/[^a-zA-Z0-9_-]+/g,'-').slice(0,56)||'model';
-    const name=()=>stem+(transfer?'-transfer-':'-edit-')+n+'.gradflow.model.json';
+    const stem=t.name.replace(/\.(?:eidovel|gradflow)\.model\.json$/i,'').replace(/[^a-zA-Z0-9_-]+/g,'-').slice(0,56)||'model';
+    const name=()=>stem+(transfer?'-transfer-':'-edit-')+n+'.eidovel.model.json';
     while(files.some(f=>f.name===name()))n++;
     const file=put({name:name(),text},'result');
     const saved=await timeline.open(text,file.name);
@@ -131,7 +131,7 @@ function Browser({timeline,files,put,busy,dirty,onDirty,mode,show}:Props & {mode
         <button disabled={pending||busy||dirty} onClick={download}>Save history</button>
         {!!trace.inputs.length&&<label><input type="checkbox" checked={includeRows} onChange={e=>include(e.target.checked)}/> Include sample inputs and targets</label>}
       </>}
-      <small>Keep snapshots across runs in a separate .gradflow.history.json file.</small>
+      <small>Keep snapshots across runs in a separate .eidovel.history.json file.</small>
     </div>}
     {(error||timeline.error)&&<p role="alert" className="lab-error">{error||timeline.error}</p>}
     {!trace?.current?<div className="lab-empty">

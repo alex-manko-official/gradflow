@@ -4,9 +4,9 @@ import type { CategoryDef } from './blocks';
 type State = Blockly.serialization.blocks.State;
 const colour = '#755391';
 const initialName = 'Feature block';
-const definition = 'gradflow_component_define';
-const instance = 'gradflow_component';
-const width = 'gradflow_component_width';
+const definition = 'eidovel_component_define';
+const instance = 'eidovel_component';
+const width = 'eidovel_component_width';
 
 export const COMPONENT_CATEGORY: CategoryDef = {
   id: 'components', label: 'Components', hint: 'Reusable groups of layers and shared weights',
@@ -36,8 +36,8 @@ export function definitionState(name = initialName): State {
   return {
     type: definition, fields: { NAME: name, COUNT: 2, DEFAULT_WIDTH: 8 }, extraState: { count: 2 },
     inputs: {
-      LAYER0: { block: { type: 'gradflow_linear', inputs: { UNITS: { block: { type: width } } } } },
-      LAYER1: { block: { type: 'gradflow_relu' } },
+      LAYER0: { block: { type: 'eidovel_linear', inputs: { UNITS: { block: { type: width } } } } },
+      LAYER1: { block: { type: 'eidovel_relu' } },
     },
   };
 }
@@ -132,7 +132,7 @@ export function componentMenu(ws: Blockly.WorkspaceSvg, save: (source: Blockly.B
   const scopeType = Blockly.ContextMenuRegistry.ScopeType.BLOCK;
   registry.register({
     scopeType, id: ids[0], weight: 2, displayText: 'Save layers as component…',
-    preconditionFn: ({ block }) => block?.workspace === ws && block.type === 'gradflow_sequential'
+    preconditionFn: ({ block }) => block?.workspace === ws && block.type === 'eidovel_sequential'
       && !block.isShadow() && Number(block.getFieldValue('COUNT')) > 0 ? 'enabled' : 'hidden',
     callback: ({ block }) => { if (block) save(block); },
   });
@@ -170,7 +170,7 @@ export function saveComponent(
     if (!child) throw new Error('Connect a layer in slot ' + (i + from) + ' first.');
     const units = child.inputs?.UNITS;
     const value = units?.block ?? units?.shadow;
-    if (variableWidth && child.type === 'gradflow_linear' && value?.type === 'math_number' &&
+    if (variableWidth && child.type === 'eidovel_linear' && value?.type === 'math_number' &&
         Number(value.fields?.NUM) === variableWidth) {
       child.inputs!.UNITS = { block: { type: width } };
     }

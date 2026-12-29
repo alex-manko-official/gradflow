@@ -31,7 +31,7 @@ function define(
 ): Node {
   return {
     type,
-    id: id(type.replace(/^gradflow_/, '')),
+    id: id(type.replace(/^eidovel_/, '')),
     fields,
     inputs,
     ...(extra ? { extraState: extra } : {}),
@@ -72,7 +72,7 @@ function statement(
 
 const hat = (body: Node): AstBlock =>
   ({
-    type: 'gradflow_when_clicked',
+    type: 'eidovel_when_clicked',
     id: id('start'),
     x: 40,
     y: 40,
@@ -87,36 +87,36 @@ function workspace(blocks: AstBlock[]): WorkspaceState {
 /* Reusable reporters */
 
 const datasetExpr = (name: 'Iris' | 'XOR' | 'Spiral' | 'Blobs'): Node =>
-  blk(statement('gradflow_dataset', { DATASET: name }));
+  blk(statement('eidovel_dataset', { DATASET: name }));
 
 const featuresOf = (datasetVar: string): Node =>
-  blk(statement('gradflow_features', {}, { DATASET: v(datasetVar) }));
+  blk(statement('eidovel_features', {}, { DATASET: v(datasetVar) }));
 
 const labelsOf = (datasetVar: string): Node =>
-  blk(statement('gradflow_labels', {}, { DATASET: v(datasetVar) }));
+  blk(statement('eidovel_labels', {}, { DATASET: v(datasetVar) }));
 
 const modelVar = (): Node => v('model');
 
 const stringExpr = (TEXT: string): Node => blk(define('text', { TEXT }, {}));
-const dense = (units: number): Node => blk(statement('gradflow_linear', {}, { UNITS: numberExpr(units) }));
-const layer = (LAYER: Node): Node => statement('gradflow_add_layer', {}, { MODEL: modelVar(), LAYER });
-const print = (VALUE: Node): Node => statement('gradflow_show', {}, { VALUE });
+const dense = (units: number): Node => blk(statement('eidovel_linear', {}, { UNITS: numberExpr(units) }));
+const layer = (LAYER: Node): Node => statement('eidovel_add_layer', {}, { MODEL: modelVar(), LAYER });
+const print = (VALUE: Node): Node => statement('eidovel_show', {}, { VALUE });
 const ask = (NAME: string, TYPE: string, question: string) =>
-  statement('gradflow_ask', { NAME, TYPE }, { PROMPT: stringExpr(question) });
+  statement('eidovel_ask', { NAME, TYPE }, { PROMPT: stringExpr(question) });
 
 function sequential(layers: Node[]) {
   const count = layers.length;
   const inputs = Object.fromEntries(layers.map((l, i) => ['LAYER' + i, l]));
-  return statement('gradflow_set', { NAME: 'model' }, {
-    VALUE: blk(statement('gradflow_sequential', { COUNT: count }, inputs, { count })),
+  return statement('eidovel_set', { NAME: 'model' }, {
+    VALUE: blk(statement('eidovel_sequential', { COUNT: count }, inputs, { count })),
   });
 }
 
 function compileModelBlock(optimizer: string, lr: number, loss: string) {
-  return statement('gradflow_compile_network', {}, {
+  return statement('eidovel_compile_network', {}, {
     MODEL: modelVar(),
-    OPTIMIZER: blk(statement('gradflow_optimizer_' + optimizer, {}, { LR: numberExpr(lr) })),
-    LOSS: blk(statement('gradflow_loss_' + loss)),
+    OPTIMIZER: blk(statement('eidovel_optimizer_' + optimizer, {}, { LR: numberExpr(lr) })),
+    LOSS: blk(statement('eidovel_loss_' + loss)),
   });
 }
 
@@ -127,32 +127,32 @@ function compileModelBlock(optimizer: string, lr: number, loss: string) {
 export function xorExample(): WorkspaceState {
   counter = 0;
   usedVars = new Set();
-  const data = statement('gradflow_set', { NAME: 'data' }, { VALUE: datasetExpr('XOR') });
-  const model = statement('gradflow_set', { NAME: 'model' }, { VALUE: blk(statement('gradflow_new_model', {})) });
+  const data = statement('eidovel_set', { NAME: 'data' }, { VALUE: datasetExpr('XOR') });
+  const model = statement('eidovel_set', { NAME: 'model' }, { VALUE: blk(statement('eidovel_new_model', {})) });
   const layer1 = layer(dense(16));
-  const activation = layer(blk(statement('gradflow_relu')));
+  const activation = layer(blk(statement('eidovel_relu')));
   const layer2 = layer(dense(2));
   const compile = compileModelBlock('adam', 0.03, 'crossentropy');
-  const train = statement('gradflow_train', {}, {
+  const train = statement('eidovel_train', {}, {
     MODEL: modelVar(),
     X: featuresOf('data'),
     Y: labelsOf('data'),
     EPOCHS: numberExpr(400),
     BATCH: numberExpr(4),
   });
-  const showLoss = statement('gradflow_show', {}, {
-    VALUE: blk(statement('gradflow_final_loss', {})),
+  const showLoss = statement('eidovel_show', {}, {
+    VALUE: blk(statement('eidovel_final_loss', {})),
   });
-  const showAcc = statement('gradflow_show', {}, {
+  const showAcc = statement('eidovel_show', {}, {
     VALUE: blk(
-      statement('gradflow_accuracy', {}, {
+      statement('eidovel_accuracy', {}, {
         MODEL: modelVar(),
         X: featuresOf('data'),
         Y: labelsOf('data'),
       }),
     ),
   });
-  const showProbs = statement('gradflow_show_probs', {}, {
+  const showProbs = statement('eidovel_show_probs', {}, {
     MODEL: modelVar(),
     X: featuresOf('data'),
   });
@@ -166,44 +166,44 @@ export function xorExample(): WorkspaceState {
 export function irisExample(): WorkspaceState {
   counter = 1000;
   usedVars = new Set();
-  const data = statement('gradflow_set', { NAME: 'data' }, { VALUE: datasetExpr('Iris') });
-  const split = statement('gradflow_set', { NAME: 'split' }, {
-    VALUE: blk(statement('gradflow_split', {}, { DATASET: v('data'), PERCENT: numberExpr(20) })),
+  const data = statement('eidovel_set', { NAME: 'data' }, { VALUE: datasetExpr('Iris') });
+  const split = statement('eidovel_set', { NAME: 'split' }, {
+    VALUE: blk(statement('eidovel_split', {}, { DATASET: v('data'), PERCENT: numberExpr(20) })),
   });
-  const trainPart = statement('gradflow_set', { NAME: 'trainSet' }, {
-    VALUE: blk(statement('gradflow_split_part', { PART: 'train' }, { SPLIT: v('split') })),
+  const trainPart = statement('eidovel_set', { NAME: 'trainSet' }, {
+    VALUE: blk(statement('eidovel_split_part', { PART: 'train' }, { SPLIT: v('split') })),
   });
-  const testPart = statement('gradflow_set', { NAME: 'testSet' }, {
-    VALUE: blk(statement('gradflow_split_part', { PART: 'test' }, { SPLIT: v('split') })),
+  const testPart = statement('eidovel_set', { NAME: 'testSet' }, {
+    VALUE: blk(statement('eidovel_split_part', { PART: 'test' }, { SPLIT: v('split') })),
   });
-  const model = sequential([dense(12), blk(statement('gradflow_relu')), dense(3), blk(statement('gradflow_softmax'))]);
+  const model = sequential([dense(12), blk(statement('eidovel_relu')), dense(3), blk(statement('eidovel_softmax'))]);
   const compile = compileModelBlock('adam', 0.01, 'crossentropy');
-  const train = statement('gradflow_train', {}, {
+  const train = statement('eidovel_train', {}, {
     MODEL: modelVar(),
     X: featuresOf('trainSet'),
     Y: labelsOf('trainSet'),
     EPOCHS: numberExpr(80),
     BATCH: numberExpr(8),
   });
-  const showTestAcc = statement('gradflow_show', {}, {
+  const showTestAcc = statement('eidovel_show', {}, {
     VALUE: blk(
-      statement('gradflow_accuracy', {}, {
+      statement('eidovel_accuracy', {}, {
         MODEL: modelVar(),
         X: featuresOf('testSet'),
         Y: labelsOf('testSet'),
       }),
     ),
   });
-  const showConf = statement('gradflow_show', {}, {
+  const showConf = statement('eidovel_show', {}, {
     VALUE: blk(
-      statement('gradflow_confusion', {}, {
+      statement('eidovel_confusion', {}, {
         MODEL: modelVar(),
         X: featuresOf('testSet'),
         Y: labelsOf('testSet'),
       }),
     ),
   });
-  const showProbs = statement('gradflow_show_probs', {}, {
+  const showProbs = statement('eidovel_show_probs', {}, {
     MODEL: modelVar(),
     X: featuresOf('testSet'),
   });
@@ -246,25 +246,25 @@ export function regressionExample(): WorkspaceState {
   usedVars = new Set();
   const xs = [[0], [1], [2], [3], [4], [5]];
   const ys = [[1], [3], [5], [7], [9], [11]];
-  const setX = statement('gradflow_set', { NAME: 'xs' }, { VALUE: matrixOf(xs) });
-  const setY = statement('gradflow_set', { NAME: 'ys' }, { VALUE: matrixOf(ys) });
+  const setX = statement('eidovel_set', { NAME: 'xs' }, { VALUE: matrixOf(xs) });
+  const setY = statement('eidovel_set', { NAME: 'ys' }, { VALUE: matrixOf(ys) });
   const model = sequential([dense(1)]);
   const compile = compileModelBlock('sgd', 0.02, 'mse');
-  const train = statement('gradflow_train', {}, {
+  const train = statement('eidovel_train', {}, {
     MODEL: modelVar(),
-    X: blk(statement('gradflow_tensor', {}, { LIST: v('xs') })),
-    Y: blk(statement('gradflow_tensor', {}, { LIST: v('ys') })),
+    X: blk(statement('eidovel_tensor', {}, { LIST: v('xs') })),
+    Y: blk(statement('eidovel_tensor', {}, { LIST: v('ys') })),
     EPOCHS: numberExpr(400),
     BATCH: numberExpr(6),
   });
-  const showLoss = statement('gradflow_show', {}, {
-    VALUE: blk(statement('gradflow_final_loss', {})),
+  const showLoss = statement('eidovel_show', {}, {
+    VALUE: blk(statement('eidovel_final_loss', {})),
   });
-  const showPred = statement('gradflow_show', {}, {
+  const showPred = statement('eidovel_show', {}, {
     VALUE: blk(
-      statement('gradflow_predict', {}, {
+      statement('eidovel_predict', {}, {
         MODEL: modelVar(),
-        X: blk(statement('gradflow_tensor', {}, { LIST: v('xs') })),
+        X: blk(statement('eidovel_tensor', {}, { LIST: v('xs') })),
       }),
     ),
   });
@@ -278,7 +278,7 @@ export function regressionExample(): WorkspaceState {
 export function starterExample(): WorkspaceState {
   counter = 3000;
   usedVars = new Set();
-  const hatBlock = { type: 'gradflow_when_clicked', id: id('start'), x: 40, y: 40 } as unknown as AstBlock;
+  const hatBlock = { type: 'eidovel_when_clicked', id: id('start'), x: 40, y: 40 } as unknown as AstBlock;
   return workspace([hatBlock]);
 }
 
@@ -286,23 +286,23 @@ export function starterExample(): WorkspaceState {
 export function interactiveExample(): WorkspaceState {
   counter = 4000;
   usedVars = new Set();
-  const data = statement('gradflow_set', { NAME: 'data' }, { VALUE: datasetExpr('XOR') });
-  const model = sequential([dense(16), blk(statement('gradflow_relu')), dense(2)]);
-  const train = statement('gradflow_train', {}, {
+  const data = statement('eidovel_set', { NAME: 'data' }, { VALUE: datasetExpr('XOR') });
+  const model = sequential([dense(16), blk(statement('eidovel_relu')), dense(2)]);
+  const train = statement('eidovel_train', {}, {
     MODEL: modelVar(), X: featuresOf('data'), Y: labelsOf('data'), EPOCHS: numberExpr(400), BATCH: numberExpr(4),
   });
   const row = blk(statement('lists_create_with', {}, { ADD0: v('a'), ADD1: v('b') }, { itemCount: 2 }));
   const batch = blk(statement('lists_create_with', {}, { ADD0: row }, { itemCount: 1 }));
-  const predict = blk(statement('gradflow_predict', {}, {
-    MODEL: modelVar(), X: blk(statement('gradflow_tensor', {}, { LIST: batch })),
+  const predict = blk(statement('eidovel_predict', {}, {
+    MODEL: modelVar(), X: blk(statement('eidovel_tensor', {}, { LIST: batch })),
   }));
-  const loop = statement('gradflow_forever', {}, {
+  const loop = statement('eidovel_forever', {}, {
     DO: blk(chain([
       ask('a', 'integer', 'First bit (0 or 1)'),
       ask('b', 'integer', 'Second bit (0 or 1)'),
       print(predict),
       ask('again', 'boolean', 'Try another pair?'),
-      statement('gradflow_if', {}, { COND: v('again'), ELSE: blk(statement('gradflow_break')) }),
+      statement('eidovel_if', {}, { COND: v('again'), ELSE: blk(statement('eidovel_break')) }),
     ])),
   });
   return workspace([hat(chain([data, model, compileModelBlock('adam', 0.03, 'crossentropy'), train, loop]))]);
@@ -312,18 +312,18 @@ export function interactiveExample(): WorkspaceState {
 export function summaryExample(): WorkspaceState {
   counter = 5000;
   usedVars = new Set();
-  const set = (NAME: string, VALUE: Node) => statement('gradflow_set', { NAME }, { VALUE });
-  const size = () => blk(statement('gradflow_list_length', {}, { LIST: v('items') }));
-  const add = statement('gradflow_change', { NAME: 'total' }, { VALUE: v('item') });
-  const each = statement('gradflow_for_each', { VAR: varRef('item') }, { LIST: v('items'), DO: blk(add) });
-  const result = blk(statement('gradflow_dict', { COUNT: '2' }, {
+  const set = (NAME: string, VALUE: Node) => statement('eidovel_set', { NAME }, { VALUE });
+  const size = () => blk(statement('eidovel_list_length', {}, { LIST: v('items') }));
+  const add = statement('eidovel_change', { NAME: 'total' }, { VALUE: v('item') });
+  const each = statement('eidovel_for_each', { VAR: varRef('item') }, { LIST: v('items'), DO: blk(add) });
+  const result = blk(statement('eidovel_dict', { COUNT: '2' }, {
     KEY0: stringExpr('count'), VALUE0: size(),
     KEY1: stringExpr('sum'), VALUE1: v('total'),
   }, { count: 2 }));
-  const fn = define('gradflow_define', { NAME: 'summarize', ARGC: '1', ARG0: varRef('items') }, {
-    DO: blk(chain([set('total', numberExpr(0)), each, statement('gradflow_return', {}, { VALUE: result })])),
+  const fn = define('eidovel_define', { NAME: 'summarize', ARGC: '1', ARG0: varRef('items') }, {
+    DO: blk(chain([set('total', numberExpr(0)), each, statement('eidovel_return', {}, { VALUE: result })])),
   }, { argc: 1 });
-  const call = define('gradflow_call', { NAME: 'summarize', ARGC: '1' }, { ARG0: v('numbers') }, { argc: 1 });
+  const call = define('eidovel_call', { NAME: 'summarize', ARGC: '1' }, { ARG0: v('numbers') }, { argc: 1 });
   const main = chain([
     ask('numbers', 'list', 'Enter numbers, e.g. 3 4 5'),
     set('summary', blk(call)),
@@ -332,13 +332,13 @@ export function summaryExample(): WorkspaceState {
   return workspace([hat(main), { ...fn, x: 680, y: 40 } as unknown as AstBlock]);
 }
 
-const assign = (NAME: string, VALUE: Node) => statement('gradflow_set', { NAME }, { VALUE });
-const tensorOp = (op: string, inputs: Record<string, Node>) => blk(statement('gradflow_tensor_' + op, {}, inputs));
+const assign = (NAME: string, VALUE: Node) => statement('eidovel_set', { NAME }, { VALUE });
+const tensorOp = (op: string, inputs: Record<string, Node>) => blk(statement('eidovel_tensor_' + op, {}, inputs));
 const range = (start: number, end: number, step = 1) => tensorOp('arange', {
   START: numberExpr(start), END: numberExpr(end), STEP: numberExpr(step),
 });
 const exportCsv = (name: string, VALUE: Node) =>
-  statement('gradflow_write_file', { FORMAT: 'csv' }, { FILE: stringExpr(name), VALUE });
+  statement('eidovel_write_file', { FORMAT: 'csv' }, { FILE: stringExpr(name), VALUE });
 
 export function tensorMathExample(): WorkspaceState {
   counter = 6000;
@@ -363,16 +363,16 @@ const studyFile = {
 export function csvWorkshopExample(): WorkspaceState {
   counter = 7000;
   usedVars = new Set();
-  const transform = (op: string, column: string) => assign('rows', blk(statement('gradflow_table_' + op, {}, {
+  const transform = (op: string, column: string) => assign('rows', blk(statement('eidovel_table_' + op, {}, {
     TABLE: v('rows'), COLUMNS: stringExpr(column),
   })));
   return workspace([hat(chain([
-    statement('gradflow_read_file', { NAME: 'rows', FORMAT: 'csv' }, { FILE: stringExpr(studyFile.name) }),
+    statement('eidovel_read_file', { NAME: 'rows', FORMAT: 'csv' }, { FILE: stringExpr(studyFile.name) }),
     print(v('rows')),
     transform('mean_missing', 'hours'),
     transform('standardize', 'hours'),
     transform('one_hot', 'method'),
-    assign('data', blk(statement('gradflow_dataset_from_table', { TASK: 'classification' }, {
+    assign('data', blk(statement('eidovel_dataset_from_table', { TASK: 'classification' }, {
       TABLE: v('rows'), FEATURES: stringExpr('*'), TARGET: stringExpr('target'),
     }))),
     print(v('data')),
@@ -386,13 +386,13 @@ export function resumeExample(): WorkspaceState {
   const targets = () => ({ X: featuresOf('data'), Y: labelsOf('data'), BATCH: numberExpr(4) });
   return workspace([hat(chain([
     assign('data', datasetExpr('XOR')),
-    sequential([dense(8), blk(statement('gradflow_tanh')), dense(2)]),
+    sequential([dense(8), blk(statement('eidovel_tanh')), dense(2)]),
     compileModelBlock('adam', 0.03, 'crossentropy'),
-    statement('gradflow_train', {}, { ...targets(), MODEL: modelVar(), EPOCHS: numberExpr(4) }),
-    statement('gradflow_save_model', {}, { MODEL: modelVar(), FILE: stringExpr('epoch-4') }),
-    statement('gradflow_load_model', { NAME: 'restored' }, { FILE: stringExpr('epoch-4.gradflow.model.json') }),
-    statement('gradflow_resume', {}, { ...targets(), MODEL: v('restored'), EPOCHS: numberExpr(6) }),
-    print(blk(statement('gradflow_epochs'))),
+    statement('eidovel_train', {}, { ...targets(), MODEL: modelVar(), EPOCHS: numberExpr(4) }),
+    statement('eidovel_save_model', {}, { MODEL: modelVar(), FILE: stringExpr('epoch-4') }),
+    statement('eidovel_load_model', { NAME: 'restored' }, { FILE: stringExpr('epoch-4.eidovel.model.json') }),
+    statement('eidovel_resume', {}, { ...targets(), MODEL: v('restored'), EPOCHS: numberExpr(6) }),
+    print(blk(statement('eidovel_epochs'))),
   ]))]);
 }
 
@@ -400,29 +400,29 @@ export function saveReloadExample(): WorkspaceState {
   counter = 8000;
   usedVars = new Set();
   const column = (values: Node) => tensorOp('unsqueeze', { TENSOR: values, AXIS: numberExpr(1) });
-  const predict = (name: string) => print(blk(statement('gradflow_predict', {}, { MODEL: v(name), X: v('x') })));
+  const predict = (name: string) => print(blk(statement('eidovel_predict', {}, { MODEL: v(name), X: v('x') })));
   return workspace([hat(chain([
     assign('x', column(range(0, 4))),
     assign('y', column(range(1, 9, 2))),
     sequential([dense(1)]),
     compileModelBlock('sgd', 0.08, 'mse'),
-    statement('gradflow_train', {}, {
+    statement('eidovel_train', {}, {
       MODEL: modelVar(), X: v('x'), Y: v('y'), EPOCHS: numberExpr(120), BATCH: numberExpr(4),
     }),
     predict('model'),
-    statement('gradflow_save_model', {}, { MODEL: modelVar(), FILE: stringExpr('line') }),
-    statement('gradflow_save_weights', {}, { MODEL: modelVar(), FILE: stringExpr('line') }),
-    statement('gradflow_load_model', { NAME: 'restored' }, { FILE: stringExpr('line.gradflow.model.json') }),
+    statement('eidovel_save_model', {}, { MODEL: modelVar(), FILE: stringExpr('line') }),
+    statement('eidovel_save_weights', {}, { MODEL: modelVar(), FILE: stringExpr('line') }),
+    statement('eidovel_load_model', { NAME: 'restored' }, { FILE: stringExpr('line.eidovel.model.json') }),
     predict('restored'),
   ]))]);
 }
 
 const reporter = (op: string, inputs: Record<string, Node> = {}, fields: Record<string, unknown> = {}) =>
-  blk(statement('gradflow_' + op, fields, inputs));
+  blk(statement('eidovel_' + op, fields, inputs));
 const connect = (LAYER: Node, source: string) => reporter('graph_apply', { LAYER, SOURCE: v(source) });
 const pair = (A: Node, B: Node) => reporter('graph_pair', { A, B });
 const startModel = (INPUTS: Node, OUTPUTS: Node) => assign('model', reporter('graph_model', { INPUTS, OUTPUTS }));
-const fit = (X: Node, Y: Node, epochs: number, batch: number) => statement('gradflow_train', {}, {
+const fit = (X: Node, Y: Node, epochs: number, batch: number) => statement('eidovel_train', {}, {
   MODEL: modelVar(), X, Y, EPOCHS: numberExpr(epochs), BATCH: numberExpr(batch),
 });
 const metric = (METRIC: string) => reporter('metric_history', {}, { METRIC });
@@ -447,7 +447,7 @@ export function dynamicNetworkExample(): WorkspaceState {
     assign('data', datasetExpr('XOR')),
     ask('depth','integer','How many hidden layers? Try 1, 2 or 3.'),
     assign('model', reporter('new_model')),
-    statement('gradflow_repeat',{},{
+    statement('eidovel_repeat',{},{
       TIMES:v('depth'), DO:blk(chain([layer(dense(12)),layer(reporter('tanh'))])),
     }),
     layer(reporter('linear',{UNITS:reporter('auto_size',{DATA:v('data')},{MODE:'output'})})),
@@ -471,7 +471,7 @@ export function residualExample(): WorkspaceState {
     compileModelBlock('adam', 0.04, 'crossentropy'),
     fit(featuresOf('data'), labelsOf('data'), 120, 4),
     print(reporter('accuracy', { MODEL: modelVar(), X: featuresOf('data'), Y: labelsOf('data') })),
-    statement('gradflow_visual_architecture', {}, { MODEL: modelVar() }),
+    statement('eidovel_visual_architecture', {}, { MODEL: modelVar() }),
   ]))]);
 }
 
@@ -494,14 +494,14 @@ export function twoInputsExample(): WorkspaceState {
     assign('total', connect(dense(1), 'shared')),
     assign('different', connect(dense(2), 'shared')),
     startModel(pair(v('left'), v('right')), pair(v('total'), v('different'))),
-    statement('gradflow_compile_network', {}, {
+    statement('eidovel_compile_network', {}, {
       MODEL: modelVar(), OPTIMIZER: reporter('optimizer_adam', { LR: numberExpr(0.04) }),
       LOSS: pair(reporter('loss_mse'), reporter('loss_crossentropy')),
     }),
     fit(pair(v('a'), v('b')), pair(sum, labelsOf('data')), 100, 4),
     assign('sums', head(1)), assign('probabilities', head(2)),
-    statement('gradflow_visual_matrix', {}, { TITLE: stringExpr('Sum'), MATRIX: v('sums') }),
-    statement('gradflow_visual_heatmap', {}, { TITLE: stringExpr('XOR probabilities'), MATRIX: v('probabilities') }),
+    statement('eidovel_visual_matrix', {}, { TITLE: stringExpr('Sum'), MATRIX: v('sums') }),
+    statement('eidovel_visual_heatmap', {}, { TITLE: stringExpr('XOR probabilities'), MATRIX: v('probabilities') }),
     print(v('sums')), print(v('probabilities')),
     assign('xor_accuracy', reporter('accuracy_head', {
       MODEL: modelVar(), INDEX: numberExpr(2), X: pair(v('a'), v('b')), Y: labelsOf('data'),
@@ -557,10 +557,10 @@ export function overfittingExample(): WorkspaceState {
     part('train'), part('validation'), part('test'),
     sequential([dense(32), reporter('relu'), dense(3)]),
     compileModelBlock('adam', 0.02, 'crossentropy'),
-    statement('gradflow_fit_holdout', {}, { MODEL: modelVar(), X: featuresOf('validation'), Y: labelsOf('validation') }),
-    statement('gradflow_fit_stopping', { MONITOR: 'val_loss', RESTORE: 'TRUE' },
+    statement('eidovel_fit_holdout', {}, { MODEL: modelVar(), X: featuresOf('validation'), Y: labelsOf('validation') }),
+    statement('eidovel_fit_stopping', { MONITOR: 'val_loss', RESTORE: 'TRUE' },
       { MODEL: modelVar(), PATIENCE: numberExpr(6), DELTA: numberExpr(0) }),
-    statement('gradflow_fit_checkpoint', { MONITOR: 'val_loss' },
+    statement('eidovel_fit_checkpoint', { MONITOR: 'val_loss' },
       { MODEL: modelVar(), FILE: stringExpr('best_iris') }),
     fit(featuresOf('train'), labelsOf('train'), 60, 24),
     print(reporter('best_epoch')),
@@ -576,20 +576,20 @@ export function exploreExample(inside: boolean): WorkspaceState {
     sequential([dense(10), reporter('tanh'), dense(2)]),
     compileModelBlock('adam', 0.05, 'crossentropy'),
   ];
-  if (!inside) blocks.push(statement('gradflow_fit_cosine', {}, {
+  if (!inside) blocks.push(statement('eidovel_fit_cosine', {}, {
     MODEL: modelVar(), PERIOD: numberExpr(60), MINIMUM: numberExpr(0.001),
   }));
   blocks.push(fit(featuresOf('data'), labelsOf('data'), 60, 4));
   if (inside) blocks.push(
     assign('weights', reporter('layer_values', { MODEL: modelVar(), INDEX: numberExpr(1) }, { KEY: 'weights' })),
     assign('activations', reporter('layer_activation', { MODEL: modelVar(), INDEX: numberExpr(2), X: featuresOf('data') })),
-    statement('gradflow_visual_heatmap', {}, { TITLE: stringExpr('Dense weights'), MATRIX: v('weights') }),
-    statement('gradflow_visual_histogram', {}, { TITLE: stringExpr('Weight distribution'),
+    statement('eidovel_visual_heatmap', {}, { TITLE: stringExpr('Dense weights'), MATRIX: v('weights') }),
+    statement('eidovel_visual_histogram', {}, { TITLE: stringExpr('Weight distribution'),
       VALUES: tensorOp('flatten', { TENSOR: v('weights') }), BINS: numberExpr(6) }),
-    statement('gradflow_visual_heatmap', {}, { TITLE: stringExpr('Tanh activations'), MATRIX: v('activations') }),
+    statement('eidovel_visual_heatmap', {}, { TITLE: stringExpr('Tanh activations'), MATRIX: v('activations') }),
   );
   else blocks.push(
-    statement('gradflow_visual_line', {}, { TITLE: stringExpr('Learning rate'), SERIES: stringExpr('Cosine'), Y: metric('lr') }),
+    statement('eidovel_visual_line', {}, { TITLE: stringExpr('Learning rate'), SERIES: stringExpr('Cosine'), Y: metric('lr') }),
     print(reporter('final_metric', {}, { METRIC: 'lr' })),
   );
   return workspace([hat(chain(blocks))]);

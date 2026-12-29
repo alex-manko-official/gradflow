@@ -1,6 +1,6 @@
 /** File codecs shared by the browser file picker and the text conversion blocks. */
 import {
-  describeValue, GradflowError, isDataset, isDictionary, isPrediction, isReport, isTable,
+  describeValue, EidovelError, isDataset, isDictionary, isPrediction, isReport, isTable,
   isTensor, type Table, type TableCell, type Value,
 } from './ir';
 import { toNested } from './tensor';
@@ -41,7 +41,7 @@ function parseCsv(text: string, blockId?: string): Table {
   while (i < text.length) {
     if (text[i] === '\r' || text[i] === '\n') { i++; continue; }
     const row: TableCell[] = [];
-    const fail = (why: string) => new GradflowError(
+    const fail = (why: string) => new EidovelError(
       `CSV ${columns ? 'row ' + (rows.length + 1) : 'header'}, field ${row.length + 1}. ${why}`, { blockId },
     );
     for (;;) {
@@ -78,14 +78,14 @@ function parseCsv(text: string, blockId?: string): Table {
     if (!columns) columns = columnNames(row, blockId);
     else {
       if (row.length !== columns.length) {
-        throw new GradflowError(`CSV row ${rows.length + 1} has ${row.length} cells, expected ${columns.length}.`, { blockId });
+        throw new EidovelError(`CSV row ${rows.length + 1} has ${row.length} cells, expected ${columns.length}.`, { blockId });
       }
       rows.push(row);
     }
     if (text[i] === '\r') i++;
     if (text[i] === '\n') i++;
   }
-  if (!columns) throw new GradflowError('CSV needs a header row with column names.', { blockId });
+  if (!columns) throw new EidovelError('CSV needs a header row with column names.', { blockId });
   return { kind: 'table', columns, rows };
 }
 
@@ -111,29 +111,29 @@ export function parseDataFile(text: string, format: DataFormat, blockId?: string
   if (format === 'txt') return text;
   text = text.replace(/^\uFEFF/, '');
   if (format === 'csv') return parseCsv(text, blockId);
-  if (format !== 'json') throw new GradflowError('Choose CSV, JSON or TXT.', { blockId });
+  if (format !== 'json') throw new EidovelError('Choose CSV, JSON or TXT.', { blockId });
   try {
     return JSON.parse(text, (_key, value) => {
       if (typeof value === 'number' && !Number.isFinite(value)) {
-        throw new GradflowError('JSON numbers must be finite.', { blockId });
+        throw new EidovelError('JSON numbers must be finite.', { blockId });
       }
       return value !== null && typeof value === 'object' && !Array.isArray(value)
         ? new Map(Object.entries(value)) : value;
     });
   } catch (error) {
-    if (error instanceof GradflowError) throw error;
-    throw new GradflowError('Could not read JSON.', { blockId, hint: (error as Error).message });
+    if (error instanceof EidovelError) throw error;
+    throw new EidovelError('Could not read JSON.', { blockId, hint: (error as Error).message });
   }
 }
 
 function jsonValue(value: Value, parents: Set<object>, blockId?: string): unknown {
   if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
   if (typeof value === 'number') {
-    if (!Number.isFinite(value)) throw new GradflowError('JSON numbers must be finite.', { blockId });
+    if (!Number.isFinite(value)) throw new EidovelError('JSON numbers must be finite.', { blockId });
     return value;
   }
   if (Array.isArray(value) || isDictionary(value)) {
-    if (parents.has(value)) throw new GradflowError('Cannot save a circular list or dictionary as JSON.', { blockId });
+    if (parents.has(value)) throw new EidovelError('Cannot save a circular list or dictionary as JSON.', { blockId });
     parents.add(value);
     const convert = (v: Value): unknown => jsonValue(v, parents, blockId);
     const out = Array.isArray(value)
@@ -149,7 +149,7 @@ function jsonValue(value: Value, parents: Set<object>, blockId?: string): unknow
     return rows.map(row => Object.fromEntries(columns.map((name, i) => [name, row[i]])));
   }
   if (isPrediction(value) || isReport(value)) return value;
-  throw new GradflowError('Save a value, collection, tensor, prediction, report, dataset or table as JSON.', { blockId });
+  throw new EidovelError('Save a value, collection, tensor, prediction, report, dataset or table as JSON.', { blockId });
 }
 
 export function exportDataFile(value: Value, format: DataFormat, blockId?: string): string {
@@ -189,11 +189,11 @@ export function exportDataFile(value: Value, format: DataFormat, blockId?: strin
     }
     return exportCsv(asTable(value, blockId));
   }
-  if (format !== 'json') throw new GradflowError('Choose CSV, JSON or TXT.', { blockId });
+  if (format !== 'json') throw new EidovelError('Choose CSV, JSON or TXT.', { blockId });
   try {
     return JSON.stringify(jsonValue(value, new Set(), blockId), null, 2);
   } catch (error) {
-    if (error instanceof GradflowError) throw error;
-    throw new GradflowError('This value is too large or deeply nested to export as JSON.', { blockId });
+    if (error instanceof EidovelError) throw error;
+    throw new EidovelError('This value is too large or deeply nested to export as JSON.', { blockId });
   }
 }

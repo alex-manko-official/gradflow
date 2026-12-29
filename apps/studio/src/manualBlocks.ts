@@ -11,7 +11,7 @@ const index = number('INDEX');
 const body = term('FORMULA');
 const data = (name: string) => input(name, ['Tensor', 'Array']);
 const block = (name: string, message0: string, args0: object[], tooltip: string, output?: string | null, inputsInline = true) => ({
-  type: 'gradflow_' + name, message0, args0, tooltip, inputsInline,
+  type: 'eidovel_' + name, message0, args0, tooltip, inputsInline,
   ...(output === undefined ? { previousStatement: null, nextStatement: null } : { output }),
 });
 
@@ -56,18 +56,18 @@ export function defineManualBlocks() {
 }
 type State = Blockly.serialization.blocks.State;
 export function manualShadow(type: string, name: string): State | undefined {
-  const arg = (ARG: string): State => ({ type: 'gradflow_formula_arg', fields: { ARG } });
+  const arg = (ARG: string): State => ({ type: 'eidovel_formula_arg', fields: { ARG } });
   const num = (NUM: number): State => ({ type: 'math_number', fields: { NUM } });
   const op = (OP: string, left: State, right?: State): State => ({
-    type: 'gradflow_formula_' + (right ? 'binary' : 'unary'), fields: { OP },
+    type: 'eidovel_formula_' + (right ? 'binary' : 'unary'), fields: { OP },
     inputs: { A: { shadow: left }, ...(right && { B: { shadow: right } }) },
   });
   switch (name) {
-    case 'FORMULA': return type === 'gradflow_loss_custom'
+    case 'FORMULA': return type === 'eidovel_loss_custom'
       ? op('square',op('sub',arg('pred'),arg('target'))) : op('mul',arg('x'),op('sigmoid',arg('x')));
     case 'A': return arg('x');
     case 'B': case 'INDEX': return num(1);
-    case 'X': if (type === 'gradflow_formula_at') return num(1); break;
+    case 'X': if (type === 'eidovel_formula_at') return num(1); break;
     case 'STATE': return arg('grad');
     case 'UPDATE': return op('sub',arg('weight'),op('mul',arg('lr'),arg('state')));
     case 'LR': return num(0.01);

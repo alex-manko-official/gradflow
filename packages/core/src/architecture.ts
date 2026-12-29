@@ -67,7 +67,7 @@ export function sizeExpression(a:AstBlock,mode:DimensionMode,b:AstBlock){
 export function linkedSizes(plan:NetworkPlan){
   const result=new Map<string,number>();
   const visit=(b:AstBlock|null,depth=0)=>{
-    if(!b||depth>12||b.type!=='gradflow_dimension')return;
+    if(!b||depth>12||b.type!=='eidovel_dimension')return;
     if(b.fields?.MODE==='value'){
       const value=child(b,'A');
       if(value?.type==='math_number')result.set(String(b.fields.NAME),Number(value.fields?.NUM));
@@ -79,11 +79,11 @@ export function linkedSizes(plan:NetworkPlan){
 export function updateSize(plan:NetworkPlan,name:string,value:number){
   function edit(b:AstBlock,depth=0):AstBlock{
     if(depth>12)return b;
-    if(b.type==='gradflow_dimension'&&b.fields?.MODE==='value'&&b.fields?.NAME===name&&child(b,'A')?.type==='math_number')
+    if(b.type==='eidovel_dimension'&&b.fields?.MODE==='value'&&b.fields?.NAME===name&&child(b,'A')?.type==='math_number')
       return setArg(b,'A',blockScalar(value,diagramId()));
     for(const k of Object.keys(b.inputs??{})){
       const term=child(b,k);
-      if(term?.type==='gradflow_dimension')b=setArg(b,k,edit(term,depth+1));
+      if(term?.type==='eidovel_dimension')b=setArg(b,k,edit(term,depth+1));
     }
     return b;
   }

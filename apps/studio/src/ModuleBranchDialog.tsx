@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { extractModule, inputNode, nodeName, selectionPorts, type NetworkNode, type WorkspaceState } from '@gradflow/core';
+import { extractModule, inputNode, nodeName, selectionPorts, type NetworkNode, type WorkspaceState } from '@eidovel/core';
 import type { ModuleBranchRequest } from './moduleBranch';
 import './moduleLibrary.css';
 
@@ -27,7 +27,7 @@ export default function ModuleBranchDialog({ request, onClose, onApply }: Props)
   const submit = () => {
     try {
       const next = extractModule(state, plan, ids, name);
-      const def = next.blocks!.blocks!.find(b => b.type === 'gradflow_module_define' && b.fields?.NAME === name.trim())!;
+      const def = next.blocks!.blocks!.find(b => b.type === 'eidovel_module_define' && b.fields?.NAME === name.trim())!;
       onApply(next, def.id);
     } catch (e) { warn((e as Error).message); }
   };

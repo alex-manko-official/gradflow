@@ -111,14 +111,14 @@ describe('advanced layers', () => {
 
   it('builds a reusable Unicode vocabulary and encodes rows with padding, truncation and unknown words', () => {
     const texts = ['Я люблю книги!', 'We love books', 'Я люблю музЫку'];
-    const words = advancedValue({ type: 'gradflow_tokenize', id: 'w' }, () => texts[2]);
+    const words = advancedValue({ type: 'eidovel_tokenize', id: 'w' }, () => texts[2]);
     expect(words).toEqual(['я', 'люблю', 'музыку']);
-    const vocab = advancedValue({ type: 'gradflow_vocabulary', id: 'v' }, () => texts);
-    expect(advancedValue({ type: 'gradflow_vocab_size', id: 'n' }, () => vocab)).toBe(9);
-    const ids = advancedValue({ type: 'gradflow_encode_tokens', id: 'encode' }, key =>
+    const vocab = advancedValue({ type: 'eidovel_vocabulary', id: 'v' }, () => texts);
+    expect(advancedValue({ type: 'eidovel_vocab_size', id: 'n' }, () => vocab)).toBe(9);
+    const ids = advancedValue({ type: 'eidovel_encode_tokens', id: 'encode' }, key =>
       key === 'VOCABULARY' ? vocab : key === 'TEXTS' ? ['Я ЛЮБЛЮ книги снова', 'hello'] : 3);
     expect(ids).toMatchObject({ kind: 'tensor', dtype: 'int32', shape: [2, 3], data: new Int32Array([2, 3, 4, 1, 0, 0]) });
-    expect(() => advancedValue({ type: 'gradflow_vocabulary', id: 'v' }, () => [null])).toThrow(/text/);
+    expect(() => advancedValue({ type: 'eidovel_vocabulary', id: 'v' }, () => [null])).toThrow(/text/);
   });
 
   it.each(cases)('trains and restores $layer.type with sample shapes $inputs', async ({ layer, inputs, shape }) => {
@@ -204,7 +204,7 @@ describe('advanced layers', () => {
 
   it('uses the same block inputs and defaults in the interpreter and Python preview', () => {
     for (const { layer } of cases) {
-      const block = { type: 'gradflow_' + layer.type, id: 'advanced' };
+      const block = { type: 'eidovel_' + layer.type, id: 'advanced' };
       expect(isAdvancedBlock(block.type)).toBe(true);
       const spec = advancedValue(block, (_, fallback) => fallback);
       if (!isAdvancedLayer(spec)) throw new Error('Expected a layer.');
@@ -212,7 +212,7 @@ describe('advanced layers', () => {
       expect(advancedName(spec)).toBeTruthy();
       expect(advancedPython(block, () => 'unused')).toBeTruthy();
     }
-    const block = { type: 'gradflow_conv2d', id: 'conv', fields: { BIAS: false, PADDING: 'valid' } };
+    const block = { type: 'eidovel_conv2d', id: 'conv', fields: { BIAS: false, PADDING: 'valid' } };
     expect(advancedValue(block, (_, fallback) => fallback)).toMatchObject({ bias: false, padding: 'valid' });
     expect(advancedPython(block, () => 'unused')).toContain('bias=False');
     expect(() => advancedValue(block, () => -1)).toThrow(/filters/);

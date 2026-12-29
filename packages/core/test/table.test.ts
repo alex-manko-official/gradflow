@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { evalTableBlock, exportDataFile, isTableBlock, parseDataFile, tablePython } from '../src/table';
 import { seededRandom, splitDataset } from '../src/datasets';
 import { featuresTensor, labelsTensor } from '../src/engine';
-import { GradflowError, type Dataset, type Table, type Value } from '../src/ir';
+import { EidovelError, type Dataset, type Table, type Value } from '../src/ir';
 import { WorkspaceRunner, type AstBlock } from '../src/interpreter';
 
 function run(op: string, inputs: Record<string, Value>, fields: Record<string, string> = {}) {
-  const block = { type: 'gradflow_' + op, id: 'where', fields };
+  const block = { type: 'eidovel_' + op, id: 'where', fields };
   expect(isTableBlock(block.type)).toBe(true);
   return evalTableBlock(block, (name, fallback) => Object.hasOwn(inputs, name) ? inputs[name] : fallback);
 }
@@ -46,8 +46,8 @@ describe('data files', () => {
     ]));
     expect(JSON.parse(exportDataFile(value, 'json'))).toEqual(JSON.parse(text));
     expect(exportDataFile(parseDataFile('  exact \nλ\n', 'txt'), 'txt')).toBe('  exact \nλ\n');
-    expect(() => parseDataFile('{"broken":}', 'json')).toThrow(GradflowError);
-    expect(() => parseDataFile('1e400', 'json')).toThrow(GradflowError);
+    expect(() => parseDataFile('{"broken":}', 'json')).toThrow(EidovelError);
+    expect(() => parseDataFile('1e400', 'json')).toThrow(EidovelError);
   });
 
   it('rejects cycles and accepts shared children when encoding JSON', () => {
@@ -163,12 +163,12 @@ describe('custom datasets', () => {
 describe('Blockly integration', () => {
   const text = (TEXT: string): AstBlock => ({ type: 'text', id: 'string', fields: { TEXT } });
   it('executes a CSV-to-dataset stack through the interpreter', async () => {
-    const parse: AstBlock = { type: 'gradflow_parse_data', id: 'parse', inputs: { TEXT: text('x,target\n1,yes\n2,no') } };
-    const convert: AstBlock = { type: 'gradflow_dataset_from_table', id: 'convert', inputs: { TABLE: { block: parse } } };
-    const save: AstBlock = { type: 'gradflow_set', id: 'set', fields: { NAME: 'ds' }, inputs: { VALUE: convert } };
+    const parse: AstBlock = { type: 'eidovel_parse_data', id: 'parse', inputs: { TEXT: text('x,target\n1,yes\n2,no') } };
+    const convert: AstBlock = { type: 'eidovel_dataset_from_table', id: 'convert', inputs: { TABLE: { block: parse } } };
+    const save: AstBlock = { type: 'eidovel_set', id: 'set', fields: { NAME: 'ds' }, inputs: { VALUE: convert } };
     const errors: Error[] = [];
     const runner = new WorkspaceRunner(
-      { blocks: { blocks: [{ type: 'gradflow_when_clicked', id: 'start', next: { block: save } }] } },
+      { blocks: { blocks: [{ type: 'eidovel_when_clicked', id: 'start', next: { block: save } }] } },
       { onError: e => errors.push(e) }, { isStopped: () => false, waitIfPaused: async () => {} },
     );
     await runner.run();
@@ -179,7 +179,7 @@ describe('Blockly integration', () => {
 
   it('shows selected columns and the training reference in Python', () => {
     const block: AstBlock = {
-      type: 'gradflow_table_standardize', id: 'scale',
+      type: 'eidovel_table_standardize', id: 'scale',
       inputs: { TABLE: text('test'), COLUMNS: { shadow: text('x, y') }, REFERENCE: text('train') },
     };
     expect(tablePython(block, b => String(b?.fields?.TEXT))).toBe('standardize(test, columns=["x","y"], fit_on=train)');

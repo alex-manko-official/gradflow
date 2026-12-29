@@ -1,4 +1,4 @@
-import { StopSignal, type PauseControl, type Value } from '@gradflow/core';
+import { StopSignal, type PauseControl, type Value } from '@eidovel/core';
 
 export type RunState = 'idle' | 'running' | 'paused' | 'waiting' | 'done' | 'stopped' | 'error';
 

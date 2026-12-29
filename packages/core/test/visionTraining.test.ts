@@ -16,8 +16,8 @@ const models: Model[] = [];
 const track = (model:Model) => {models.push(model);return model;};
 const args = (obj: Record<string, Value>) => (k:string, d?:Value) => obj[k] ?? d;
 const control = (model:Model, type:string, values:Record<string,Value>, mode?:string) =>
-  configureTraining({id:type,type:'gradflow_fit_'+type,fields:{MODE:mode}},args({MODEL:model,...values}));
-const masked = (TARGETS:Tensor,MASK:Tensor) => trainingValue({type:'gradflow_mask_numeric',id:'mask'},args({TARGETS,MASK})) as Tensor;
+  configureTraining({id:type,type:'eidovel_fit_'+type,fields:{MODE:mode}},args({MODEL:model,...values}));
+const masked = (TARGETS:Tensor,MASK:Tensor) => trainingValue({type:'eidovel_mask_numeric',id:'mask'},args({TARGETS,MASK})) as Tensor;
 const x = fromNested([[1],[2]]);
 const y = fromNested([1,0]);
 const options = {epochs:1,batchSize:2};

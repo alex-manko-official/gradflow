@@ -24,7 +24,7 @@ function track(model: Model) {
   models.add(model);
   return model;
 }
-const block = (name: string) => ({ type: 'gradflow_' + name, id: name });
+const block = (name: string) => ({ type: 'eidovel_' + name, id: name });
 const values = (args: Record<string, Value>) => (key: string, fallback?: Value) => args[key] ?? fallback;
 const options = (MODEL: Model, name: string, args: Record<string, Value>) =>
   configureTraining(block('fit_' + name), values({ MODEL, ...args }));

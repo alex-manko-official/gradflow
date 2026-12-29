@@ -1,5 +1,6 @@
+import { canonicalFormat } from './compatibility';
 import type { LayersModel } from '@tensorflow/tfjs-layers';
-import { GradflowError, type Tensor } from './ir';
+import { EidovelError, type Tensor } from './ir';
 import { disposeModel, evaluationTarget, type ModelWeight } from './engine';
 import { MODEL_FILE_MAX_BYTES, restoreModel } from './modelFile';
 import { checkBatches } from './nativeNetwork';
@@ -12,7 +13,7 @@ const littleEndian = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
 type Json = Record<string, unknown>;
 
 function check(ok: unknown, message: string): asserts ok {
-  if (!ok) throw new GradflowError('History archive: ' + message);
+  if (!ok) throw new EidovelError('History archive: ' + message);
 }
 function object(value: unknown, keys: string): Json {
   const fields = keys.split(' ');
@@ -78,7 +79,7 @@ function decode(data: unknown, bytes: number, byteMask = false): ArrayBuffer {
     const chunk = data.slice(i,i+32768);
     let raw: string;
     try { raw = atob(chunk); }
-    catch { throw new GradflowError('History archive: invalid base64.'); }
+    catch { throw new EidovelError('History archive: invalid base64.'); }
     check(btoa(raw) === chunk && offset + raw.length <= bytes, 'invalid base64 padding.');
     for (let j=0; j<raw.length; j++) result[offset++] = raw.charCodeAt(j);
   }
@@ -138,7 +139,7 @@ export function packTimeline(trace: WeightTrace): string {
     return { epoch:integer(frame.epoch), loss:metric(frame.loss) ?? null, accuracy:metric(frame.accuracy,true) ?? null, data };
   });
   const result = JSON.stringify({
-    format:'gradflow.history', version:1, name:trace.name, kind:trace.kind, stride:trace.stride,
+    format:'eidovel.history', version:1, name:trace.name, kind:trace.kind, stride:trace.stride,
     step:trace.step, current:current.epoch, checkpoint, frames,
     inputs:trace.inputs.map(sample), targets:trace.targets?.map(sample) ?? [],
   });
@@ -150,9 +151,9 @@ export async function unpackTimeline(text: string): Promise<WeightTrace> {
   checkText(text);
   let raw: unknown;
   try { raw = JSON.parse(text); }
-  catch { throw new GradflowError('History archive: invalid JSON.'); }
+  catch { throw new EidovelError('History archive: invalid JSON.'); }
   const file = object(raw,'format version name kind stride step current checkpoint frames inputs targets');
-  check(file.format === 'gradflow.history' && file.version === 1, 'choose a .gradflow.history.json file.');
+  check(canonicalFormat(file.format) === 'eidovel.history' && file.version === 1, 'choose a .eidovel.history.json file.');
   check(typeof file.name === 'string' && file.name.length <= 1024, 'invalid trace name.');
   check(file.kind === 'epoch' || file.kind === 'step', 'unknown trace type.');
   check(typeof file.checkpoint === 'string' && file.checkpoint.length <= MODEL_FILE_MAX_BYTES, 'invalid checkpoint.');

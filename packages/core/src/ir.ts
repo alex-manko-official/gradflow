@@ -1,5 +1,5 @@
 /**
- * Intermediate representation: runtime values and helper types for Gradflow.
+ * Intermediate representation: runtime values and helper types for Eidovel.
  * Native network state stays separate from serializable model descriptions.
  */
 
@@ -206,13 +206,13 @@ export type Value =
 /**
  * Human-friendly error. `blockId` lets the UI highlight the offending block.
  */
-export class GradflowError extends Error {
+export class EidovelError extends Error {
   readonly blockId?: string;
   readonly hint?: string;
 
   constructor(message: string, opts: { blockId?: string; hint?: string } = {}) {
     super(message);
-    this.name = 'GradflowError';
+    this.name = 'EidovelError';
     this.blockId = opts.blockId;
     this.hint = opts.hint;
   }
@@ -398,13 +398,13 @@ function formatTensorRows(t: Tensor): string {
   return firstDim > rowsToShow ? `[${rows.join(', ')}, …]` : `[${rows.join(', ')}]`;
 }
 
-/** Coerce any runtime value to a JS number, or throw a GradflowError. */
+/** Coerce any runtime value to a JS number, or throw a EidovelError. */
 export function toNumber(v: Value, blockId?: string, what = 'value'): number {
   if (typeof v === 'number' && Number.isFinite(v)) return v;
   if (typeof v === 'boolean') return v ? 1 : 0;
   if (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v))) return Number(v);
   if (isTensor(v) && v.data.length === 1) return Number(v.data[0]);
-  throw new GradflowError(`Expected a number for ${what}, got ${shortType(v)}`, { blockId });
+  throw new EidovelError(`Expected a number for ${what}, got ${shortType(v)}`, { blockId });
 }
 
 export function toStringValue(v: Value): string {

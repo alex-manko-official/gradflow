@@ -1,4 +1,4 @@
-import { GradflowError, formatShape, isTensor, toNumber, type Tensor, type Value } from './ir';
+import { EidovelError, formatShape, isTensor, toNumber, type Tensor, type Value } from './ir';
 import { checkedSize } from './tensor';
 
 export type ImageInput = (name: string, fallback?: Value) => Value;
@@ -6,25 +6,25 @@ export type ImageInput = (name: string, fallback?: Value) => Value;
 export function dimension(value: Value, label: string, blockId: string): number {
   const size = toNumber(value, blockId, label);
   if (!Number.isSafeInteger(size) || size <= 0) {
-    throw new GradflowError(`Use a positive whole number for ${label}.`, { blockId });
+    throw new EidovelError(`Use a positive whole number for ${label}.`, { blockId });
   }
   return size;
 }
 
 function readImage(value: Value, blockId: string) {
   if (!isTensor(value) || value.shape.length < 2 || value.shape.length > 4) {
-    throw new GradflowError('Use an image [height, width, channels] or an image batch [count, height, width, channels].', { blockId });
+    throw new EidovelError('Use an image [height, width, channels] or an image batch [count, height, width, channels].', { blockId });
   }
   const batched = value.shape.length === 4;
   const [height, width, channels = 1] = value.shape.slice(batched ? 1 : 0);
   const count = batched ? value.shape[0] : 1;
   if (![1, 3, 4].includes(channels) || checkedSize(value.shape, blockId) !== value.data.length) {
-    throw new GradflowError(`Expected grayscale, RGB or RGBA pixels, got ${formatShape(value.shape)}.`, { blockId });
+    throw new EidovelError(`Expected grayscale, RGB or RGBA pixels, got ${formatShape(value.shape)}.`, { blockId });
   }
   let scale = value.dtype === 'int32' ? 255 : 1;
   for (const n of value.data) {
     if (!Number.isFinite(n) || n < 0 || n > 255) {
-      throw new GradflowError('Image values must be finite numbers from 0 to 1 or 0 to 255.', { blockId });
+      throw new EidovelError('Image values must be finite numbers from 0 to 1 or 0 to 255.', { blockId });
     }
     if (n > 1) scale = 255;
   }
@@ -48,9 +48,9 @@ function spatial(image: Image, op: string, input: ImageInput, id: string, random
   const height = op === 'resize' ? dimension(input('HEIGHT', 32), 'height', id) : h;
   const out = output(image, [...(batched ? [count] : []), height, width, c], id);
   const maxAngle = op === 'rotate' ? toNumber(input('DEGREES', 15), id, 'rotation') : 0;
-  if (maxAngle < 0 || maxAngle > 180) throw new GradflowError('Use a rotation from 0 to 180 degrees.', { blockId: id });
+  if (maxAngle < 0 || maxAngle > 180) throw new EidovelError('Use a rotation from 0 to 180 degrees.', { blockId: id });
   const keep = op === 'crop' ? toNumber(input('PERCENT', 85), id, 'crop') / 100 : 1;
-  if (!(keep > 0 && keep <= 1)) throw new GradflowError('Keep more than 0% and at most 100% of each side.', { blockId: id });
+  if (!(keep > 0 && keep <= 1)) throw new EidovelError('Keep more than 0% and at most 100% of each side.', { blockId: id });
   const ch = Math.max(1, Math.round(h * keep));
   const cw = Math.max(1, Math.round(w * keep));
   const data = tensor.data;
@@ -104,7 +104,7 @@ export function imageOp(
   if (op === 'from_tensor') {
     const i = toNumber(input('INDEX', 0), id, 'image index');
     if (!Number.isSafeInteger(i) || i < 0 || i >= count) {
-      throw new GradflowError(`Image index ${i} is out of range. Use 0 through ${count - 1}.`, { blockId: id });
+      throw new EidovelError(`Image index ${i} is out of range. Use 0 through ${count - 1}.`, { blockId: id });
     }
     return { ...tensor, shape, data: data.slice(i * sample, (i + 1) * sample) };
   }
@@ -126,7 +126,7 @@ export function imageOp(
 
   const defaultPercent = op === 'flip' ? 50 : op === 'brightness' ? 15 : 5;
   const fraction = toNumber(input('PERCENT', defaultPercent), id, 'percentage') / 100;
-  if (fraction < 0 || fraction > 1) throw new GradflowError('Use a percentage from 0 to 100.', { blockId: id });
+  if (fraction < 0 || fraction > 1) throw new EidovelError('Use a percentage from 0 to 100.', { blockId: id });
   const out = output(image, full, id);
   for (let b = 0; b < count; b++) {
     const offset = b * sample;

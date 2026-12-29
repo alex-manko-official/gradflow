@@ -11,14 +11,14 @@ const text = COLORS.text;
 export const LANGUAGE_CATEGORIES: CategoryDef[] = [
   {
     id: 'variables', label: 'Variables', colour: COLORS.output, hint: 'Get, set, change and convert values',
-    blocks: ['variables_get', 'gradflow_set', 'gradflow_change', 'gradflow_type', 'gradflow_is_type', 'gradflow_convert', 'logic_null'],
+    blocks: ['variables_get', 'eidovel_set', 'eidovel_change', 'eidovel_type', 'eidovel_is_type', 'eidovel_convert', 'logic_null'],
   },
   {
     id: 'control', label: 'Control', colour: control, hint: 'Conditions, loops and flow control',
     blocks: [
-      'gradflow_if', 'controls_if', 'gradflow_repeat', 'gradflow_while', 'gradflow_until', 'gradflow_forever',
-      'gradflow_for', 'gradflow_for_each', 'gradflow_for_dict', 'gradflow_break', 'gradflow_continue',
-      'gradflow_wait', 'gradflow_stop',
+      'eidovel_if', 'controls_if', 'eidovel_repeat', 'eidovel_while', 'eidovel_until', 'eidovel_forever',
+      'eidovel_for', 'eidovel_for_each', 'eidovel_for_dict', 'eidovel_break', 'eidovel_continue',
+      'eidovel_wait', 'eidovel_stop',
     ],
   },
   {
@@ -33,34 +33,34 @@ export const LANGUAGE_CATEGORIES: CategoryDef[] = [
     id: 'text', label: 'Text', colour: text, hint: 'Join, split, replace and edit text',
     blocks: [
       'text', 'text_join', 'text_length', 'text_isEmpty', 'text_changeCase', 'text_trim',
-      'gradflow_split_text', 'gradflow_replace_text', 'gradflow_character', 'gradflow_text_slice',
+      'eidovel_split_text', 'eidovel_replace_text', 'eidovel_character', 'eidovel_text_slice',
     ],
   },
   {
     id: 'lists', label: 'Lists', colour: lists, hint: 'Create, edit and reorder lists',
     blocks: [
-      'lists_create_with', 'gradflow_empty_list', 'gradflow_list_item', 'gradflow_list_length',
-      'gradflow_list_append', 'gradflow_list_insert', 'gradflow_list_remove', 'gradflow_list_replace',
-      'gradflow_list_contains', 'gradflow_list_slice', 'gradflow_list_sort', 'gradflow_list_reverse',
+      'lists_create_with', 'eidovel_empty_list', 'eidovel_list_item', 'eidovel_list_length',
+      'eidovel_list_append', 'eidovel_list_insert', 'eidovel_list_remove', 'eidovel_list_replace',
+      'eidovel_list_contains', 'eidovel_list_slice', 'eidovel_list_sort', 'eidovel_list_reverse',
     ],
   },
   {
     id: 'dictionaries', label: 'Dictionaries', colour: dictionary, hint: 'Store values by key',
     blocks: [
-      'gradflow_dict', 'gradflow_dict_get', 'gradflow_dict_set', 'gradflow_dict_remove',
-      'gradflow_dict_has', 'gradflow_dict_keys', 'gradflow_dict_values', 'gradflow_dict_length',
+      'eidovel_dict', 'eidovel_dict_get', 'eidovel_dict_set', 'eidovel_dict_remove',
+      'eidovel_dict_has', 'eidovel_dict_keys', 'eidovel_dict_values', 'eidovel_dict_length',
     ],
   },
   {
     id: 'functions', label: 'Functions', colour: functions, hint: 'Define and call functions with local variables',
-    blocks: ['gradflow_define', 'gradflow_call', 'gradflow_call_stmt', 'gradflow_return'],
+    blocks: ['eidovel_define', 'eidovel_call', 'eidovel_call_stmt', 'eidovel_return'],
   },
 ];
 
 type Arg = Record<string, unknown>;
 
 /** Preserve Blockly's rename/delete commands and the saved {id} variable format. */
-class GradflowVariable extends Blockly.FieldVariable {
+class EidovelVariable extends Blockly.FieldVariable {
   private readonly createId = Blockly.utils.idGenerator.genUid();
 
   override getOptions(useCache?: boolean): ReturnType<Blockly.FieldVariable['getOptions']> {
@@ -80,7 +80,7 @@ class GradflowVariable extends Blockly.FieldVariable {
 }
 
 const slot = (name: string, check?: string): Arg => ({ type: 'input_value', name, ...(check ? { check } : {}) });
-const variable = (name: string, initial: string): Arg => ({ type: 'field_gradflow_variable', name, variable: initial });
+const variable = (name: string, initial: string): Arg => ({ type: 'field_eidovel_variable', name, variable: initial });
 const select = (name: string, options: string[][]): Arg => ({ type: 'field_dropdown', name, options });
 const types = ['number', 'integer', 'text', 'boolean', 'list'];
 const typeMenu = (extra: string[] = []) => select('TYPE', [...types, ...extra].map(t => [t, t]));
@@ -94,7 +94,7 @@ const spanTip = 'Positions start at 1. Both end points are included.';
 
 function block(type: string, colour: string, message0: string, args0: Arg[], output: string | null | false, tooltip: string) {
   return {
-    type: 'gradflow_' + type, colour, message0, args0, tooltip, inputsInline: true,
+    type: 'eidovel_' + type, colour, message0, args0, tooltip, inputsInline: true,
     ...(output === false ? { previousStatement: null, nextStatement: null } : { output }),
   };
 }
@@ -148,8 +148,8 @@ const definitions = [
 
 /** Maintain socket identity when resizing, so connected arguments are preserved. */
 function dynamicBlock(type: string) {
-  const define = type === 'gradflow_define';
-  const pairs = type === 'gradflow_dict';
+  const define = type === 'eidovel_define';
+  const pairs = type === 'eidovel_dict';
   const countField = pairs ? 'COUNT' : 'ARGC';
   const stateField = pairs ? 'count' : 'argc';
   Blockly.Blocks[type] = {
@@ -166,7 +166,7 @@ function dynamicBlock(type: string) {
           this.appendStatementInput('DO');
           this.setTooltip('Choose a name and parameter variables. Right-click to create a call. Variables set inside this function stay local.');
         } else {
-          if (type === 'gradflow_call') this.setOutput(true);
+          if (type === 'eidovel_call') this.setOutput(true);
           else {
             this.setPreviousStatement(true);
             this.setNextStatement(true);
@@ -191,7 +191,7 @@ function dynamicBlock(type: string) {
             this.appendValueInput('VALUE' + i).appendField('value');
           } else if (define) {
             this.appendDummyInput('ARG' + i).appendField('parameter ' + label)
-              .appendField(new GradflowVariable('arg' + label), 'ARG' + i);
+              .appendField(new EidovelVariable('arg' + label), 'ARG' + i);
             this.moveInputBefore('ARG' + i, 'DO');
           } else {
             this.appendValueInput('ARG' + i).appendField('argument ' + label);
@@ -211,21 +211,21 @@ function dynamicBlock(type: string) {
 }
 
 export function defineLanguageBlocks(): void {
-  if (!Blockly.registry.hasItem(Blockly.registry.Type.FIELD, 'field_gradflow_variable')) {
-    Blockly.fieldRegistry.register('field_gradflow_variable', GradflowVariable);
+  if (!Blockly.registry.hasItem(Blockly.registry.Type.FIELD, 'field_eidovel_variable')) {
+    Blockly.fieldRegistry.register('field_eidovel_variable', EidovelVariable);
   }
   Blockly.defineBlocksWithJsonArray(definitions.filter(d => !Blockly.Blocks[d.type]));
-  for (const type of ['gradflow_define', 'gradflow_call', 'gradflow_call_stmt', 'gradflow_dict']) {
+  for (const type of ['eidovel_define', 'eidovel_call', 'eidovel_call_stmt', 'eidovel_dict']) {
     if (!Blockly.Blocks[type]) dynamicBlock(type);
   }
   const registry = Blockly.ContextMenuRegistry.registry;
-  for (const type of ['gradflow_call', 'gradflow_call_stmt']) {
+  for (const type of ['eidovel_call', 'eidovel_call_stmt']) {
     const id = 'create_' + type;
     if (registry.getItem(id)) continue;
     registry.register({
       id, weight: 1, scopeType: Blockly.ContextMenuRegistry.ScopeType.BLOCK,
-      displayText: type === 'gradflow_call' ? 'Create call with result' : 'Create call statement',
-      preconditionFn: ({ block }) => block?.type === 'gradflow_define' && !block.isInFlyout ? 'enabled' : 'hidden',
+      displayText: type === 'eidovel_call' ? 'Create call with result' : 'Create call statement',
+      preconditionFn: ({ block }) => block?.type === 'eidovel_define' && !block.isInFlyout ? 'enabled' : 'hidden',
       callback: ({ block }) => {
         if (!block) return;
         const { x, y } = block.getRelativeToSurfaceXY();

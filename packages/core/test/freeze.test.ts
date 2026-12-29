@@ -24,7 +24,7 @@ function write(m: Model, slot: number, values: number[]) {
   tf.tidy(() => { v.write(tf.tensor(values, v.shape as number[])); });
 }
 const op = (type: string, inputs: Record<string, Value>, fields: Record<string, unknown> = {}) =>
-  manualValue({id:type,type:'gradflow_'+type,fields},(name, fallback) => inputs[name] ?? fallback);
+  manualValue({id:type,type:'eidovel_'+type,fields},(name, fallback) => inputs[name] ?? fallback);
 
 describe('frozen individual parameters', () => {
   it.each(['sgd','adam','adamw','rmsprop'] as const)('locks flat positions throughout %s fit, resume and thaw', async optimizer => {

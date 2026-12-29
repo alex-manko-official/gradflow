@@ -1,6 +1,6 @@
 import { advancedShape, type AdvancedLayer } from './advancedLayers';
 import { isMathLayer } from './mathLayers';
-import { GradflowError, isLayerGroup, isLayerSpec, isNode, isShapeInfo, isTensor, toNumber, type GraphNode, type LayerSpec,
+import { EidovelError, isLayerGroup, isLayerSpec, isNode, isShapeInfo, isTensor, toNumber, type GraphNode, type LayerSpec,
   type Model, type ModelGraph, type Value, type Tensor } from './ir';
 import { checkedSize, imageShape } from './tensor';
 import { weightLinks, checkWeightLink } from './components';
@@ -13,7 +13,7 @@ export type Batches = Tensor | Tensor[];
 export function batches(value: Value, id?: string): Batches {
   if (isTensor(value)) return value;
   if (Array.isArray(value) && value.length && value.every(isTensor)) return value;
-  throw new GradflowError('Connect a tensor, or a list of tensors for several inputs or outputs.', { blockId: id });
+  throw new EidovelError('Connect a tensor, or a list of tensors for several inputs or outputs.', { blockId: id });
 }
 
 export function asArray<T>(value: T | T[]): T[] {
@@ -22,7 +22,7 @@ export function asArray<T>(value: T | T[]): T[] {
 
 export function inputSize(shape: number[], id?: string) {
   if (!shape.length || shape.length > 5 || (checkedSize(shape, id) > 65536 && !imageShape(shape))) {
-    throw new GradflowError('An input needs 1 to 5 dimensions and at most 65,536 values per sample, or up to 65,536 pixels for RGB images.', { blockId: id });
+    throw new EidovelError('An input needs 1 to 5 dimensions and at most 65,536 values per sample, or up to 65,536 pixels for RGB images.', { blockId: id });
   }
   return shape;
 }
@@ -30,7 +30,7 @@ export function inputSize(shape: number[], id?: string) {
 export function inferLayer(layer: LayerSpec, shapes: number[][], id?: string): { shape: number[]; params: number } {
   const shape = shapes[0];
   const width = shape.at(-1)!;
-  const fail = (message: string): never => { throw new GradflowError(message, { blockId: id }); };
+  const fail = (message: string): never => { throw new EidovelError(message, { blockId: id }); };
   if (shapes.length !== 1 && !isMathLayer(layer) && !['merge','attention','multihead_attention','masked_attention','masked_mean'].includes(layer.type)) {
     fail('This layer expects one input. Combine branches with Add or Concat first.');
   }
@@ -53,7 +53,7 @@ export function inferLayer(layer: LayerSpec, shapes: number[][], id?: string): {
       if (concat && (!Number.isInteger(axis) || axis < 0 || axis >= shape.length)) fail('Choose an axis inside the sample shape.');
       const other = shapes[1];
       if (shape.length !== other.length || shape.some((n, i) => (!concat || i !== axis) && n !== other[i])) {
-        throw new GradflowError('Cannot ' + layer.op + ' branches [' + shape + '] and [' + other + '].', {
+        throw new EidovelError('Cannot ' + layer.op + ' branches [' + shape + '] and [' + other + '].', {
           blockId: id, hint: concat ? 'All dimensions except the selected axis must match.' :
             'Make both shapes equal, or concatenate along the dimension that differs.',
         });
@@ -65,7 +65,7 @@ export function inferLayer(layer: LayerSpec, shapes: number[][], id?: string): {
     default:
       try { return advancedShape(layer as AdvancedLayer, shapes); }
       catch (e) {
-        throw new GradflowError((e as Error).message, { blockId: id, hint: (e as GradflowError).hint });
+        throw new EidovelError((e as Error).message, { blockId: id, hint: (e as EidovelError).hint });
       }
   }
 }
@@ -73,7 +73,7 @@ export function inferLayer(layer: LayerSpec, shapes: number[][], id?: string): {
 function nodes(value: Value, id: string): GraphNode[] {
   const list = Array.isArray(value) ? value : [value];
   if (!list.length || !list.every(isNode)) {
-    throw new GradflowError('Connect a network input or the output of an applied layer.', {
+    throw new EidovelError('Connect a network input or the output of an applied layer.', {
       blockId: id, hint: 'Use Input for the sample shape. Save it in a variable to branch from it.',
     });
   }
@@ -89,15 +89,15 @@ export function graphModel(inputs: GraphNode[], outputs: GraphNode[], id: string
   const steps: (number | null)[] = [];
   model.layerIds = [];
   for (const [i, node] of inputs.entries()) {
-    if (node.layer || refs.has(node)) throw new GradflowError('Use each original Input once in the inputs slot.', { blockId: id });
+    if (node.layer || refs.has(node)) throw new EidovelError('Use each original Input once in the inputs slot.', { blockId: id });
     refs.set(node, -i - 1);
   }
   const visit = (node: GraphNode, depth = 0): number => {
     if (refs.has(node)) return refs.get(node)!;
-    if (!node.layer) throw new GradflowError('An output uses an input missing from this model.', {
+    if (!node.layer) throw new EidovelError('An output uses an input missing from this model.', {
       blockId: id, hint: 'Reuse the same input variable in the model and in the layer blocks.',
     });
-    if (depth >= 256) throw new GradflowError('A network can contain up to 256 layers.', { blockId: id });
+    if (depth >= 256) throw new EidovelError('A network can contain up to 256 layers.', { blockId: id });
     const incoming = node.parents.map(p => visit(p, depth + 1));
     const index = model.layers.push(node.layer) - 1;
     model.layerIds!.push(node.blockId);
@@ -126,7 +126,7 @@ export function graphModel(inputs: GraphNode[], outputs: GraphNode[], id: string
 }
 
 export function validateGraph(raw: unknown, layers: LayerSpec[], id?: string): ModelGraph {
-  const invalid = (msg: string): never => { throw new GradflowError(msg, { blockId: id }); };
+  const invalid = (msg: string): never => { throw new EidovelError(msg, { blockId: id }); };
   const g = raw as ModelGraph;
   if (!g || typeof g !== 'object' || Object.keys(g).length !== 3 ||
       !Array.isArray(g.inputs) || !Array.isArray(g.parents) || !Array.isArray(g.outputs) ||
@@ -158,30 +158,30 @@ export function validateGraph(raw: unknown, layers: LayerSpec[], id?: string): M
 
 export function graphValue(block: AstBlock, input: Input): Value {
   const { type, id } = block;
-  if (type === 'gradflow_graph_input') {
+  if (type === 'eidovel_graph_input') {
     const value = input('SHAPE');
     const raw = isShapeInfo(value) ? value.text : value;
     const shape = Array.isArray(raw) ? raw.map(Number) :
       String(raw).trim().replace(/^\[|\]$/g, '').split(/[,×x\s]+/).map(Number);
     return { kind: 'node', parents: [], shape: inputSize(shape, id), blockId: id };
   }
-  if (type === 'gradflow_graph_pair') return [input('A'), input('B')];
-  if (type === 'gradflow_graph_model') return graphModel(nodes(input('INPUTS'), id), nodes(input('OUTPUTS'), id), id);
+  if (type === 'eidovel_graph_pair') return [input('A'), input('B')];
+  if (type === 'eidovel_graph_model') return graphModel(nodes(input('INPUTS'), id), nodes(input('OUTPUTS'), id), id);
   let layer: LayerSpec;
   let parents: GraphNode[];
-  if (type === 'gradflow_graph_merge' || type === 'gradflow_graph_concat') {
-    const op = type === 'gradflow_graph_concat' ? 'concat' : String(block.fields?.OP ?? 'add');
-    if (!['add', 'subtract', 'multiply', 'average', 'concat'].includes(op)) throw new GradflowError('Unknown merge.', { blockId: id });
+  if (type === 'eidovel_graph_merge' || type === 'eidovel_graph_concat') {
+    const op = type === 'eidovel_graph_concat' ? 'concat' : String(block.fields?.OP ?? 'add');
+    if (!['add', 'subtract', 'multiply', 'average', 'concat'].includes(op)) throw new EidovelError('Unknown merge.', { blockId: id });
     layer = { type: 'merge', op: op as Extract<LayerSpec, {type:'merge'}>['op'], axis: op === 'concat' ? toNumber(input('AXIS', -1), id) : -1 };
     parents = [...nodes(input('A'), id), ...nodes(input('B'), id)];
   } else {
     const spec = input('LAYER');
     if (isLayerGroup(spec)) {
-      if (type !== 'gradflow_graph_apply') {
-        throw new GradflowError('Use Apply layer to connect a component to one input.', { blockId: id });
+      if (type !== 'eidovel_graph_apply') {
+        throw new EidovelError('Use Apply layer to connect a component to one input.', { blockId: id });
       }
       let incoming = nodes(input('SOURCE'), id);
-      if (incoming.length !== 1) throw new GradflowError('A component uses one input. Merge the branches first.', { blockId: id });
+      if (incoming.length !== 1) throw new EidovelError('A component uses one input. Merge the branches first.', { blockId: id });
       for (const [i, layer] of spec.layers.entries()) {
         const blockId = spec.layerIds[i] ?? id;
         const { shape } = inferLayer(layer, [incoming[0].shape], blockId);
@@ -190,9 +190,9 @@ export function graphValue(block: AstBlock, input: Input): Value {
       }
       return incoming[0];
     }
-    if (!isLayerSpec(spec)) throw new GradflowError('Choose a layer to apply.', { blockId: id });
+    if (!isLayerSpec(spec)) throw new EidovelError('Choose a layer to apply.', { blockId: id });
     layer = spec;
-    parents = type === 'gradflow_graph_attention'
+    parents = type === 'eidovel_graph_attention'
       ? ['Q', 'K', 'V'].flatMap(name => nodes(input(name), id)) : nodes(input('SOURCE'), id);
   }
   const { shape } = inferLayer(layer, parents.map(n => n.shape), id);

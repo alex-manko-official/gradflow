@@ -4,7 +4,7 @@ import * as tf from '@tensorflow/tfjs-core';
 import { encoderDecoderExample, EXAMPLES, overfittingExample, residualExample, twoInputsExample } from '../src/examples';
 import { type ChartSpec, type WorkspaceState, WorkspaceRunner } from '../src/interpreter';
 import { disposeModel, compileModel, newModel, trainModel, predictHeads, addLayer, evaluateLoss, evaluateAccuracy, confusionMatrix } from '../src/engine';
-import { type Model, type GraphNode, type Report, type Value, type GradflowError } from '../src/ir';
+import { type Model, type GraphNode, type Report, type Value, type EidovelError } from '../src/ir';
 import { configureTraining, type Schedule, splitThree } from '../src/training';
 import { graphModel, graphValue, validateGraph } from '../src/graph';
 import { loadIris } from '../src/datasets';
@@ -22,7 +22,7 @@ async function run(state: WorkspaceState, check: (data: {
   const count = tf.memory().numTensors;
   const files = new Map<string,string>();
   const charts: ChartSpec[] = [];
-  let error: GradflowError | undefined;
+  let error: EidovelError | undefined;
   const runner = new WorkspaceRunner(state, {
     onError: e => { error = e; },
     onVisual: chart => charts.push(chart),
@@ -102,10 +102,10 @@ describe('Functional models', () => {
     });
   });
   it('points to an incompatible merge and rejects disconnected inputs and forward references', () => {
-    const node = (size: number) => graphValue({ type: 'gradflow_graph_input', id: 'input' }, () => size) as GraphNode;
+    const node = (size: number) => graphValue({ type: 'eidovel_graph_input', id: 'input' }, () => size) as GraphNode;
     const a = node(2), b = node(3);
-    expect(() => graphValue({ type: 'gradflow_graph_merge', id: 'merge' }, key => key === 'A' ? a : b)).toThrow(/branches/);
-    const output = graphValue({ type: 'gradflow_graph_apply', id: 'dense' }, key =>
+    expect(() => graphValue({ type: 'eidovel_graph_merge', id: 'merge' }, key => key === 'A' ? a : b)).toThrow(/branches/);
+    const output = graphValue({ type: 'eidovel_graph_apply', id: 'dense' }, key =>
       key === 'SOURCE' ? a : { type: 'linear', units: 1 }) as GraphNode;
     expect(() => graphModel([b], [output], 'model')).toThrow(/missing/);
     expect(() => graphModel([a, b], [output], 'model')).toThrow(/no path/);
@@ -117,7 +117,7 @@ describe('Training policies and inspection', () => {
   it('accepts both Blockly JSON checkboxes and legacy text values', () => {
     for (const restore of [true, false, 'TRUE', 'FALSE']) {
       const model = newModel();
-      configureTraining({ type: 'gradflow_fit_stopping', id: 'stop', fields: { RESTORE: restore } },
+      configureTraining({ type: 'eidovel_fit_stopping', id: 'stop', fields: { RESTORE: restore } },
         (name, fallback) => name === 'MODEL' ? model : fallback!);
       expect(model.training?.stopping?.restore).toBe(restore === true || restore === 'TRUE');
     }
@@ -133,7 +133,7 @@ describe('Training policies and inspection', () => {
       expect(charts.find(c => c.title.startsWith('split ·'))?.bars?.map(bar => bar.value)).toEqual([104,23,23]);
       expect(report.validationAccs?.length).toBe(report.epochs);
       expect(report.bestEpoch).toBe(report.validationLosses!.indexOf(Math.min(...report.validationLosses!)) + 1);
-      const best = await restoreModel(files.get('best_iris.gradflow.model.json')!);
+      const best = await restoreModel(files.get('best_iris.eidovel.model.json')!);
       try {
         const batch = fromNested([[1, 2, 3, 4]]);
         expect(predictHeads(best, batch)).toEqual(predictHeads(model, batch));

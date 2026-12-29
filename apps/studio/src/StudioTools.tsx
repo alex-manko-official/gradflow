@@ -80,7 +80,7 @@ export function ProjectMenu({name, example, rename, save, locked, archiving, fil
       </label>
       <button disabled={locked} onClick={() => choose(upload)}><Upload/>Import project</button>
       <button disabled={locked || archiving} onClick={() => choose(download)}
-        title={'Download blocks and ' + fileCount + ' files in one .gradflow.json'}>
+        title={'Download blocks and ' + fileCount + ' files in one .eidovel.json'}>
         <Download/>{archiving ? 'Preparing snapshots…' : 'Export project'}
       </button>
       {confirm ? <div className="project-confirm">

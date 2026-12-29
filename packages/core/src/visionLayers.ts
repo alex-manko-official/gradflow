@@ -1,6 +1,6 @@
 /** Channels last, row-major patches, sample shapes without the batch axis. */
 import * as tf from '@tensorflow/tfjs-core';
-import { GradflowError } from './ir';
+import { EidovelError } from './ir';
 import { checkedSize } from './tensor';
 import { patchGeometry, tokenPermutation, type PatchOptions, type PatchSize } from './patches';
 
@@ -61,7 +61,7 @@ export const visionRanges:Record<string,[number,number]>={
   COUNT:[1,65536],KEEP:[1,65536],INDEX:[-65536,65536],SEED:[0,2147483647],
 };
 function check(ok:unknown,message:string):asserts ok {
-  if(!ok)throw new GradflowError(message);
+  if(!ok)throw new EidovelError(message);
 }
 function insertion(index:number,total:number,insert=false){
   const n=total+Number(insert);

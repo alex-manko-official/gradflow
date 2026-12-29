@@ -1,4 +1,4 @@
-import {dimensionModes, transforms, isTransformType} from '@gradflow/core';
+import {dimensionModes, transforms, isTransformType} from '@eidovel/core';
 import * as Blockly from 'blockly';
 import type { CategoryDef } from './blocks';
 
@@ -11,11 +11,11 @@ const choice = (name: string, options: string[][]) => ({ type: 'field_dropdown',
 const axis = ' Count axes from 0, excluding batch. −1 is the last axis.';
 
 function layer(kind: string, message0: string, args0: object[], tooltip: string, inputsInline = true) {
-  return { type: 'gradflow_op_' + kind, message0, args0, tooltip, colour, inputsInline, output: 'Layer' };
+  return { type: 'eidovel_op_' + kind, message0, args0, tooltip, colour, inputsInline, output: 'Layer' };
 }
 
 const defs = [
-  { type:'gradflow_dimension',message0:'size %1 %2 %3 %4',args0:[
+  { type:'eidovel_dimension',message0:'size %1 %2 %3 %4',args0:[
     {type:'field_input',name:'NAME',text:'width'},number('A'),choice('MODE',Object.entries(dimensionModes).map(([v,k])=>[k,v])),number('B')
   ],colour,output:'Number',inputsInline:true,tooltip:'Build a dependent size. Value and round use the first input. In Network, edit all linked constants by name.'},
   ...Object.entries(transforms).map(([id,schema])=>{
@@ -85,18 +85,18 @@ export function defineMathLayerBlocks(): void {
 export function mathLayerShadow(type: string, name: string): Blockly.serialization.blocks.State | undefined {
   if (!MATH_LAYER_CATEGORY.blocks.includes(type)) return;
   if (name === 'SHAPE' || name === 'ORDER') {
-    const TEXT = name === 'ORDER' ? '1, 0' : type === 'gradflow_op_parameter' ? 'in, 8' : '2, in';
+    const TEXT = name === 'ORDER' ? '1, 0' : type === 'eidovel_op_parameter' ? 'in, 8' : '2, in';
     return { type: 'text', fields: { TEXT } };
   }
-  if(type==='gradflow_dimension')return {type:'math_number',fields:{NUM:1}};
-  const id=type.slice(9);
+  if(type==='eidovel_dimension')return {type:'math_number',fields:{NUM:1}};
+  const id=type.slice('eidovel_'.length);
   if(isTransformType(id)){
     const values:Record<string,number>=transforms[id].inputs;
     if(Object.hasOwn(values,name)) return {type:'math_number',fields:{NUM:values[name]}};
   }
   const defaults: Record<string, number> = {
     VALUE: 0, SEED: 0, FACTOR: 0.5, START: 0, SIZE: 1,
-    AXIS: type === 'gradflow_op_reduce' || type === 'gradflow_op_softmax' ? -1 : 0,
+    AXIS: type === 'eidovel_op_reduce' || type === 'eidovel_op_softmax' ? -1 : 0,
   };
   if (Object.hasOwn(defaults, name)) return { type: 'math_number', fields: { NUM: defaults[name] } };
 }

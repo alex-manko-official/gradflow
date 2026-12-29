@@ -1,6 +1,10 @@
-# Gradflow 0.8.0
+# Eidovel
 
-Gradflow is a visual programming environment for exploring machine learning. Connect blocks, run a program one statement at a time and inspect the values it computes. TensorFlow.js trains models in the browser using hardware WebGL when available, with a CPU fallback for browsers without GPU acceleration. No API key or separate training service is required.
+Build, train and inspect neural networks in your browser without writing code. Connect blocks in **Studio**, open **Network** to see how tensors change shape across layers, then follow a prediction back to the weights and activations that produced it.
+
+The name **Eidovel** draws on the Greek *eidos*, meaning “form” or “image”. The goal is to make the structure and behavior of a complex neural network visible and understandable.
+
+Training runs locally with TensorFlow.js. The browser uses WebGL when available and falls back to the CPU. No API key or training server is required.
 
 ## Quick start
 
@@ -13,7 +17,9 @@ npm run dev
 
 Open [the studio](http://localhost:5173). Vite requires port 5173 to be free.
 
-**Export your current project before loading an example.** Gradflow autosaves one workspace in browser storage. Loading another project replaces it. Click the project name beside the Gradflow logo and choose **Export project** or **Import project** to move a `.gradflow.json` project between browsers. Export includes the program, variable definitions and **all files in the current tab**, including training snapshots. Review **Files** in the top toolbar before sharing a project. Remove any private data, including files left by earlier examples.
+**Export your current project before loading an example.** Eidovel autosaves one workspace in browser storage. Loading another project replaces it. Click the project name beside the Eidovel logo and choose **Export project** or **Import project** to move a `.eidovel.json` project between browsers. Export includes the program, variable definitions and **all files in the current tab**, including training snapshots. Review **Files** in the top toolbar before sharing a project. Remove any private data, including files left by earlier examples.
+
+**Moving from Gradflow?** Open an existing `.gradflow.json` file with **Import project**. Eidovel also reads older models, weights, modules, blocks and training histories. In the same browser at the same address, Studio can read the previous autosave, personal libraries and image settings. New project exports use `.eidovel.json`.
 
 ### Choose an example
 
@@ -71,7 +77,7 @@ For a wider canvas, hide the block library or the output panel. On desktop, drag
 
 - **Run** (Ctrl+Enter) opens **Terminal** even if the output panel is hidden. You can switch tabs during a run. A prompt or an error brings Terminal back into view. Use `print` for output and `ask` to store a reply in a variable. The input field appears only when the program requests a value. Press Enter or **Send**. Invalid replies leave the prompt open. Switching tabs preserves your draft. Stop cancels a pending question. Click an output or error line to find its block.
 - **Visuals** keeps a gallery of up to 24 figures per run, with list and grid views.
-- **Python** shows a live PyTorch-style translation. It is an educational preview. Some operations use Gradflow helpers, so copied snippets may require additional code. The interpreter executes the blocks directly.
+- **Python** shows a live PyTorch-style translation. It is an educational preview. Some operations use Eidovel helpers, so copied snippets may require additional code. The interpreter executes the blocks directly.
 - **Variables** shows globals and the current function's locals. Changed values briefly highlight. Expand collections, tensors and models to inspect their contents, shapes, trainable parameter counts, optimizer and loss. A `?` marks a size that depends on the training input. Large or deeply nested values have bounded previews.
 
 | Input type | Example replies |
@@ -125,7 +131,7 @@ For two branches, connect two graph nodes. To feed a data tensor into a network,
 4. Choose **Tables → dataset from table**, select classification or regression and enter the target column. Use `*` for every other column or enter feature names in order, separated by commas. Features must be numeric. Classification assigns integer IDs to classes. Regression keeps fractional targets.
 5. To save data, predictions or a training report, use **export** in the Files category. Open **Files → Results** and click **Download**. A later write to the same result name replaces that result.
 
-CSV prediction exports include the winning label and each class probability for every input row. The chart samples large batches for readability. When evaluating a second dataset, Gradflow matches named classes to the trained output order.
+CSV prediction exports include the winning label and each class probability for every input row. The chart samples large batches for readability. When evaluating a second dataset, Eidovel matches named classes to the trained output order.
 
 **Preprocessing** can drop incomplete rows, fill missing values, one-hot encode categories, standardize columns or scale them by their minimum and maximum. To avoid learning from test rows, provide the training table in **fit on (optional)** when transforming held-out data. An unseen category produces zeros in that feature's indicator columns.
 
@@ -192,7 +198,7 @@ The final checkpoint retains its optimizer state and recorded metrics. A copy ma
 
 The bottom slider follows the current run. Step through snapshots, choose playback speed or return to **Live**. For manual optimizers the slider follows update steps. The selected sample stays fixed during playback. Predictions, activations and gradients are recomputed from each recorded set of weights. The displayed sample gradient can differ from a training batch gradient.
 
-**History → Save history** saves a separate `.gradflow.history.json` archive. Open it later with **History → Open history**. Clear **Include sample inputs and targets** before sharing if these rows are private. A replay without samples can use your own input. Regular project export preserves model checkpoints and metrics. Save a separate history file before starting a new run to keep the entire slider.
+**History → Save history** saves a separate `.eidovel.history.json` archive. Open it later with **History → Open history**. Clear **Include sample inputs and targets** before sharing if these rows are private. A replay without samples can use your own input. Regular project export preserves model checkpoints and metrics. Save a separate history file before starting a new run to keep the entire slider.
 
 The studio keeps up to eight recent models, 1,001 frames per trace and 48 MiB of frame weights in total. Large models use a wider interval. Older traces can shrink to the final checkpoint or be evicted. Sample storage is limited to the first 64 rows and 2 MiB per trace. History files have a 112 MiB limit.
 
@@ -217,7 +223,7 @@ Choose Iris, XOR, Spiral, Blobs or Digits, build your own dataset or construct t
 | Binary classification | `Dense(1)` or `Dense(1) → Sigmoid` | BCE | 0 or 1, shape `[rows]` or `[rows, 1]` |
 | Scalar regression | Usually `Dense(1)` | MSE, MAE or Huber | Numeric targets, shape `[rows]` or `[rows, 1]` |
 
-For classification, a bare output Dense produces logits. Gradflow uses the corresponding logits loss and converts predictions to probabilities. With explicit Softmax or Sigmoid, it uses those probabilities directly. A single-output Softmax is invalid for regression. New Dense blocks keep the width you select. Legacy compound Dense blocks in older projects retain their automatic final-layer sizing.
+For classification, a bare output Dense produces logits. Eidovel uses the corresponding logits loss and converts predictions to probabilities. With explicit Softmax or Sigmoid, it uses those probabilities directly. A single-output Softmax is invalid for regression. New Dense blocks keep the width you select. Legacy compound Dense blocks in older projects retain their automatic final-layer sizing.
 
 ### Reuse a group of layers
 
@@ -287,10 +293,10 @@ To keep a named copy during a run, add **save model** or **save weights**. Selec
 
 | File | How to use it |
 | --- | --- |
-| `.gradflow.model.json` | **Load model** into a variable and connect that variable to **predict**. The file includes layers, connections, compile settings, input shapes, available feature and class names, and learned weights. |
-| `.gradflow.weights.json` | Build and compile a matching architecture, including activation blocks and branch connections. **Load weights** into the model. The optimizer and learning rate can differ. |
+| `.eidovel.model.json` | **Load model** into a variable and connect that variable to **predict**. The file includes layers, connections, compile settings, input shapes, available feature and class names, and learned weights. |
+| `.eidovel.weights.json` | Build and compile a matching architecture, including activation blocks and branch connections. **Load weights** into the model. The optimizer and learning rate can differ. |
 
-Run the same preprocessing on new inputs and keep the original column order. Gradflow checks names when both the model and inputs supply them. Both formats preserve BatchNorm running statistics.
+Run the same preprocessing on new inputs and keep the original column order. Eidovel checks names when both the model and inputs supply them. Both formats preserve BatchNorm running statistics.
 
 ### Continue training
 
@@ -334,6 +340,6 @@ See [DESIGN.md](DESIGN.md) for the product and language design.
 
 ## License
 
-Gradflow code is licensed under [MIT](LICENSE). The bundled [Blockly media](apps/studio/public/blockly-media) is licensed under Apache-2.0.
+Eidovel code is licensed under [MIT](LICENSE). The bundled [Blockly media](apps/studio/public/blockly-media) is licensed under Apache-2.0.
 
-[Digits](packages/core/src/data/DIGITS.md) adapts [Optical Recognition of Handwritten Digits](https://doi.org/10.24432/C50P49) by E. Alpaydin and C. Kaynak (1998), UCI Machine Learning Repository, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The bundled sample contains 80 training images per class. Gradflow scales the 8 × 8 pixels to 0–1 and makes its own split.
+[Digits](packages/core/src/data/DIGITS.md) adapts [Optical Recognition of Handwritten Digits](https://doi.org/10.24432/C50P49) by E. Alpaydin and C. Kaynak (1998), UCI Machine Learning Repository, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The bundled sample contains 80 training images per class. Eidovel scales the 8 × 8 pixels to 0–1 and makes its own split.

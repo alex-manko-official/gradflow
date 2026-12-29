@@ -1,5 +1,5 @@
 /**
- * Gradflow Blockly block definitions (JSON) + palette categories.
+ * Eidovel Blockly block definitions (JSON) + palette categories.
  * Statements connect top-to-bottom; reporters plug into slots.
  */
 import * as Blockly from 'blockly';
@@ -26,22 +26,22 @@ type Json = Record<string, unknown>;
 const stmt = { previousStatement: null, nextStatement: null };
 const num = (v: number) => ({ shadow: { type: 'math_number', fields: { NUM: v } } });
 
-export function defineGradflowBlocks(): void {
+export function defineEidovelBlocks(): void {
   const defs: Json[] = [
     /* -------------------------------- Events -------------------------------- */
     {
-      type: 'gradflow_when_clicked',
+      type: 'eidovel_when_clicked',
       message0: 'when %1 clicked',
       args0: [{ type: 'field_image', src: startIcon, width: 22, height: 22, alt: 'Run' }],
       nextStatement: null,
-      style: 'gradflow_start',
+      style: 'eidovel_start',
       tooltip: 'Press Run to start here. Attach commands below this block.',
       helpUrl: '',
     },
 
     /* ------------------------- Values / output (slate) ----------------------- */
     {
-      type: 'gradflow_show',
+      type: 'eidovel_show',
       message0: 'print %1',
       args0: [{ type: 'input_value', name: 'VALUE' }],
       ...stmt,
@@ -50,7 +50,7 @@ export function defineGradflowBlocks(): void {
       helpUrl: '',
     },
     {
-      type: 'gradflow_ask',
+      type: 'eidovel_ask',
       message0: 'ask %1 as %2 → %3',
       args0: [
         { type: 'input_value', name: 'PROMPT' },
@@ -58,24 +58,24 @@ export function defineGradflowBlocks(): void {
           ['Text', 'text'], ['Integer', 'integer'], ['Number', 'number'],
           ['Boolean', 'boolean'], ['List', 'list'],
         ] },
-        { type: 'field_gradflow_variable', name: 'NAME', variable: 'answer' },
+        { type: 'field_eidovel_variable', name: 'NAME', variable: 'answer' },
       ],
       ...stmt,
       colour: COLORS.output,
       tooltip: 'Wait for a reply in Terminal and store it in this variable. For a list, enter 1 2 3 or [1, 2, 3].',
     },
     {
-      type: 'gradflow_clear_terminal',
+      type: 'eidovel_clear_terminal',
       message0: 'clear terminal',
       ...stmt,
       colour: COLORS.output,
       tooltip: 'Clear the output without changing variables.',
     },
     {
-      type: 'gradflow_set',
+      type: 'eidovel_set',
       message0: 'set %1 to %2',
       args0: [
-        { type: 'field_gradflow_variable', name: 'NAME', variable: 'data' },
+        { type: 'field_eidovel_variable', name: 'NAME', variable: 'data' },
         { type: 'input_value', name: 'VALUE' },
       ],
       ...stmt,
@@ -84,10 +84,10 @@ export function defineGradflowBlocks(): void {
       helpUrl: '',
     },
     {
-      type: 'gradflow_change',
+      type: 'eidovel_change',
       message0: 'change %1 by %2',
       args0: [
-        { type: 'field_gradflow_variable', name: 'NAME', variable: 'x' },
+        { type: 'field_eidovel_variable', name: 'NAME', variable: 'x' },
         { type: 'input_value', name: 'VALUE', check: 'Number', ...num(1) },
       ],
       ...stmt,
@@ -98,7 +98,7 @@ export function defineGradflowBlocks(): void {
 
     /* ----------------------------- Control (orange) -------------------------- */
     {
-      type: 'gradflow_wait',
+      type: 'eidovel_wait',
       message0: 'wait %1 seconds',
       args0: [{ type: 'input_value', name: 'SECONDS', check: 'Number', ...num(1) }],
       ...stmt,
@@ -107,7 +107,7 @@ export function defineGradflowBlocks(): void {
       helpUrl: '',
     },
     {
-      type: 'gradflow_if',
+      type: 'eidovel_if',
       message0: 'if %1 then',
       args0: [{ type: 'input_value', name: 'COND', check: 'Boolean' }],
       message1: '%1',
@@ -120,7 +120,7 @@ export function defineGradflowBlocks(): void {
       helpUrl: '',
     },
     {
-      type: 'gradflow_repeat',
+      type: 'eidovel_repeat',
       message0: 'repeat %1 times',
       args0: [{ type: 'input_value', name: 'TIMES', check: 'Number', ...num(3) }],
       message1: '%1',
@@ -131,7 +131,7 @@ export function defineGradflowBlocks(): void {
       helpUrl: '',
     },
     {
-      type: 'gradflow_stop',
+      type: 'eidovel_stop',
       message0: 'stop program',
       ...stmt,
       colour: COLORS.control,
@@ -141,7 +141,7 @@ export function defineGradflowBlocks(): void {
 
     /* ------------------------------ Datasets (blue) -------------------------- */
     {
-      type: 'gradflow_dataset',
+      type: 'eidovel_dataset',
       message0: 'dataset %1',
       args0: [
         {
@@ -162,7 +162,7 @@ export function defineGradflowBlocks(): void {
       helpUrl: '',
     },
     {
-      type: 'gradflow_shuffle',
+      type: 'eidovel_shuffle',
       message0: 'shuffle %1',
       args0: [{ type: 'input_value', name: 'DATASET', check: 'Dataset' }],
       output: 'Dataset',
@@ -171,7 +171,7 @@ export function defineGradflowBlocks(): void {
       helpUrl: '',
     },
     {
-      type: 'gradflow_split',
+      type: 'eidovel_split',
       message0: 'split %1 test %2 %',
       args0: [
         { type: 'input_value', name: 'DATASET', check: 'Dataset' },
@@ -183,7 +183,7 @@ export function defineGradflowBlocks(): void {
       helpUrl: '',
     },
     {
-      type: 'gradflow_split_part',
+      type: 'eidovel_split_part',
       message0: '%1 part of %2',
       args0: [
         {
@@ -203,7 +203,7 @@ export function defineGradflowBlocks(): void {
       helpUrl: '',
     },
     {
-      type: 'gradflow_features',
+      type: 'eidovel_features',
       message0: 'features of %1',
       args0: [{ type: 'input_value', name: 'DATASET', check: 'Dataset' }],
       output: 'Tensor',
@@ -212,7 +212,7 @@ export function defineGradflowBlocks(): void {
       helpUrl: '',
     },
     {
-      type: 'gradflow_labels',
+      type: 'eidovel_labels',
       message0: 'labels of %1',
       args0: [{ type: 'input_value', name: 'DATASET', check: 'Dataset' }],
       output: 'Tensor',
@@ -221,7 +221,7 @@ export function defineGradflowBlocks(): void {
       helpUrl: '',
     },
     {
-      type: 'gradflow_classes',
+      type: 'eidovel_classes',
       message0: 'classes of %1',
       args0: [{ type: 'input_value', name: 'DATASET', check: 'Dataset' }],
       output: null,
@@ -232,7 +232,7 @@ export function defineGradflowBlocks(): void {
 
     /* ------------------------------ Tensors (teal) --------------------------- */
     {
-      type: 'gradflow_tensor',
+      type: 'eidovel_tensor',
       message0: 'tensor from list %1',
       args0: [{ type: 'input_value', name: 'LIST', check: 'Array' }],
       output: 'Tensor',
@@ -245,7 +245,7 @@ export function defineGradflowBlocks(): void {
       // built-in Blockly list block is replaced/used for nested lists in examples
     },
     {
-      type: 'gradflow_normalise',
+      type: 'eidovel_normalise',
       message0: 'normalise %1',
       args0: [{ type: 'input_value', name: 'TENSOR', check: 'Tensor' }],
       output: 'Tensor',
@@ -254,7 +254,7 @@ export function defineGradflowBlocks(): void {
       helpUrl: '',
     },
     {
-      type: 'gradflow_slice',
+      type: 'eidovel_slice',
       message0: 'rows %1 to %2 of %3',
       args0: [
         { type: 'input_value', name: 'FROM', check: 'Number', ...num(0) },
@@ -267,7 +267,7 @@ export function defineGradflowBlocks(): void {
       helpUrl: '',
     },
     {
-      type: 'gradflow_noise',
+      type: 'eidovel_noise',
       message0: 'add noise %1 to %2',
       args0: [
         { type: 'input_value', name: 'AMOUNT', check: 'Number', ...num(0.1) },
@@ -279,7 +279,7 @@ export function defineGradflowBlocks(): void {
       helpUrl: '',
     },
     {
-      type: 'gradflow_shape',
+      type: 'eidovel_shape',
       message0: 'shape of %1',
       args0: [{ type: 'input_value', name: 'VALUE' }],
       output: 'Shape',
@@ -288,7 +288,7 @@ export function defineGradflowBlocks(): void {
       helpUrl: '',
     },
     {
-      type: 'gradflow_tensor_rows',
+      type: 'eidovel_tensor_rows',
       message0: 'rows of %1',
       args0: [{ type: 'input_value', name: 'TENSOR', check: 'Tensor' }],
       output: 'Number',
@@ -297,7 +297,7 @@ export function defineGradflowBlocks(): void {
       helpUrl: '',
     },
     {
-      type: 'gradflow_tensor_cols',
+      type: 'eidovel_tensor_cols',
       message0: 'columns of %1',
       args0: [{ type: 'input_value', name: 'TENSOR', check: 'Tensor' }],
       output: 'Number',
@@ -306,7 +306,7 @@ export function defineGradflowBlocks(): void {
       helpUrl: '',
     },
     {
-      type: 'gradflow_list_item',
+      type: 'eidovel_list_item',
       message0: 'item %1 of %2',
       args0: [
         { type: 'input_value', name: 'INDEX', check: 'Number', ...num(1) },
@@ -318,7 +318,7 @@ export function defineGradflowBlocks(): void {
       helpUrl: '',
     },
     {
-      type: 'gradflow_list_length',
+      type: 'eidovel_list_length',
       message0: 'length of %1',
       args0: [{ type: 'input_value', name: 'LIST' }],
       output: 'Number',
@@ -329,7 +329,7 @@ export function defineGradflowBlocks(): void {
 
     /* ------------------------------ Model (violet) --------------------------- */
     {
-      type: 'gradflow_new_model',
+      type: 'eidovel_new_model',
       message0: 'new model',
       output: 'Model',
       colour: COLORS.model,
@@ -337,7 +337,7 @@ export function defineGradflowBlocks(): void {
       helpUrl: '',
     },
     {
-      type: 'gradflow_dense',
+      type: 'eidovel_dense',
       message0: 'Dense layer units %1 activation %2',
       args0: [
         { type: 'input_value', name: 'UNITS', check: 'Number', ...num(8) },
@@ -359,7 +359,7 @@ export function defineGradflowBlocks(): void {
       helpUrl: '',
     },
     {
-      type: 'gradflow_dropout',
+      type: 'eidovel_dropout',
       message0: 'Dropout rate %1',
       args0: [{ type: 'input_value', name: 'RATE', check: 'Number', ...num(0.2) }],
       output: 'Layer',
@@ -368,7 +368,7 @@ export function defineGradflowBlocks(): void {
       helpUrl: '',
     },
     {
-      type: 'gradflow_flatten',
+      type: 'eidovel_flatten',
       message0: 'Flatten',
       output: 'Layer',
       colour: COLORS.layer,
@@ -376,7 +376,7 @@ export function defineGradflowBlocks(): void {
       helpUrl: '',
     },
     {
-      type: 'gradflow_add_layer',
+      type: 'eidovel_add_layer',
       message0: 'add %1 to %2',
       inputsInline: true,
       args0: [
@@ -389,7 +389,7 @@ export function defineGradflowBlocks(): void {
       helpUrl: '',
     },
     {
-      type: 'gradflow_compile',
+      type: 'eidovel_compile',
       message0: 'compile %1 optimiser %2 lr %3 loss %4',
       args0: [
         { type: 'input_value', name: 'MODEL', check: 'Model' },
@@ -419,7 +419,7 @@ export function defineGradflowBlocks(): void {
 
     /* ----------------------------- Training (pink) --------------------------- */
     ...[false, true].map(resume => ({
-      type: resume ? 'gradflow_resume' : 'gradflow_train',
+      type: resume ? 'eidovel_resume' : 'eidovel_train',
       message0: resume ? 'resume %1 on inputs %2 labels %3 more epochs %4 batch %5'
         : 'train %1 on inputs %2 labels %3 epochs %4 batch %5',
       args0: [
@@ -436,7 +436,7 @@ export function defineGradflowBlocks(): void {
       helpUrl: '',
     })),
     {
-      type: 'gradflow_last_report',
+      type: 'eidovel_last_report',
       message0: 'last training report',
       output: 'Report',
       colour: COLORS.training,
@@ -444,7 +444,7 @@ export function defineGradflowBlocks(): void {
       helpUrl: '',
     },
     {
-      type: 'gradflow_final_loss',
+      type: 'eidovel_final_loss',
       message0: 'final loss',
       output: 'Number',
       colour: COLORS.training,
@@ -452,7 +452,7 @@ export function defineGradflowBlocks(): void {
       helpUrl: '',
     },
     {
-      type: 'gradflow_final_acc',
+      type: 'eidovel_final_acc',
       message0: 'final training accuracy',
       output: 'Number',
       colour: COLORS.training,
@@ -460,7 +460,7 @@ export function defineGradflowBlocks(): void {
       helpUrl: '',
     },
     {
-      type: 'gradflow_losses',
+      type: 'eidovel_losses',
       message0: 'loss history',
       output: null,
       colour: COLORS.training,
@@ -468,7 +468,7 @@ export function defineGradflowBlocks(): void {
       helpUrl: '',
     },
     {
-      type: 'gradflow_epochs',
+      type: 'eidovel_epochs',
       message0: 'epochs trained',
       output: 'Number',
       colour: COLORS.training,
@@ -476,7 +476,7 @@ export function defineGradflowBlocks(): void {
       helpUrl: '',
     },
     {
-      type: 'gradflow_plot',
+      type: 'eidovel_plot',
       message0: 'plot loss curve',
       ...stmt,
       colour: COLORS.training,
@@ -486,7 +486,7 @@ export function defineGradflowBlocks(): void {
 
     /* ---------------------------- Evaluation (cyan) -------------------------- */
     {
-      type: 'gradflow_accuracy',
+      type: 'eidovel_accuracy',
       message0: 'accuracy of %1 on inputs %2 labels %3',
       args0: [
         { type: 'input_value', name: 'MODEL', check: 'Model' },
@@ -499,7 +499,7 @@ export function defineGradflowBlocks(): void {
       helpUrl: '',
     },
     {
-      type: 'gradflow_loss',
+      type: 'eidovel_loss',
       message0: 'loss of %1 on inputs %2 labels %3',
       args0: [
         { type: 'input_value', name: 'MODEL', check: 'Model' },
@@ -512,7 +512,7 @@ export function defineGradflowBlocks(): void {
       helpUrl: '',
     },
     {
-      type: 'gradflow_confusion',
+      type: 'eidovel_confusion',
       message0: 'confusion matrix of %1 on inputs %2 labels %3',
       args0: [
         { type: 'input_value', name: 'MODEL', check: 'Model' },
@@ -525,7 +525,7 @@ export function defineGradflowBlocks(): void {
       helpUrl: '',
     },
     {
-      type: 'gradflow_predict',
+      type: 'eidovel_predict',
       message0: 'predict %1 on inputs %2',
       args0: [
         { type: 'input_value', name: 'MODEL', check: 'Model' },
@@ -537,7 +537,7 @@ export function defineGradflowBlocks(): void {
       helpUrl: '',
     },
     {
-      type: 'gradflow_show_probs',
+      type: 'eidovel_show_probs',
       message0: 'show probabilities %1 on inputs %2',
       args0: [
         { type: 'input_value', name: 'MODEL', check: 'Model' },
@@ -549,7 +549,7 @@ export function defineGradflowBlocks(): void {
       helpUrl: '',
     },
     {
-      type: 'gradflow_clear_visuals',
+      type: 'eidovel_clear_visuals',
       message0: 'clear visuals',
       ...stmt,
       colour: COLORS.evaluate,
@@ -594,13 +594,13 @@ export interface CategoryDef {
 }
 
 export const CATEGORIES: CategoryDef[] = [
-  { id: 'events', label: 'Events', hint: 'Start the program', colour: COLORS.events, blocks: ['gradflow_when_clicked'] },
+  { id: 'events', label: 'Events', hint: 'Start the program', colour: COLORS.events, blocks: ['eidovel_when_clicked'] },
   {
     id: 'io',
     label: 'Input / output',
     hint: 'Print values and ask for input in Terminal',
     colour: COLORS.output,
-    blocks: ['gradflow_show', 'gradflow_ask', 'gradflow_clear_terminal'],
+    blocks: ['eidovel_show', 'eidovel_ask', 'eidovel_clear_terminal'],
   },
   ...LANGUAGE_CATEGORIES,
   FILE_CATEGORY,
@@ -610,14 +610,14 @@ export const CATEGORIES: CategoryDef[] = [
     hint: 'Built-in data, split, features, labels',
     colour: COLORS.dataset,
     blocks: [
-      'gradflow_dataset',
-      'gradflow_shuffle',
-      'gradflow_split',
-      'gradflow_three_way',
-      'gradflow_split_part',
-      'gradflow_features',
-      'gradflow_labels',
-      'gradflow_classes',
+      'eidovel_dataset',
+      'eidovel_shuffle',
+      'eidovel_split',
+      'eidovel_three_way',
+      'eidovel_split_part',
+      'eidovel_features',
+      'eidovel_labels',
+      'eidovel_classes',
     ],
   },
   ...TABLE_CATEGORIES,
@@ -628,13 +628,13 @@ export const CATEGORIES: CategoryDef[] = [
     hint: 'Build, normalise, slice',
     colour: COLORS.data,
     blocks: [
-      'gradflow_tensor',
-      'gradflow_shape',
-      'gradflow_normalise',
-      'gradflow_slice',
-      'gradflow_noise',
-      'gradflow_tensor_rows',
-      'gradflow_tensor_cols',
+      'eidovel_tensor',
+      'eidovel_shape',
+      'eidovel_normalise',
+      'eidovel_slice',
+      'eidovel_noise',
+      'eidovel_tensor_rows',
+      'eidovel_tensor_cols',
     ],
   },
   ...TENSOR_CATEGORIES,
@@ -654,15 +654,15 @@ export const CATEGORIES: CategoryDef[] = [
     hint: 'Compile, train, loss history',
     colour: COLORS.training,
     blocks: [
-      'gradflow_compile_network',
-      'gradflow_train',
-      'gradflow_resume',
-      'gradflow_plot',
-      'gradflow_last_report',
-      'gradflow_final_loss',
-      'gradflow_final_acc',
-      'gradflow_losses',
-      'gradflow_epochs',
+      'eidovel_compile_network',
+      'eidovel_train',
+      'eidovel_resume',
+      'eidovel_plot',
+      'eidovel_last_report',
+      'eidovel_final_loss',
+      'eidovel_final_acc',
+      'eidovel_losses',
+      'eidovel_epochs',
     ],
   },
   {
@@ -670,7 +670,7 @@ export const CATEGORIES: CategoryDef[] = [
     label: 'Evaluate',
     hint: 'Accuracy, loss, confusion, probabilities',
     colour: COLORS.evaluate,
-    blocks: ['gradflow_accuracy', 'gradflow_loss', 'gradflow_confusion', 'gradflow_predict', 'gradflow_show_probs', 'gradflow_clear_visuals'],
+    blocks: ['eidovel_accuracy', 'eidovel_loss', 'eidovel_confusion', 'eidovel_predict', 'eidovel_show_probs', 'eidovel_clear_visuals'],
   },
   FIT_CATEGORY,
   INSPECT_CATEGORY,

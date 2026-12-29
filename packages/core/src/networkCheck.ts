@@ -10,8 +10,8 @@ import { newNetworkValue, isNetworkBlock } from './network';
 import { ACTIVATIONS, isLayerSpec, layerName, type Value, type LayerSpec } from './ir';
 import { denseLayer, dropoutLayer, reshapeLayer } from './engine';
 
-export const inputNode = (node: NetworkNode) => node.op.type === 'gradflow_graph_input';
-export const opKey = (node: NetworkNode) => node.op.type.replace(/^gradflow_/, '');
+export const inputNode = (node: NetworkNode) => node.op.type === 'eidovel_graph_input';
+export const opKey = (node: NetworkNode) => node.op.type.replace(/^eidovel_/, '');
 export function nodeName(node: NetworkNode) {
   const b = node.op;
   const type = opKey(node);
@@ -72,7 +72,7 @@ function inspectOp(op: Block, shapes: (number[] | null)[], plan: NetworkPlan, st
   // but each call still adds its layers to the model. A depth limit alone does
   // not bound fan-out in a tree of nested component definitions.
   if (++state.visits > 33 * 256 + 64 ||
-      (op.type !== 'gradflow_component' && op.type !== 'gradflow_graph_input' && ++state.layers > 256)) {
+      (op.type !== 'eidovel_component' && op.type !== 'eidovel_graph_input' && ++state.layers > 256)) {
     throw new Error('A network can contain up to 256 layers after expanding components.');
   }
   const input = (k: string, fallback?: Value): Value => {
@@ -81,16 +81,16 @@ function inspectOp(op: Block, shapes: (number[] | null)[], plan: NetworkPlan, st
       if (fallback !== undefined) return fallback;
       throw new Error('Connect ' + k.toLowerCase() + ' in Blocks.');
     }
-    const value = raw.type === 'gradflow_component_width' ? width : literal(raw,plan);
+    const value = raw.type === 'eidovel_component_width' ? width : literal(raw,plan);
     if (value === undefined) throw new RuntimeValue();
     return value;
   };
   if (op.type === 'missing') throw new Error('Connect a layer or remove the empty slot.');
-  if (op.type === 'gradflow_graph_input') {
+  if (op.type === 'eidovel_graph_input') {
     if (!child(op,'SHAPE') && plan.kind === 'chain') throw new RuntimeValue();
     return {shape: inputSize(sizes(input('SHAPE'))),params:0};
   }
-  if (op.type === 'gradflow_component') {
+  if (op.type === 'eidovel_component') {
     const name = String(op.fields?.NAME ?? '').trim();
     const def = plan.components.get(name);
     if (!def) throw new Error('Define the component ' + name + ' in Blocks.');
@@ -120,13 +120,13 @@ function inspectOp(op: Block, shapes: (number[] | null)[], plan: NetworkPlan, st
     }
     return {shape,params,label:name + ' · ' + w};
   }
-  if (op.type === 'gradflow_formula_activation') {
+  if (op.type === 'eidovel_formula_activation') {
     if (!child(op,'FORMULA')) throw new Error('Connect an activation formula.');
     const todo = [child(op,'FORMULA')!];
     let variable = false;
     for (let i=0; todo.length && i<96; i++) {
       const term=todo.pop()!;
-      if (term.type==='gradflow_formula_arg' && term.fields?.ARG==='weight') {
+      if (term.type==='eidovel_formula_arg' && term.fields?.ARG==='weight') {
         return {shape:shapes[0],params:shapes[0]?.at(-1) ?? null};
       }
       if (term.type==='variables_get') variable=true;
@@ -138,15 +138,15 @@ function inspectOp(op: Block, shapes: (number[] | null)[], plan: NetworkPlan, st
     return {shape:shapes[0],params:variable ? null : 0};
   }
   let layer: Value | undefined;
-  if (op.type === 'gradflow_graph_merge' || op.type === 'gradflow_graph_concat') {
+  if (op.type === 'eidovel_graph_merge' || op.type === 'eidovel_graph_concat') {
     const merge = op.type.endsWith('concat') ? 'concat' : String(op.fields?.OP ?? 'add');
     layer = {type:'merge',op:merge,axis:Number(input('AXIS',-1))} as LayerSpec;
   } else if (isAdvancedBlock(op.type)) layer = advancedValue(op,input);
   else if (isNetworkBlock(op.type)) layer = newNetworkValue(op,input);
-  else if (op.type === 'gradflow_dropout') layer = dropoutLayer(input('RATE',0.2));
-  else if (op.type === 'gradflow_flatten') layer = {type:'flatten'};
-  else if (op.type === 'gradflow_reshape') layer = reshapeLayer(sizes(input('SHAPE')));
-  else if (op.type === 'gradflow_dense') layer = denseLayer(input('UNITS',8),String(op.fields?.ACTIVATION ?? 'relu'));
+  else if (op.type === 'eidovel_dropout') layer = dropoutLayer(input('RATE',0.2));
+  else if (op.type === 'eidovel_flatten') layer = {type:'flatten'};
+  else if (op.type === 'eidovel_reshape') layer = reshapeLayer(sizes(input('SHAPE')));
+  else if (op.type === 'eidovel_dense') layer = denseLayer(input('UNITS',8),String(op.fields?.ACTIVATION ?? 'relu'));
   if (!isLayerSpec(layer)) throw new RuntimeValue();
   const label = layerName(layer);
   if (!shapes.every((s):s is number[] => !!s)) {
@@ -159,7 +159,7 @@ function inspectOp(op: Block, shapes: (number[] | null)[], plan: NetworkPlan, st
 
 function sequence(b: Block|null): (Block|null)[] {
   if (!b) return [];
-  if (b.type === 'gradflow_graph_pair') return [child(b,'A'), child(b,'B')];
+  if (b.type === 'eidovel_graph_pair') return [child(b,'A'), child(b,'B')];
   if (b.type === 'lists_create_with') return Array.from({length:Math.min(256,Number(b.extraState?.itemCount ?? 0))},(_,i) => child(b,'ADD'+i));
   return [b];
 }
@@ -208,7 +208,7 @@ function inspectModule(n:NetworkNode,parents:NodeInfo[],plan:NetworkPlan,path:st
     catch(e){if((e as Error).message.includes('in Blocks'))throw new RuntimeValue();throw e;}
     const config=child(n.op,'SETTINGS');
     if(config){
-      if(config.type!=='gradflow_dict')throw new RuntimeValue();
+      if(config.type!=='eidovel_dict')throw new RuntimeValue();
       inner.settings=new Map();
       for(const field of Object.keys(config.inputs??{}).filter(k=>k.startsWith('KEY'))){
         const key=literal(child(config,field),plan),value=literal(child(config,'VALUE'+field.slice(3)),plan);
@@ -324,7 +324,7 @@ function inspectPlan(plan: NetworkPlan, path:string[]=[], budget={visits:0}): Ne
       const node = map.get(id), result = details.get(id);
       if (!node || inputNode(node)) { problem(id,'Choose an applied layer for each output.'); return; }
       const loss = plan.losses?.[i] ?? plan.losses?.[0];
-      if (!loss || !result?.shape || node.op.type === 'gradflow_dense') return;
+      if (!loss || !result?.shape || node.op.type === 'eidovel_dense') return;
       const shape = result.shape;
       const target = safeFacts(ys[i],plan);
       const classification = loss === 'crossentropy' || loss === 'bce';

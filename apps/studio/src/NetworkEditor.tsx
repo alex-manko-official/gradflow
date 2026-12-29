@@ -1,7 +1,7 @@
 import { Boxes, Plus, ScanLine, Split, ListPlus, Undo2 } from 'lucide-react';
 import { FormulaStudio } from './FormulaStudio';
 import { ArchitectureView } from './ArchitectureView';
-import { canExpand,expandOperation,groupLayers,unfoldModule,axisNames } from '@gradflow/core';
+import { canExpand,expandOperation,groupLayers,unfoldModule,axisNames } from '@eidovel/core';
 import { AxisEditor, Budget, LinkedSizes, Replacement, SizeEditor } from './ArchitectureTools';
 import { useEffect, useMemo, useState } from 'react';
 import ModuleProperties from './ModuleProperties';
@@ -10,7 +10,7 @@ import type { StudioFile } from './fileLibrary';
 import { spatialFieldOptions,visionLabels,tokenLabels, transforms, isTransformType, mathLabels, spatialLabels, editableSnapshot, extractModule, modulePlan, updateModule,
   selectionPorts, sampleDefinition, portRole, literal, type WeightTimeline, type ProgramFile, ACTIVATIONS, autoSource, blockScalar, child, checkNetwork, copyExpression, diagramId, inputNode,
   insertNode, makeNode, makeOp, nodeName, observedNetwork, opKey, ports, removeNode, setArg, starterNetwork, writeNetwork,
-  type NetworkPlan, type NetworkNode, type WorkspaceState, type ChartSpec } from '@gradflow/core';
+  type NetworkPlan, type NetworkNode, type WorkspaceState, type ChartSpec } from '@eidovel/core';
 import { NetworkCanvas, networkColor, shapeText, tens } from './NetworkCanvas';
 import './networkEditor.css';
 
@@ -58,7 +58,7 @@ function moduleCallCount(state:WorkspaceState,name:string){
   let uses=0;
   while(pending.length){
     const block=pending.pop()!;
-    if(['gradflow_module_call','gradflow_module_scan','gradflow_module_repeat'].includes(block.type)&&
+    if(['eidovel_module_call','eidovel_module_scan','eidovel_module_repeat'].includes(block.type)&&
       String(block.fields?.NAME).trim()===name)uses++;
     if(block.next)pending.push(block.next.block);
     for(const k of Object.keys(block.inputs??{})){
@@ -175,7 +175,7 @@ export default function NetworkEditor({state,timeline,put,plans,snapshots,busy,o
       if(call&&!inner)pick(plan.id);
       reset();navigate([...path,next]);
     }catch(e){
-      const def=state.blocks?.blocks?.find(b=>b.type==='gradflow_module_define'&&b.fields?.NAME===name);
+      const def=state.blocks?.blocks?.find(b=>b.type==='eidovel_module_define'&&b.fields?.NAME===name);
       if(def)goTo(def.id);else notify((e as Error).message);
     }
   };
@@ -213,7 +213,7 @@ export default function NetworkEditor({state,timeline,put,plans,snapshots,busy,o
   function argument(n: NetworkNode,k:string) {
     const value=child(n.op,k);
     if (!value && !(k==='SHAPE' && inputNode(n))) return null;
-    const auto=!!value?.type.startsWith('gradflow_auto_');
+    const auto=!!value?.type.startsWith('eidovel_auto_');
     const isText=k==='SHAPE'||k==='ORDER';
     const editable=!value || ['math_number','text'].includes(value.type);
     const option= inputNode(n)?source:k==='UNITS'&&opKey(n)==='linear'?target:undefined;
@@ -224,8 +224,8 @@ export default function NetworkEditor({state,timeline,put,plans,snapshots,busy,o
       {editable?<input type={isText?'text':'number'} aria-label={args[k]} step={k==='RATE'?0.05:1}
         value={String(value?.fields?.NUM ?? value?.fields?.TEXT ?? '')} disabled={disabled}
         onChange={e=>set(isText?e.target.value:Number(e.target.value))}/>:
-        <span className="net-expr">{auto?'Auto':value?.type==='gradflow_module_width'?'Width':value?.type==='gradflow_dimension'?String(value.fields?.NAME):'Blocks'}</span>}
-      {!disabled&&!isText&&(editable||value?.type==='gradflow_dimension')&&<button title="Link size" aria-label={'Link '+args[k]} className="net-inline" onClick={()=>setTool('size:'+k)}>ƒ</button>}
+        <span className="net-expr">{auto?'Auto':value?.type==='eidovel_module_width'?'Width':value?.type==='eidovel_dimension'?String(value.fields?.NAME):'Blocks'}</span>}
+      {!disabled&&!isText&&(editable||value?.type==='eidovel_dimension')&&<button title="Link size" aria-label={'Link '+args[k]} className="net-inline" onClick={()=>setTool('size:'+k)}>ƒ</button>}
       {!disabled&&['UNITS','FILTERS','DIM'].includes(k)&&n.parents.length===1&&(editable||n.relative===k)&&
         <select className="net-sizing" aria-label="Relative width" value={n.relative===k?String(value?.fields?.MODE):'fixed'}
           onChange={e=>{
@@ -237,7 +237,7 @@ export default function NetworkEditor({state,timeline,put,plans,snapshots,busy,o
         </select>}
       {!disabled && inner && (k==='UNITS'||k==='FILTERS') && (editable?
         <button className="net-inline" onClick={()=>modify({...n,relative:undefined,op:setArg(n.op,k,makeOp('module_width',diagramId()))})}>Width</button>:
-        value?.type==='gradflow_module_width'?<button className="net-inline" onClick={()=>set(plan.moduleWidth??8)}>Fixed</button>:null)}
+        value?.type==='eidovel_module_width'?<button className="net-inline" onClick={()=>set(plan.moduleWidth??8)}>Fixed</button>:null)}
       {!disabled && option && editable && <button className="net-inline" onClick={()=>modify({...n,op:setArg(n.op,k,
         makeOp(inputNode(n)?'auto_shape':'auto_size',diagramId(),inputNode(n)?{}:{MODE:mode},{DATA:copyExpression(option)}))})}>Auto</button>}
       {!disabled && auto && <button className="net-inline" onClick={()=>set(k==='SHAPE'?(detail?.shape??[2]).join(', '):detail?.shape?.at(-1)??8)}>Manual</button>}
@@ -246,7 +246,7 @@ export default function NetworkEditor({state,timeline,put,plans,snapshots,busy,o
   const filters=search.toLowerCase().trim().split(/\s+/);
   const libraryButton=(type:string,label:string,component?:string)=>
     <button key={type+'_'+(component??'')} draggable disabled={disabled} className="net-add" aria-label={'Add '+label}
-      onDragStart={e=>e.dataTransfer.setData('application/gradflow-layer',JSON.stringify([type,component]))}
+      onDragStart={e=>e.dataTransfer.setData('application/eidovel-layer',JSON.stringify([type,component]))}
       onClick={()=>add(type,component)}><i style={{background:networkColor(type)}}/>{label}<span>+</span></button>;
   const chosen=marked.filter(id=>plan.nodes.some(n=>n.id===id));
   const toggle=(id:string)=>mark(list=>list.includes(id)?list.filter(k=>k!==id):[...list,id]);
@@ -400,7 +400,7 @@ export default function NetworkEditor({state,timeline,put,plans,snapshots,busy,o
           </label>}
           {opKey(node)!=='module_scan'&&<label>Repeat<input type="checkbox" disabled={disabled} checked={opKey(node)==='module_repeat'}
             onChange={e=>{
-              const op={...node.op,type:e.target.checked?'gradflow_module_repeat':'gradflow_module_call',inputs:{...node.op.inputs}};
+              const op={...node.op,type:e.target.checked?'eidovel_module_repeat':'eidovel_module_call',inputs:{...node.op.inputs}};
               delete op.inputs.TIMES;
               modify({...node,op:e.target.checked?setArg(op,'TIMES',blockScalar(2,diagramId())):op});
             }}/></label>}

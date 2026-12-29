@@ -13,7 +13,7 @@ import { evalTensorOp } from '../src/tensorOps';
 beforeAll(async () => { await tf.setBackend('cpu'); await tf.ready(); });
 
 function operation(kind: string, inputs: Record<string, Value>, OP?: string) {
-  return evalTensorOp({ type: 'gradflow_tensor_' + kind, id: 'tensor_' + kind, fields: { OP } },
+  return evalTensorOp({ type: 'eidovel_tensor_' + kind, id: 'tensor_' + kind, fields: { OP } },
     (name, fallback) => inputs[name] ?? fallback);
 }
 

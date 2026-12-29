@@ -19,7 +19,7 @@ function build() {
     return items[0];
   };
   const workspace = (...items: AstBlock[]): WorkspaceState => {
-    const start = { ...b('gradflow_when_clicked'), x: 40, y: 40, next: { block: sequence(...items) } };
+    const start = { ...b('eidovel_when_clicked'), x: 40, y: 40, next: { block: sequence(...items) } };
     return {
       blocks: { languageVersion: 0, blocks: [start] },
       variables: Array.from(variables, name => ({ name, ...variable(name) })),
@@ -28,9 +28,9 @@ function build() {
   const n = (NUM: number) => b('math_number', {}, { NUM });
   const t = (TEXT: string) => b('text', {}, { TEXT });
   const v = (name: string) => b('variables_get', {}, { VAR: variable(name) });
-  const set = (name: string, VALUE: AstBlock) => b('gradflow_set', { VALUE }, { NAME: variable(name) });
+  const set = (name: string, VALUE: AstBlock) => b('eidovel_set', { VALUE }, { NAME: variable(name) });
   const plot = (kind: string, title: string, inputs: Inputs, fields: Record<string, unknown> = {}) =>
-    b('gradflow_visual_' + kind, { TITLE: t(title), ...inputs }, fields);
+    b('eidovel_visual_' + kind, { TITLE: t(title), ...inputs }, fields);
   const list = (...values: number[]) => ({
     ...b('lists_create_with', Object.fromEntries(values.map((value, i) => ['ADD' + i, n(value)]))),
     extraState: { itemCount: values.length },
@@ -44,12 +44,12 @@ function curves(): WorkspaceState {
   const times = (A: AstBlock, B: AstBlock) => b('math_arithmetic', { A, B }, { OP: 'MULTIPLY' });
   return workspace(
     plot('style', title, { X_LABEL: t('Step'), Y_LABEL: t('Value') }, { COLOR: 'auto', GRID: 'on', LEGEND: 'on' }),
-    b('gradflow_for', {
+    b('eidovel_for', {
       FROM: n(0), TO: n(10), STEP: n(1),
       DO: sequence(
         plot('point', title, { SERIES: t('5 × x'), X: v('x'), Y: times(n(5), v('x')) }, { COLOR: '#3E6FA8' }),
         plot('point', title, { SERIES: t('x²'), X: v('x'), Y: times(v('x'), v('x')) }, { COLOR: '#B8537E' }),
-        b('gradflow_wait', { SECONDS: n(0.1) }),
+        b('eidovel_wait', { SECONDS: n(0.1) }),
       ),
     }, { VAR: variable('x') }),
   );
@@ -65,7 +65,7 @@ function gallery(): WorkspaceState {
     }),
     plot('histogram', 'Score distribution', { VALUES: v('scores'), BINS: n(4) }),
     plot('bars', 'Rounds', { VALUES: v('scores'), LABELS: t('1,2,3,4,5,6,7,8') }),
-    set('pixels', b('gradflow_tensor_random', { SHAPE: t('5, 5') })),
+    set('pixels', b('eidovel_tensor_random', { SHAPE: t('5, 5') })),
     plot('matrix', 'Pixel values', { MATRIX: v('pixels') }),
     plot('heatmap', 'Pixel intensity', { MATRIX: v('pixels') }),
     plot('image', 'Grayscale', { IMAGE: v('pixels'), INDEX: n(0) }, { SCALE: 'unit' }),

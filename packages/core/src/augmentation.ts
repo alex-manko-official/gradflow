@@ -1,4 +1,4 @@
-import { GradflowError, isTensor, type Tensor, type Dictionary, type Value } from './ir';
+import { EidovelError, isTensor, type Tensor, type Dictionary, type Value } from './ir';
 import { checkedSize, createTensor } from './tensor';
 import { imageOp } from './imageOps';
 import { pairedTensor } from './imagePairs';
@@ -14,7 +14,7 @@ export interface BatchMix { kind:'mixup'|'cutmix'; amount:number; }
 export const spatialAugmentations: Augmentation[]=['flip','vertical','rotate','crop','aspect'];
 
 function ensure(ok:unknown, message:string, blockId:string):asserts ok {
-  if(!ok) throw new GradflowError(message,{blockId});
+  if(!ok) throw new EidovelError(message,{blockId});
 }
 const unit = (v:number)=>Math.max(0, Math.min(v,1));
 

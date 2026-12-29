@@ -1,6 +1,6 @@
 /** Layer schemas are also the source of the Blockly and Network controls. */
 import * as tf from '@tensorflow/tfjs-core';
-import { GradflowError } from './ir';
+import { EidovelError } from './ir';
 import { checkedSize } from './tensor';
 
 export const transforms = {
@@ -28,7 +28,7 @@ export function isTransformType(type:string):type is TransformType {return Objec
 export function isTransform(x:{type:string}):x is Transform {return isTransformType(x.type);}
 
 function check(cond:unknown,reason:string):asserts cond {
-  if(!cond) throw new GradflowError(reason);
+  if(!cond) throw new EidovelError(reason);
 }
 export function readTransform(type:TransformType, fields:Record<string,unknown>|undefined, input:(key:string,d:number)=>number) {
   const spec:Record<string,unknown> = {type};

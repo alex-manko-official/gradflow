@@ -1,6 +1,6 @@
 import { child } from './blueprint';
 import type { AstBlock } from './interpreter';
-import { GradflowError, isTensor, isDictionary, isModel, toNumber, type Dictionary, type Value } from './ir';
+import { EidovelError, isTensor, isDictionary, isModel, toNumber, type Dictionary, type Value } from './ir';
 import { createTensor, checkedSize } from './tensor';
 import { patchGeometry, tokenPermutation } from './patches';
 import { predictHeads } from './engine';
@@ -11,18 +11,18 @@ export const workshopDefaults: Record<string,Record<string,number|string>> = {
   move_pixels:{TURNS:1,DX:0,DY:0}, text_dictionary:{}, language_batch:{LENGTH:6},
   generate_text:{PROMPT:'a',STEPS:12,TEMPERATURE:0,TOP_K:5,TOP_P:1}, decode_text:{INDEX:1},
 };
-export const isWorkshopBlock=(type:string)=>type.startsWith('gradflow_')&&Object.hasOwn(workshopDefaults,type.slice(9));
+export const isWorkshopBlock=(type:string)=>type.startsWith('eidovel_')&&Object.hasOwn(workshopDefaults,type.slice('eidovel_'.length));
 type Input = (name:string, fallback?:Value)=>Value;
 const reserved = ['<pad>','<unk>','<bos>','<eos>'];
 
 export function workshopValue(block:AstBlock,input:Input):Value {
-  const type=block.type.slice(9);
+  const type=block.type.slice('eidovel_'.length);
   const mode=block.fields?.MODE;
   const defaults=workshopDefaults[type];
   const value=(k:string)=>input(k,defaults[k]);
   const num=(k:string)=>toNumber(value(k),block.id,k.toLowerCase());
   function check(ok:unknown,message:string):asserts ok {
-    if(!ok)throw new GradflowError(message,{blockId:block.id});
+    if(!ok)throw new EidovelError(message,{blockId:block.id});
   }
   function integer(k:string,min:number,max:number) {
     const n=num(k);
@@ -196,7 +196,7 @@ export function workshopValue(block:AstBlock,input:Input):Value {
 
 export function workshopPython(b:AstBlock,expr:(b:AstBlock|null)=>string){
   if(!isWorkshopBlock(b.type))return;
-  const type=b.type.slice(9);
+  const type=b.type.slice('eidovel_'.length);
   const params=Object.entries(b.inputs??{}).map(([k])=>k.toLowerCase()+'='+expr(child(b,k)??null));
   if(b.fields?.MODE)params.push('mode='+JSON.stringify(b.fields.MODE));
   return 'gf.'+type+'('+params.join(', ')+')';

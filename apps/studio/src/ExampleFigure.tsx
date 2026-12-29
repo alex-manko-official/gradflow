@@ -1,5 +1,5 @@
 import { memo, type ReactNode } from 'react';
-import { loadIris, loadDigits } from '@gradflow/core';
+import { loadIris, loadDigits } from '@eidovel/core';
 import { COLORS } from './theme';
 import startIcon from './start.svg';
 

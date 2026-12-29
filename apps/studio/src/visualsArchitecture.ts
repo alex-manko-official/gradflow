@@ -1,4 +1,4 @@
-import type { ChartSpec } from '@gradflow/core';
+import type { ChartSpec } from '@eidovel/core';
 import type { HitTest } from './charts';
 import { COLORS } from './theme';
 

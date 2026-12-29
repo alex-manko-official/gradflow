@@ -3,7 +3,7 @@ import { pickBlock, type AstBlock } from './interpreter';
 type Expr = (b: AstBlock | null) => string;
 
 export function composerPython(block: AstBlock, expr: Expr): string | undefined {
-  const name = block.type.slice('gradflow_'.length);
+  const name = block.type.slice('eidovel_'.length);
   const arg = (key: string, fallback = 'None') => {
     const child = pickBlock(block.inputs?.[key]);
     return child ? expr(child) : fallback;
@@ -45,29 +45,29 @@ export function optionPython(block: AstBlock, expr: Expr, options: string) {
   const mode = monitor.includes('acc') ? '"max"' : '"min"';
   const scheduler = options + '["scheduler"] = optim.lr_scheduler.';
   switch (block.type) {
-    case 'gradflow_fit_smoothing': return options + '["label_smoothing"] = ' + arg('AMOUNT');
-    case 'gradflow_fit_decay': return options + '["weight_decay"] = ' + arg('DECAY');
-    case 'gradflow_fit_group_decay': return options + '.setdefault("layer_decay", {}).update(dict.fromkeys(range(' +
+    case 'eidovel_fit_smoothing': return options + '["label_smoothing"] = ' + arg('AMOUNT');
+    case 'eidovel_fit_decay': return options + '["weight_decay"] = ' + arg('DECAY');
+    case 'eidovel_fit_group_decay': return options + '.setdefault("layer_decay", {}).update(dict.fromkeys(range(' +
       arg('FIRST') + ' - 1, ' + arg('LAST') + '), ' + arg('DECAY') + '))';
-    case 'gradflow_fit_warmup': return options + '["warmup"] = Warmup(mode=' + JSON.stringify(block.fields?.MODE ?? 'linear') +
+    case 'eidovel_fit_warmup': return options + '["warmup"] = Warmup(mode=' + JSON.stringify(block.fields?.MODE ?? 'linear') +
       ', epochs=' + arg('EPOCHS') + ')';
-    case 'gradflow_fit_onecycle': return options + '["scheduler"] = OneCycle(peak_lr=base_lr, epochs=' + arg('PERIOD') +
+    case 'eidovel_fit_onecycle': return options + '["scheduler"] = OneCycle(peak_lr=base_lr, epochs=' + arg('PERIOD') +
       ', peak_fraction=' + arg('PERCENT') + ' / 100)';
-    case 'gradflow_fit_stage': return options + '.setdefault("stages", []).append(LRStage(' + JSON.stringify(block.fields?.MODE ?? 'cosine') +
+    case 'eidovel_fit_stage': return options + '.setdefault("stages", []).append(LRStage(' + JSON.stringify(block.fields?.MODE ?? 'cosine') +
       ', epochs=' + arg('EPOCHS') + ', factor=' + arg('FACTOR') + '))';
-    case 'gradflow_fit_weight': return options + '.setdefault("loss_weights", {})[' + arg('INDEX') + ' - 1] = ' + arg('WEIGHT');
-    case 'gradflow_fit_gradient': return options + '.update(clip_norm=' + arg('CLIP') + ', accumulation_steps=' + arg('ACCUMULATE') + ')';
-    case 'gradflow_fit_group': return options + '.setdefault("layer_rates", {}).update(dict.fromkeys(range(' +
+    case 'eidovel_fit_weight': return options + '.setdefault("loss_weights", {})[' + arg('INDEX') + ' - 1] = ' + arg('WEIGHT');
+    case 'eidovel_fit_gradient': return options + '.update(clip_norm=' + arg('CLIP') + ', accumulation_steps=' + arg('ACCUMULATE') + ')';
+    case 'eidovel_fit_group': return options + '.setdefault("layer_rates", {}).update(dict.fromkeys(range(' +
       arg('FIRST') + ' - 1, ' + arg('LAST') + '), ' + arg('SCALE') + '))';
-    case 'gradflow_fit_validation': return options + '["validation_split"] = ' + arg('PERCENT') + ' / 100';
-    case 'gradflow_fit_holdout': return options + '["validation"] = (' + arg('X') + ', ' + arg('Y') + ')';
-    case 'gradflow_fit_stopping': return options + '["early_stopping"] = EarlyStopping(monitor=' + monitor + ', patience=' + arg('PATIENCE') +
+    case 'eidovel_fit_validation': return options + '["validation_split"] = ' + arg('PERCENT') + ' / 100';
+    case 'eidovel_fit_holdout': return options + '["validation"] = (' + arg('X') + ', ' + arg('Y') + ')';
+    case 'eidovel_fit_stopping': return options + '["early_stopping"] = EarlyStopping(monitor=' + monitor + ', patience=' + arg('PATIENCE') +
       ', min_delta=' + arg('DELTA') + ', restore_best=' + (String(block.fields?.RESTORE).toUpperCase() === 'FALSE' ? 'False' : 'True') + ')';
-    case 'gradflow_fit_checkpoint': return options + '["checkpoint"] = ModelCheckpoint(' + arg('FILE') + ', monitor=' + monitor + ', mode=' + mode + ')';
-    case 'gradflow_fit_step': return scheduler + 'StepLR(optimizer, step_size=' + arg('PERIOD') + ', gamma=' + arg('FACTOR') + ')';
-    case 'gradflow_fit_exponential': return scheduler + 'ExponentialLR(optimizer, gamma=' + arg('FACTOR') + ')';
-    case 'gradflow_fit_plateau': return scheduler + 'ReduceLROnPlateau(optimizer, mode=' + mode + ', patience=' + arg('PERIOD') + ', factor=' + arg('FACTOR') + ', min_lr=' + arg('MINIMUM') + ')  # ' + monitor;
-    case 'gradflow_fit_cosine': return scheduler + 'CosineAnnealingLR(optimizer, T_max=' + arg('PERIOD') + ', eta_min=' + arg('MINIMUM') + ')';
+    case 'eidovel_fit_checkpoint': return options + '["checkpoint"] = ModelCheckpoint(' + arg('FILE') + ', monitor=' + monitor + ', mode=' + mode + ')';
+    case 'eidovel_fit_step': return scheduler + 'StepLR(optimizer, step_size=' + arg('PERIOD') + ', gamma=' + arg('FACTOR') + ')';
+    case 'eidovel_fit_exponential': return scheduler + 'ExponentialLR(optimizer, gamma=' + arg('FACTOR') + ')';
+    case 'eidovel_fit_plateau': return scheduler + 'ReduceLROnPlateau(optimizer, mode=' + mode + ', patience=' + arg('PERIOD') + ', factor=' + arg('FACTOR') + ', min_lr=' + arg('MINIMUM') + ')  # ' + monitor;
+    case 'eidovel_fit_cosine': return scheduler + 'CosineAnnealingLR(optimizer, T_max=' + arg('PERIOD') + ', eta_min=' + arg('MINIMUM') + ')';
     default: return options + '.clear()';
   }
 }

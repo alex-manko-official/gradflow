@@ -27,11 +27,11 @@ export const COLORS = {
 
 /** Returns the Blockly Theme object; pass it to Blockly.inject({ theme }). */
 export function defineTheme(): Blockly.Theme {
-  return Blockly.Theme.defineTheme('gradflow', {
-    name: 'gradflow',
+  return Blockly.Theme.defineTheme('eidovel', {
+    name: 'eidovel',
     base: Blockly.Themes.Classic,
     blockStyles: {
-      gradflow_start: { colourPrimary: COLORS.events, hat: 'cap' },
+      eidovel_start: { colourPrimary: COLORS.events, hat: 'cap' },
     },
     componentStyles: {
       workspaceBackgroundColour: COLORS.paper,

@@ -85,7 +85,7 @@ it('preserves Mini ViT predictions and gradients through full module and operati
   // Run real data and optimizer blocks, keeping just one epoch to initialize both models.
   for(const start of state.blocks!.blocks!){
     for(let b:AstBlock|undefined=start;b;b=b.next?.block){
-      if(b.type==='gradflow_train')child(b,'EPOCHS')!.fields={NUM:1};
+      if(b.type==='eidovel_train')child(b,'EPOCHS')!.fields={NUM:1};
     }
   }
   const [plan]=readNetworks(state);

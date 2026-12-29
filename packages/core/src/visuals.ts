@@ -1,6 +1,6 @@
 import type { AstBlock, ChartSpec } from './interpreter';
 import {
-  GradflowError, isDictionary, isModel, isTensor, toNumber, toStringValue,
+  EidovelError, isDictionary, isModel, isTensor, toNumber, toStringValue,
   type Model, type Tensor, type Value,
 } from './ir';
 import { inspectModel } from './network';
@@ -50,7 +50,7 @@ export interface ChartExtra {
   architecture?: Architecture;
 }
 
-const prefix = 'gradflow_visual_';
+const prefix = 'eidovel_visual_';
 const commands = new Set([
   'line', 'point', 'scatter', 'histogram', 'bars', 'heatmap', 'matrix', 'image', 'architecture', 'style',
 ].map(op => prefix + op));
@@ -71,7 +71,7 @@ const defaultTitle: Record<string, string> = {
 };
 
 function invalid(message: string, hint?: string): never {
-  throw new GradflowError(message, { hint });
+  throw new EidovelError(message, { hint });
 }
 
 function label(v: Value, fallback = '') {
@@ -187,8 +187,8 @@ export class VisualCommands {
     try {
       this.dispatch(block, input, emit);
     } catch (e) {
-      if (e instanceof GradflowError && !e.blockId) {
-        throw new GradflowError(e.message, { blockId: block.id, hint: e.hint });
+      if (e instanceof EidovelError && !e.blockId) {
+        throw new EidovelError(e.message, { blockId: block.id, hint: e.hint });
       }
       throw e;
     }

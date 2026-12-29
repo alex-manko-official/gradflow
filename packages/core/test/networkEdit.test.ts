@@ -7,7 +7,7 @@ import { checkNetwork, observedNetwork } from '../src/networkCheck';
 import { architectureChart } from '../src/visuals';
 import { insertNode, makeNode, writeNetwork, starterNetwork } from '../src/networkEdit';
 import { WorkspaceRunner, type WorkspaceState } from '../src/interpreter';
-import { type Model, type GradflowError } from '../src/ir';
+import { type Model, type EidovelError } from '../src/ir';
 import { autoValue } from '../src/auto';
 import { loadIris } from '../src/datasets';
 import { fromNested } from '../src/tensor';
@@ -16,7 +16,7 @@ import { inspectModel } from '../src/network';
 beforeAll(async()=>{ await tf.setBackend('cpu'); await tf.ready(); });
 async function train(state:WorkspaceState, count:number) {
   const before=tf.memory().numTensors;
-  let error: GradflowError|undefined;
+  let error: EidovelError|undefined;
   const runner=new WorkspaceRunner(state,{onError:e=>{error=e;}},{isStopped:()=>false,waitIfPaused:async()=>{}});
   try {
     await runner.run();
@@ -62,8 +62,8 @@ it('keeps loop-built networks in Blocks and inspects a concrete run at the chose
   } finally {runner.dispose();}
 });
 it('infers shapes, class counts, regression width and head counts',()=>{
-  const auto=(mode:string)=>({id:'auto',type:'gradflow_auto_size',fields:{MODE:mode}});
-  expect(autoValue({id:'i',type:'gradflow_auto_shape'},loadIris())).toEqual([4]);
+  const auto=(mode:string)=>({id:'auto',type:'eidovel_auto_size',fields:{MODE:mode}});
+  expect(autoValue({id:'i',type:'eidovel_auto_shape'},loadIris())).toEqual([4]);
   expect(autoValue(auto('output'),loadIris())).toBe(3);
   expect(autoValue(auto('regression'),fromNested([[3,4]]))).toBe(2);
   expect(autoValue(auto('classes'),fromNested([0,2,1]))).toBe(3);
@@ -111,7 +111,7 @@ it('retains the input and output order and losses of a multi-output program',asy
 });
 it('keeps an interleaved stack read-only and refuses to overwrite a program with a cycle',()=>{
   const s=xorExample(), seq=stack(s.blocks!.blocks![0]);
-  seq[3].next={block:{type:'gradflow_show',id:'extra',next:seq[3].next}};
+  seq[3].next={block:{type:'eidovel_show',id:'extra',next:seq[3].next}};
   expect(readNetworks(s)[0].locked).toBeTruthy();
   const plan=readNetworks(residualExample())[0];
   plan.nodes[1].parents=[plan.outputs[0]];

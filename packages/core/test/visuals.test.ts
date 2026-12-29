@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { WorkspaceRunner, type AstBlock, type ChartSpec } from '../src/interpreter';
-import { GradflowError, type Model, type Value } from '../src/ir';
+import { EidovelError, type Model, type Value } from '../src/ir';
 import { createTensor } from '../src/tensor';
 import { architectureChart, isVisualBlock, VisualCommands, visualPython } from '../src/visuals';
 import { VISUAL_EXAMPLES } from '../src/visualExamples';
@@ -10,7 +10,7 @@ function fixture() {
   const events: ChartSpec[] = [];
   let counter = 0;
   const draw = (kind: string, inputs: Record<string, Value>, fields: Record<string, unknown> = {}) => {
-    const block: AstBlock = { type: 'gradflow_visual_' + kind, id: 'command' + ++counter, fields };
+    const block: AstBlock = { type: 'eidovel_visual_' + kind, id: 'command' + ++counter, fields };
     commands.execute(block, (name, fallback) => inputs[name] ?? fallback, c => events.push(c));
     return events.at(-1)!;
   };
@@ -120,19 +120,19 @@ describe('visualization commands', () => {
   });
 
   it('exports named Matplotlib figures and rejects unrelated commands', () => {
-    const block = { type: 'gradflow_visual_line', id: 'line', inputs: {
+    const block = { type: 'eidovel_visual_line', id: 'line', inputs: {
       TITLE: { block: { type: 'text', id: 'title' } }, Y: { block: { type: 'variables_get', id: 'ys' } },
     } };
     expect(isVisualBlock(block.type)).toBe(true);
     const code = visualPython(block, b => b?.id ?? 'None');
     expect(code).toContain('plt.figure(title)');
     expect(code).toContain('plt.plot(ys, label=');
-    expect(visualPython({ ...block, type: 'gradflow_visual_missing' }, () => '')).toBeUndefined();
+    expect(visualPython({ ...block, type: 'eidovel_visual_missing' }, () => '')).toBeUndefined();
   });
 
   it.each(VISUAL_EXAMPLES)('runs the $id example through the interpreter', async example => {
     const charts: ChartSpec[] = [];
-    const errors: GradflowError[] = [];
+    const errors: EidovelError[] = [];
     const runner = new WorkspaceRunner(example.workspace(), {
       onVisual: chart => charts.push(chart), onError: error => errors.push(error),
     }, { waitIfPaused: async () => {}, isStopped: () => false });

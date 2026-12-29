@@ -1,5 +1,5 @@
 import {useMemo,useState} from 'react';
-import { child, diagramId, makeOp, blockScalar, parseFormula, runFormula, type AstBlock } from '@gradflow/core';
+import { child, diagramId, makeOp, blockScalar, parseFormula, runFormula, type AstBlock } from '@eidovel/core';
 import * as tf from '@tensorflow/tfjs';
 import { ToolDialog } from './ArchitectureTools';
 
@@ -12,7 +12,7 @@ const operation=(OP:string,A=variable(),B=variable())=>binary.includes(OP)?
 function postfix(b:AstBlock,terms:unknown[]=[]){
   if(terms.length>=96)throw new Error('Use up to 96 terms.');
   if(b.type==='math_number')terms.push(Number(b.fields?.NUM));
-  else if(b.type==='gradflow_formula_arg')terms.push(b.fields?.ARG);
+  else if(b.type==='eidovel_formula_arg')terms.push(b.fields?.ARG);
   else{
     const a=child(b,'A'),right=child(b,'B');
     if(!a)throw new Error('Open the source in Blocks to edit dynamic expressions.');

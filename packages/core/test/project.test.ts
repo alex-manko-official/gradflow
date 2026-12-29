@@ -140,16 +140,41 @@ describe('portable projects', () => {
   const state = { blocks: { languageVersion: 0, blocks: [] } };
   const upload: ProjectFile = { name: 'class.txt', source: 'upload', text: 'пример' };
 
+  it('upgrades a Gradflow workspace without rewriting IDs, user text or uploaded files', () => {
+    const source = {
+      format: 'gradflow-project', version: 2, name: 'Gradflow notes',
+      state: { blocks: { blocks: [{
+        type: 'gradflow_when_clicked', id: 'gradflow_id',
+        next: { block: { type: 'gradflow_show', id: 'show', inputs: { VALUE: {
+          block: { type: 'text', id: 'text', fields: { TEXT: 'gradflow_show' } },
+          shadow: { type: 'gradflow_features', id: 'hidden' },
+        } } } },
+      }] } },
+      files: [{ ...upload, text: 'gradflow_when_clicked' }],
+    };
+    const project = parseProject(JSON.stringify(source));
+    const exported = JSON.parse(serializeProject(project.name, project.state, project.files));
+    expect(exported.format).toBe('eidovel-project');
+    expect(exported.name).toBe(source.name);
+    expect(exported.files).toEqual(source.files);
+    const start = exported.state.blocks.blocks[0];
+    expect(start.type).toBe('eidovel_when_clicked');
+    expect(start.id).toBe('gradflow_id');
+    expect(start.next.block.type).toBe('eidovel_show');
+    expect(start.next.block.inputs.VALUE.shadow.type).toBe('eidovel_features');
+    expect(start.next.block.inputs.VALUE.block.fields.TEXT).toBe('gradflow_show');
+  });
+
   it('keeps the original format for blocks and checks every file before importing', () => {
     expect(parseProject(serializeProject('Blocks', state))).toEqual({
-      format: 'gradflow-project', version: 1, name: 'Blocks', state,
+      format: 'eidovel-project', version: 1, name: 'Blocks', state,
     });
     const saved = serializeProject('Data', state, [upload]);
     expect(parseProject(saved)).toMatchObject({ version: 2, files: [upload], state });
     expect(() => serializeProject('Data', state, [upload, upload])).toThrow(/duplicate/);
     expect(() => parseProject(saved.replace('class.txt', '../class.txt'))).toThrow(/filename/);
     expect(() => parseProject(saved.replace('"version":2', '"version":40'))).toThrow(/format/);
-    expect(() => parseProject('{"format":"gradflow-project","version":2,"state":{}}')).toThrow();
+    expect(() => parseProject('{"format":"eidovel-project","version":2,"state":{}}')).toThrow();
   });
 
   it('restores a trained network, vocabulary and fitted data in the same project', async () => {
@@ -161,7 +186,7 @@ describe('portable projects', () => {
     const files: ProjectFile[] = [upload];
     expect(await collectProjectFiles(data, models, file => files.push(file))).toEqual([]);
     const project = parseProject(serializeProject('Studio', state, files));
-    expect(project.files?.map(f => f.name)).toEqual(['class.txt', 'my model.gradflow.model.json', 'words.json', 'fit on.csv']);
+    expect(project.files?.map(f => f.name)).toEqual(['class.txt', 'my model.eidovel.model.json', 'words.json', 'fit on.csv']);
     const [, weights, dict, fit] = project.files!;
     expect(parseDataFile(fit.text, 'csv')).toEqual(table);
     expect(parseDataFile(dict.text, 'json')).toEqual(vocab);

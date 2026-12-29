@@ -1,7 +1,7 @@
 import { useMemo, useRef, useEffect, useState } from 'react';
 import { attentionSlice, attentionOverlay, attentionRollout, previewPatch, muteHead,
   previewFrame, probeModel, disposeModel, type ImageGrid, type PatchEdit, type ModelProbe,
-  type ModelWeight, type Model, type Tensor } from '@gradflow/core';
+  type ModelWeight, type Model, type Tensor } from '@eidovel/core';
 import { Heat, Measure, Slider, bounds, clamp, fmt, percentage, useIndex } from './lensShared';
 import './imageInspector.css';
 

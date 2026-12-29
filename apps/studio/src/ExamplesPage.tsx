@@ -21,7 +21,7 @@ export function useExamplesPage() {
     if (!visible) return;
     const node = studio.current!;
     const title = document.title;
-    document.title = 'Examples · Gradflow';
+    document.title = 'Examples · Eidovel';
     node.inert = true;
     return () => {
       node.inert = false;

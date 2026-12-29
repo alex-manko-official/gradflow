@@ -1,6 +1,6 @@
 import * as tf from '@tensorflow/tfjs-core';
 import { pickBlock, WorkspaceRunner, type AstBlock, type WorkspaceState } from './interpreter';
-import { GradflowError, isNode, type GraphNode } from './ir';
+import { EidovelError, isNode, type GraphNode } from './ir';
 import { graphModel, inputSize } from './graph';
 import { compileModel } from './engine';
 import { inspectModel } from './network';
@@ -14,7 +14,7 @@ export function moduleSettings(def: AstBlock) {
   const pending = [def];
   while (pending.length) {
     const block = pending.pop()!;
-    if (block.type === 'gradflow_module_setting') {
+    if (block.type === 'eidovel_module_setting') {
       const key = String(block.fields?.KEY ?? '').trim();
       const value = pickBlock(block.inputs?.DEFAULT);
       if (key) found.set(key, !value ? 1 : value.type === 'math_number' ? Number(value.fields?.NUM) : undefined);
@@ -34,7 +34,7 @@ function dictionary(settings: Record<string, number>): AstBlock {
     inputs['KEY' + i] = { block: { type: 'text', id: 'key_' + i, fields: { TEXT: key } } };
     inputs['VALUE' + i] = { block: { type: 'math_number', id: 'value_' + i, fields: { NUM: value } } };
   });
-  return { type: 'gradflow_dict', id: 'settings', inputs };
+  return { type: 'eidovel_dict', id: 'settings', inputs };
 }
 
 /** One forward pass on fresh weights, without running the user's start stack. */
@@ -43,22 +43,22 @@ export async function testModule(
   settings: Record<string, number> = {},
 ) {
   if (!Array.isArray(shapes) || !shapes.length || shapes.length > 64 || shapes.some(s => !Array.isArray(s))) {
-    throw new GradflowError('Enter one shape per input, for example [[4], [4]].');
+    throw new EidovelError('Enter one shape per input, for example [[4], [4]].');
   }
   if (samples && (!Array.isArray(samples) || samples.length !== shapes.length)) {
-    throw new GradflowError('Enter one flat sample per input.');
+    throw new EidovelError('Enter one flat sample per input.');
   }
   const data = shapes.map((shape, i) => {
     const size = checkedSize(inputSize(shape));
     if (!samples) return new Array<number>(size).fill(0);
     const row = samples[i];
     if (!Array.isArray(row) || row.length !== size || !row.every(Number.isFinite)) {
-      throw new GradflowError('Input ' + (i + 1) + ' needs ' + size + ' finite numbers.');
+      throw new EidovelError('Input ' + (i + 1) + ' needs ' + size + ' finite numbers.');
     }
     return row;
   });
   const definitions = (state.blocks?.blocks ?? []).filter(b =>
-    b.type === 'gradflow_module_define' || b.type === 'gradflow_component_define');
+    b.type === 'eidovel_module_define' || b.type === 'eidovel_component_define');
   const inputs: GraphNode[] = [];
   const runner = new WorkspaceRunner({ variables: state.variables, blocks: { blocks: definitions } }, {
     onValue(id, value) {
@@ -68,18 +68,18 @@ export async function testModule(
   const source: AstBlock = {
     id: 'samples', type: 'lists_create_with', extraState: { itemCount: shapes.length },
     inputs: Object.fromEntries(shapes.map((s, i) => ['ADD' + i, { block: {
-      id: 'sample_' + i, type: 'gradflow_graph_input',
+      id: 'sample_' + i, type: 'eidovel_graph_input',
       inputs: { SHAPE: { block: { id: 'shape_' + i, type: 'text', fields: { TEXT: s.join(',') } } } },
     } }])),
   };
   const result = runner.evalBlock({
-    id: 'test', type: 'gradflow_module_call', fields: { NAME: name },
+    id: 'test', type: 'eidovel_module_call', fields: { NAME: name },
     inputs: { SOURCE: { block: source }, SETTINGS: { block: dictionary(settings) }, ...(width === undefined ? {} : {
       WIDTH: { block: { type: 'math_number', id: 'width', fields: { NUM: width } } },
     }) },
   });
   const outputs = Array.isArray(result) ? result : [result];
-  if (!outputs.every(isNode)) throw new GradflowError('A module must return graph connections.');
+  if (!outputs.every(isNode)) throw new EidovelError('A module must return graph connections.');
   // A standalone model requires distinct applied outputs. A visual module
   // may legitimately pass its input through or fan it out to several ports.
   let adapters = 0;
@@ -102,7 +102,7 @@ export async function testModule(
     for (const weight of new Set(probe.layers.flatMap(layer => layer.weights))) {
       if (!weight.gradient) continue;
       for (const g of weight.gradient.data) {
-        if (!Number.isFinite(g)) throw new GradflowError('This sample produces non-finite gradients.');
+        if (!Number.isFinite(g)) throw new EidovelError('This sample produces non-finite gradients.');
         gradient.norm += g * g;
         gradient.maximum = Math.max(gradient.maximum, Math.abs(g));
         if (g !== 0) gradient.nonzero++;

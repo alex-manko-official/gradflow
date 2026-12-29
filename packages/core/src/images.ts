@@ -1,6 +1,6 @@
 import digits from './data/digits.txt?raw';
 import type { AstBlock } from './interpreter';
-import { GradflowError, isDataset, isTensor, isDictionary, toNumber, type Dataset, type Tensor, type Value } from './ir';
+import { EidovelError, isDataset, isTensor, isDictionary, toNumber, type Dataset, type Tensor, type Value } from './ir';
 import { MAX_IMAGE_PIXELS, checkedSize } from './tensor';
 import { dimension, imageOp, type ImageInput } from './imageOps';
 import { checkPairSize, pairedTensor, type PairRequest } from './imagePairs';
@@ -29,7 +29,7 @@ const operations = new Set([
 ]);
 
 export function isImageBlock(type: string): boolean {
-  return type === 'gradflow_train_loader' || (type.startsWith('gradflow_image_') && operations.has(type.slice('gradflow_image_'.length)));
+  return type === 'eidovel_train_loader' || (type.startsWith('eidovel_image_') && operations.has(type.slice('eidovel_image_'.length)));
 }
 
 /** Balanced subset of the UCI Optical Digits training data. See data/DIGITS.md. */
@@ -52,7 +52,7 @@ export interface ImageGroup {
 function checkDatasetSize(width: number, height: number, count: number, blockId?: string) {
   checkedSize([count, height, width, 3], blockId);
   if (width * height > MAX_IMAGE_PIXELS) {
-    throw new GradflowError('Use up to 65,536 pixels per RGB sample. Try 32 × 32 or 224 × 224.', { blockId });
+    throw new EidovelError('Use up to 65,536 pixels per RGB sample. Try 32 × 32 or 224 × 224.', { blockId });
   }
 }
 
@@ -60,9 +60,9 @@ function checkDatasetSize(width: number, height: number, count: number, blockId?
 export function imageDataset(groups: ImageGroup[], width: number, height: number, blockId?: string): Dataset {
   const classes = groups.map(group => group.label.trim());
   if (classes.length < 2 || classes.some(name => !name) || new Set(classes).size !== classes.length) {
-    throw new GradflowError('Use at least two classes with distinct, non-empty names.', { blockId });
+    throw new EidovelError('Use at least two classes with distinct, non-empty names.', { blockId });
   }
-  if (groups.some(group => !group.images.length)) throw new GradflowError('Add images to each class.', { blockId });
+  if (groups.some(group => !group.images.length)) throw new EidovelError('Add images to each class.', { blockId });
   const count = groups.reduce((sum, group) => sum + group.images.length, 0);
   const sampleShape = [height, width, 3];
   checkDatasetSize(width, height, count, blockId);
@@ -71,7 +71,7 @@ export function imageDataset(groups: ImageGroup[], width: number, height: number
   for (const [label, group] of groups.entries()) {
     for (const image of group.images) {
       if (image.shape.length !== 3 || sampleShape.some((n, i) => image.shape[i] !== n)) {
-        throw new GradflowError(`Each example must be an RGB image of size ${width} × ${height}.`, { blockId });
+        throw new EidovelError(`Each example must be an RGB image of size ${width} × ${height}.`, { blockId });
       }
       const normalized = imageOp('normalize', () => image, blockId ?? '');
       features.push(Array.from(normalized.data));
@@ -84,24 +84,24 @@ export function imageDataset(groups: ImageGroup[], width: number, height: number
 
 async function requestImages(request: ImageRequest, host: ImageHost): Promise<Value> {
   const { blockId } = request;
-  if (!host.onImages) throw new GradflowError('Open this program in Studio to choose images.', { blockId });
+  if (!host.onImages) throw new EidovelError('Open this program in Studio to choose images.', { blockId });
   const value = await host.onImages(request);
   if (request.kind === 'loader') {
     imageLoader(value,blockId);
   } else if (request.kind === 'pairs') {
     pairedTensor(value, 'images', blockId, request);
   } else if (request.kind === 'dataset') {
-    if (!isDataset(value) || !value.sampleShape) throw new GradflowError('Choose a labeled set of images.', { blockId });
+    if (!isDataset(value) || !value.sampleShape) throw new EidovelError('Choose a labeled set of images.', { blockId });
   } else if (!isTensor(value) || value.shape.length !== 3) {
-    throw new GradflowError('Choose a single image.', { blockId });
+    throw new EidovelError('Choose a single image.', { blockId });
   }
   return value;
 }
 
 export function evalImageBlock(block: AstBlock, input: ImageInput, host: ImageHost): Value | Promise<Value> {
   const { type, id } = block;
-  const op = type.slice('gradflow_image_'.length);
-  if (!isImageBlock(type)) throw new GradflowError('Unknown image operation.', { blockId: id });
+  const op = type.slice('eidovel_image_'.length);
+  if (!isImageBlock(type)) throw new EidovelError('Unknown image operation.', { blockId: id });
   if (op === 'digits') return loadDigits();
   const number = (key:string,fallback:number)=>toNumber(input(key,fallback), id, key.toLowerCase());
   if (op === 'loader') {
@@ -115,7 +115,7 @@ export function evalImageBlock(block: AstBlock, input: ImageInput, host: ImageHo
   if(op==='loader_batch'||op==='loader_count'){
     const loader=imageLoader(input('LOADER'),id);
     const part=String(block.fields?.PART??'train') as Partition;
-    if(!partitions.includes(part))throw new GradflowError('Choose a loader split.',{blockId:id});
+    if(!partitions.includes(part))throw new EidovelError('Choose a loader split.',{blockId:id});
     if(op==='loader_count')return loader.batches(part);
     return loader.read(part,number('INDEX',0),number('EPOCH',0))
       .then(({images,labels,distributions})=>new Map<string,Value>([['images',images],['labels',labels],['distributions',distributions]]));
@@ -124,7 +124,7 @@ export function evalImageBlock(block: AstBlock, input: ImageInput, host: ImageHo
     const batch=input('DATA');
     const key=String(block.fields?.KEY??'images');
     const value=isDictionary(batch)&&batch.get(key);
-    if(!isTensor(value))throw new GradflowError('Connect a batch from the image loader.',{blockId:id});
+    if(!isTensor(value))throw new EidovelError('Connect a batch from the image loader.',{blockId:id});
     return value;
   }
   if(op==='augment'||op==='augment_pairs'){
@@ -166,7 +166,7 @@ export function imagePython(block: AstBlock, expr: (b: AstBlock | null) => strin
     return value ? expr(value as AstBlock) : fallback;
   };
   const x = arg('IMAGE');
-  switch (block.type.slice('gradflow_image_'.length)) {
+  switch (block.type.slice('eidovel_image_'.length)) {
     case 'digits': return 'load_dataset("Digits")';
     case 'loader': return 'choose_image_loader(width=' + arg('WIDTH','32') + ', height=' + arg('HEIGHT','32') +
       ', batch_size=' + arg('BATCH','16') + ', seed=' + arg('SEED','42') + ', cache=' + arg('CACHE','32') +

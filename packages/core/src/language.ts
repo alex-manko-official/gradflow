@@ -1,7 +1,7 @@
 /** Operations shared by the block interpreter and the Python preview. */
 import type { AstBlock } from './interpreter';
 import {
-  GradflowError, isDictionary, shortType, toBoolean, toNumber, toStringValue,
+  EidovelError, isDictionary, shortType, toBoolean, toNumber, toStringValue,
   type Dictionary, type Value,
 } from './ir';
 
@@ -14,7 +14,7 @@ function count(block: AstBlock, field: string, state: string, prefix: string): n
     return keys.filter(k => k.startsWith(prefix) && /^\d+$/.test(k.slice(prefix.length))).length;
   }
   const n = Number(size);
-  if (!Number.isInteger(n) || n < 0 || n > 32) throw new GradflowError('Invalid socket count.', { blockId: block.id });
+  if (!Number.isInteger(n) || n < 0 || n > 32) throw new EidovelError('Invalid socket count.', { blockId: block.id });
   return n;
 }
 
@@ -22,19 +22,19 @@ export const arity = (b: AstBlock) => count(b, 'ARGC', 'argc', 'ARG');
 export const pairCount = (b: AstBlock) => count(b, 'COUNT', 'count', 'KEY');
 
 export function asList(value: Value, blockId: string): Value[] {
-  if (!Array.isArray(value)) throw new GradflowError(`Expected a list, got ${shortType(value)}.`, { blockId });
+  if (!Array.isArray(value)) throw new EidovelError(`Expected a list, got ${shortType(value)}.`, { blockId });
   return value as Value[];
 }
 
 export function asDictionary(value: Value, blockId: string): Dictionary {
-  if (!isDictionary(value)) throw new GradflowError(`Expected a dictionary, got ${shortType(value)}.`, { blockId });
+  if (!isDictionary(value)) throw new EidovelError(`Expected a dictionary, got ${shortType(value)}.`, { blockId });
   return value;
 }
 
 function index(value: Value, max: number, blockId: string): number {
   const n = toNumber(value, blockId, 'position');
   if (!Number.isInteger(n) || n < 1 || n > max) {
-    throw new GradflowError(`Position ${n} is out of range.`, {
+    throw new EidovelError(`Position ${n} is out of range.`, {
       blockId,
       hint: max ? `Use a whole number between 1 and ${max}.` : 'The collection is empty.',
     });
@@ -44,36 +44,36 @@ function index(value: Value, max: number, blockId: string): number {
 
 export function mutateCollection(block: AstBlock, input: Inputs): void {
   const { id, type } = block;
-  if (type === 'gradflow_dict_set' || type === 'gradflow_dict_remove') {
+  if (type === 'eidovel_dict_set' || type === 'eidovel_dict_remove') {
     const dictionary = asDictionary(input('DICT'), id);
     const key = toStringValue(input('KEY'));
-    if (type === 'gradflow_dict_set') dictionary.set(key, input('VALUE'));
+    if (type === 'eidovel_dict_set') dictionary.set(key, input('VALUE'));
     else dictionary.delete(key);
     return;
   }
   const list = asList(input('LIST'), id);
-  const position = () => index(input('INDEX'), list.length + Number(type === 'gradflow_list_insert'), id);
+  const position = () => index(input('INDEX'), list.length + Number(type === 'eidovel_list_insert'), id);
   switch (type) {
-    case 'gradflow_list_append':
+    case 'eidovel_list_append':
       list.push(input('VALUE'));
       break;
-    case 'gradflow_list_insert':
+    case 'eidovel_list_insert':
       list.splice(position(), 0, input('VALUE'));
       break;
-    case 'gradflow_list_remove':
+    case 'eidovel_list_remove':
       list.splice(position(), 1);
       break;
-    case 'gradflow_list_replace':
+    case 'eidovel_list_replace':
       list[position()] = input('VALUE');
       break;
-    case 'gradflow_list_reverse':
+    case 'eidovel_list_reverse':
       list.reverse();
       break;
-    case 'gradflow_list_sort': {
+    case 'eidovel_list_sort': {
       const direction = block.fields?.ORDER === 'DESC' ? -1 : 1;
       if (list.every((v) => typeof v === 'number')) list.sort((a, b) => direction * (a - b));
       else if (list.every((v) => typeof v === 'string')) list.sort((a, b) => direction * (a < b ? -1 : a > b ? 1 : 0));
-      else throw new GradflowError('Sort needs a list of numbers or a list of text.', { blockId: id });
+      else throw new EidovelError('Sort needs a list of numbers or a list of text.', { blockId: id });
       break;
     }
   }
@@ -92,13 +92,13 @@ export function evaluateLanguage(block: AstBlock, input: Inputs): Value {
   const key = () => toStringValue(input('KEY'));
   const text = () => toStringValue(input('TEXT'));
   switch (type) {
-    case 'gradflow_type':
+    case 'eidovel_type':
       return valueType(input('VALUE'));
-    case 'gradflow_is_type': {
+    case 'eidovel_is_type': {
       const value = input('VALUE');
       return valueType(value) === target || (target === 'number' && typeof value === 'number');
     }
-    case 'gradflow_convert': {
+    case 'eidovel_convert': {
       const value = input('VALUE');
       switch (target) {
         case 'integer': return Math.trunc(toNumber(value, id));
@@ -108,53 +108,53 @@ export function evaluateLanguage(block: AstBlock, input: Inputs): Value {
         case 'list':
           if (typeof value === 'string' || Array.isArray(value)) return [...value];
           if (isDictionary(value)) return Array.from(value.keys());
-          throw new GradflowError('Convert text, a dictionary or another list to a list.', { blockId: id });
+          throw new EidovelError('Convert text, a dictionary or another list to a list.', { blockId: id });
       }
-      throw new GradflowError(`Unknown conversion type "${target}".`, { blockId: id });
+      throw new EidovelError(`Unknown conversion type "${target}".`, { blockId: id });
     }
-    case 'gradflow_dict': {
+    case 'eidovel_dict': {
       const value: Dictionary = new Map();
       for (let i = 0; i < pairCount(block); i++) {
         value.set(toStringValue(input(`KEY${i}`)), input(`VALUE${i}`));
       }
       return value;
     }
-    case 'gradflow_dict_get': {
+    case 'eidovel_dict_get': {
       const dictionary = dict();
       const k = key();
       if (!dictionary.has(k)) {
-        throw new GradflowError(`No key "${k}" in this dictionary.`, { blockId: id, hint: 'Use "has key" before reading optional values.' });
+        throw new EidovelError(`No key "${k}" in this dictionary.`, { blockId: id, hint: 'Use "has key" before reading optional values.' });
       }
       return dictionary.get(k);
     }
-    case 'gradflow_dict_keys': return [...dict().keys()];
-    case 'gradflow_dict_values': return [...dict().values()];
-    case 'gradflow_dict_length': return dict().size;
-    case 'gradflow_dict_has': return dict().has(key());
-    case 'gradflow_empty_list': return [];
-    case 'gradflow_list_contains': return asList(input('LIST'), id).includes(input('VALUE'));
-    case 'gradflow_list_slice':
-    case 'gradflow_text_slice': {
-      const list = type === 'gradflow_list_slice' ? asList(input('LIST'), id) : Array.from(text());
+    case 'eidovel_dict_keys': return [...dict().keys()];
+    case 'eidovel_dict_values': return [...dict().values()];
+    case 'eidovel_dict_length': return dict().size;
+    case 'eidovel_dict_has': return dict().has(key());
+    case 'eidovel_empty_list': return [];
+    case 'eidovel_list_contains': return asList(input('LIST'), id).includes(input('VALUE'));
+    case 'eidovel_list_slice':
+    case 'eidovel_text_slice': {
+      const list = type === 'eidovel_list_slice' ? asList(input('LIST'), id) : Array.from(text());
       const start = index(input('START', 1), list.length, id);
       const end = index(input('END', list.length), list.length, id);
       const result = list.slice(start, end + 1);
-      return type === 'gradflow_list_slice' ? result : result.join('');
+      return type === 'eidovel_list_slice' ? result : result.join('');
     }
-    case 'gradflow_split_text': {
+    case 'eidovel_split_text': {
       const separator = toStringValue(input('SEP', ' '));
       return separator ? text().split(separator) : Array.from(text());
     }
-    case 'gradflow_replace_text': {
+    case 'eidovel_replace_text': {
       const find = toStringValue(input('FIND'));
       const replacement = toStringValue(input('WITH'));
       return text().replaceAll(find, () => replacement);
     }
-    case 'gradflow_character': {
+    case 'eidovel_character': {
       const chars = Array.from(text());
       return chars[index(input('INDEX', 1), chars.length, id)];
     }
     default:
-      throw new GradflowError(`Unknown language block "${type}".`, { blockId: id });
+      throw new EidovelError(`Unknown language block "${type}".`, { blockId: id });
   }
 }

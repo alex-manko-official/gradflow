@@ -1,9 +1,9 @@
 import { Images, ChevronRight } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { acceptsFile, extensions, formatNumber, isTable, parseDataFile } from '@gradflow/core';
+import { acceptsFile, canonicalFormat, extensions, formatNumber, isTable, parseDataFile } from '@eidovel/core';
 import { bytes, downloadFile, uploadFile, type FileLibrary, type PendingFile, type StudioFile } from './fileLibrary';
 import ImagePicker, { ImageBrowser } from './ImagePicker';
-import type { ImageRequest, Value } from '@gradflow/core';
+import type { ImageRequest, Value } from '@eidovel/core';
 import './files.css';
 
 export interface ImagePrompt {
@@ -47,7 +47,7 @@ function Preview({ file }: { file: StudioFile }) {
       }
       if (file.kind === 'model' || file.kind === 'weights') {
         const contents = JSON.parse(file.text);
-        if (contents?.format !== 'gradflow.' + file.kind) throw new Error('Unexpected Gradflow file format.');
+        if (canonicalFormat(contents?.format) !== 'eidovel.' + file.kind) throw new Error('Unexpected Eidovel file format.');
         const training = contents?.trainingState;
         if (file.kind === 'model' && training && Number.isInteger(training.epoch)) {
           const losses = training.history?.losses;

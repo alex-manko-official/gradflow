@@ -1,5 +1,5 @@
 import * as Blockly from 'blockly';
-import { inputNode, readNetworks, type NetworkPlan, type WorkspaceState } from '@gradflow/core';
+import { inputNode, readNetworks, type NetworkPlan, type WorkspaceState } from '@eidovel/core';
 
 export interface ModuleBranchRequest {
   state: WorkspaceState;
@@ -38,7 +38,7 @@ export function branchMenu(ws: Blockly.WorkspaceSvg, select: (request: ModuleBra
   const id = 'gf_extract_module_' + ws.id;
   const request = (block?: Blockly.Block) => {
     if (!block || block.workspace !== ws || block.isShadow()) return;
-    const value = ['gradflow_set', 'variables_set'].includes(block.type) ? block.getInputTargetBlock('VALUE') : block;
+    const value = ['eidovel_set', 'variables_set'].includes(block.type) ? block.getInputTargetBlock('VALUE') : block;
     if (!value?.outputConnection?.getCheck()?.some(t => t === 'Node' || t === 'Layer')) return;
     return moduleBranch(Blockly.serialization.workspaces.save(ws) as WorkspaceState, value.id);
   };

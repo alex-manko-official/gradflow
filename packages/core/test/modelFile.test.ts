@@ -44,7 +44,23 @@ function make(layers: LayerSpec[], loss: LossName = 'crossentropy', optimizer: O
   return model;
 }
 
-describe('portable Gradflow models', () => {
+describe('portable Eidovel models', () => {
+  it('reads legacy models and weights and writes Eidovel files', async () => {
+    const model = make([linear(2)]);
+    await trainModel(model, x, y, opts);
+    const legacyModel = JSON.parse(await serializeModel(model));
+    const legacyWeights = JSON.parse(await serializeWeights(model));
+    legacyModel.format = 'gradflow.model';
+    legacyWeights.format = 'gradflow.weights';
+    const restored = track(await restoreModel(JSON.stringify(legacyModel)));
+    const target = make([linear(2)]);
+    await restoreWeights(target, JSON.stringify(legacyWeights));
+    expect(probabilities(restored, x)).toEqual(probabilities(model, x));
+    expect(probabilities(target, x)).toEqual(probabilities(model, x));
+    expect(JSON.parse(await serializeModel(restored)).format).toBe('eidovel.model');
+    expect(JSON.parse(await serializeWeights(target)).format).toBe('eidovel.weights');
+  });
+
   it('aligns a second file’s class names with the restored output order for evaluation', async () => {
     const model = make([linear(2)]);
     await trainModel(model, x, y, opts);
@@ -67,7 +83,7 @@ describe('portable Gradflow models', () => {
     const text = await serializeModel(model);
     const file = JSON.parse(text);
     expect(file).toMatchObject({
-      format: 'gradflow.model', version: 1, encoding: 'base64-f32le', inputDim: 2,
+      format: 'eidovel.model', version: 1, encoding: 'base64-f32le', inputDim: 2,
       featureNames: data.featureNames, classNames: data.classes, layers: model.layers, compile: model.compile,
     });
     expect(file.weights.map((w: { name: string }) => w.name)).toEqual([
@@ -149,8 +165,8 @@ describe('standalone weights', () => {
     await expect(restoreWeights(other, weights)).rejects.toThrow(/activations/);
     await expect(restoreWeights(newModel(), weights)).rejects.toThrow(/Compile/);
     await expect(serializeModel(other, 'save')).rejects.toMatchObject({ blockId: 'save' });
-    await expect(restoreModel(weights)).rejects.toThrow(/gradflow.model/);
-    await expect(restoreWeights(other, await serializeModel(model))).rejects.toThrow(/gradflow.weights/);
+    await expect(restoreModel(weights)).rejects.toThrow(/eidovel.model/);
+    await expect(restoreWeights(other, await serializeModel(model))).rejects.toThrow(/eidovel.weights/);
     const file = JSON.parse(weights);
     file.classNames.reverse();
     await expect(restoreWeights(model, JSON.stringify(file))).rejects.toThrow(/Class names/);
@@ -212,7 +228,7 @@ describe('model file validation', () => {
     for (const change of changes) {
       const file = JSON.parse(valid);
       change(file);
-      await expect(restoreModel(JSON.stringify(file), 'load')).rejects.toMatchObject({ name: 'GradflowError', blockId: 'load' });
+      await expect(restoreModel(JSON.stringify(file), 'load')).rejects.toMatchObject({ name: 'EidovelError', blockId: 'load' });
     }
     await expect(restoreModel('{')).rejects.toThrow(/JSON/);
     await expect(restoreModel('[[[[[0]]]]]')).rejects.toThrow(/deeply/);

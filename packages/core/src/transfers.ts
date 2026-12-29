@@ -1,7 +1,7 @@
 import type { LayersModel } from '@tensorflow/tfjs-layers';
 import { installModelWeights, weightSlots } from './engine';
 import { validateFrozen } from './freeze';
-import { GradflowError, type Model } from './ir';
+import { EidovelError, type Model } from './ir';
 import type { PositionGrid } from './spatialLayers';
 
 export interface TransferSlot {
@@ -25,7 +25,7 @@ export interface TransferReport {
 
 function slotsOf(model: Model) {
   if (!model.native || model.status !== 'trained' || !model.compile) {
-    throw new GradflowError('Train, load or initialize each model before comparing weights.');
+    throw new EidovelError('Train, load or initialize each model before comparing weights.');
   }
   return weightSlots(model.native as LayersModel);
 }
@@ -114,9 +114,9 @@ export function inspectTransfer(source: Model, target: Model, overlap = false): 
 /** Commit a fresh network only after preparing all tensors. Preserve target-only
  * values and locks. Optimizer state and epoch metrics belong to the old weights. */
 export function transferWeights(source: Model, target: Model, overlap = false): TransferReport {
-  if (source === target || source.native === target.native) throw new GradflowError('Choose a separate source model.');
+  if (source === target || source.native === target.native) throw new EidovelError('Choose a separate source model.');
   const { report, available, current } = plan(source, target, overlap);
-  if (!report.copied) throw new GradflowError('No matching unfrozen parameters to copy.');
+  if (!report.copied) throw new EidovelError('No matching unfrozen parameters to copy.');
   const weights = report.slots.map(({ layer, name, shape, sourceLayer, sourceShape, copied }, i) => {
     const original = current[i].variable.read().dataSync();
     const values = Float32Array.from(original);
@@ -133,7 +133,7 @@ export function transferWeights(source: Model, target: Model, overlap = false): 
       }
       for (const j of target.frozen?.[i] ?? []) values[j] = original[j];
     }
-    if (!values.every(Number.isFinite)) throw new GradflowError('Use finite parameter values in both models.');
+    if (!values.every(Number.isFinite)) throw new EidovelError('Use finite parameter values in both models.');
     return { layer, name, shape, values };
   });
   installModelWeights(target, weights);

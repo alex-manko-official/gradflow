@@ -1,11 +1,11 @@
-import { GradflowError, isTensor, type Model, type Tensor, type Value } from './ir';
+import { EidovelError, isTensor, type Model, type Tensor, type Value } from './ir';
 import { checkedSize, createTensor } from './tensor';
 
 export function sequenceBatch(type: string, value: Value, size: number, id?: string): Tensor {
-  const fail = (message: string): never => { throw new GradflowError(message, { blockId: id }); };
+  const fail = (message: string): never => { throw new EidovelError(message, { blockId: id }); };
   if (!Number.isInteger(size) || size < 0 || size > 65536) fail('Width must be 0 (longest sequence) or up to 65,536.');
-  const mask = type === 'gradflow_sequence_mask';
-  const lengths = type === 'gradflow_sequence_lengths';
+  const mask = type === 'eidovel_sequence_mask';
+  const lengths = type === 'eidovel_sequence_lengths';
   const rows = isTensor(value) && value.shape.length === 1 && mask ? Array.from(value.data) : value;
   if (!Array.isArray(rows) || !rows.length) return fail(mask ? 'Provide a vector of sequence lengths.' : 'Use a list of numeric lists.');
   let width = 0;

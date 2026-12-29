@@ -1,6 +1,6 @@
 import { signRGB as rgb } from './valueColors';
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { type Model, type ModelProbe, type ModelWeight, layerName, connections, weightLinks } from '@gradflow/core';
+import { type Model, type ModelProbe, type ModelWeight, layerName, connections, weightLinks } from '@eidovel/core';
 import { edgeRenderer, type Stroke } from './edgeRenderer';
 
 type Props={model:Model;weights:ModelWeight[];probe:ModelProbe;gradient:boolean;layer:number;slot:number;cell:number;

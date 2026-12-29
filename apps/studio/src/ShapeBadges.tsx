@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type * as Blockly from 'blockly';
-import type { NetworkCheck } from '@gradflow/core';
+import type { NetworkCheck } from '@eidovel/core';
 import { shapeText } from './NetworkCanvas';
 
 /** HTML overlay, independent of Blockly layout and workspace serialization. */

@@ -1,6 +1,6 @@
 import * as tf from '@tensorflow/tfjs-core';
 import type { LayersModel } from '@tensorflow/tfjs-layers';
-import { GradflowError, isDataset, isModel, isReport, isTensor, toNumber,
+import { EidovelError, isDataset, isModel, isReport, isTensor, toNumber,
   type Model, type Report, type Value, type Dataset } from './ir';
 import { batches, type Batches } from './graph';
 import { seededRandom, shuffleDataset } from './datasets';
@@ -54,7 +54,7 @@ export function validationOrder(plan: TrainingPlan, count: number, resume: boole
 
 export function configureTraining(block: AstBlock, input: Input) {
   const { id, type, fields } = block;
-  const fail = (message: string): never => { throw new GradflowError(message, { blockId: id }); };
+  const fail = (message: string): never => { throw new EidovelError(message, { blockId: id }); };
   const model = input('MODEL');
   if (!isModel(model)) return fail('Connect the model you want to train.');
   const plan = model.training ??= {} as TrainingPlan;
@@ -69,7 +69,7 @@ export function configureTraining(block: AstBlock, input: Input) {
     const n = num(name, fallback);
     return Number.isFinite(n) && n >= 0 ? n : fail('Choose a non-negative ' + name.toLowerCase() + '.');
   };
-  if (type === 'gradflow_fit_weight') {
+  if (type === 'eidovel_fit_weight') {
     if (!model.compile) return fail('Compile the model before setting output loss weights.');
     const width = model.graph?.outputs.length ?? 1;
     const index = num('INDEX', 1);
@@ -77,31 +77,31 @@ export function configureTraining(block: AstBlock, input: Input) {
     const lossWeights = model.compile.lossWeights?.slice() ?? Array<number>(width).fill(1);
     lossWeights[index - 1] = nonNegative('WEIGHT', 1);
     model.compile = { ...model.compile, lossWeights };
-  } else if (type === 'gradflow_fit_gradient') {
+  } else if (type === 'eidovel_fit_gradient') {
     const steps = num('ACCUMULATE', 1);
     if (!Number.isSafeInteger(steps) || steps < 1) fail('Accumulate a positive whole number of batches.');
     plan.clipNorm = nonNegative('CLIP', 1);
     plan.accumulate = steps;
-  } else if (type === 'gradflow_fit_smoothing') {
+  } else if (type === 'eidovel_fit_smoothing') {
     const amount = nonNegative('AMOUNT', 0.05);
     if (amount >= 1) fail('Label smoothing needs a fraction from 0 to less than 1.');
     if (model.compile && !(model.compile.headLosses ?? [model.compile.loss]).some(v => v === 'bce' || v === 'crossentropy'))
       fail('Use label smoothing with cross-entropy or binary classification.');
     plan.labelSmoothing = amount;
-  } else if (type === 'gradflow_fit_decay') {
+  } else if (type === 'eidovel_fit_decay') {
     plan.weightDecay = nonNegative('DECAY', 0.01);
-  } else if (type === 'gradflow_fit_warmup') {
+  } else if (type === 'eidovel_fit_warmup') {
     const mode = String(fields?.MODE ?? 'linear');
     if (mode !== 'linear' && mode !== 'cosine') return fail('Choose linear or cosine warmup.');
     disallowCycle(plan, id);
     plan.warmup = {mode, epochs: count('EPOCHS', 3)};
-  } else if (type === 'gradflow_fit_onecycle') {
+  } else if (type === 'eidovel_fit_onecycle') {
     const period = count('PERIOD', 20), percent = num('PERCENT', 30);
     if (period < 3 || !(percent > 0 && percent < 100)) fail('OneCycle needs at least 3 epochs and a peak strictly between 0 and 100 percent.');
     if (plan.warmup || plan.stages) fail('OneCycle already includes warmup and decay. Clear other stages first.');
     delete plan.schedule;
     plan.onecycle = {period, percent};
-  } else if (type === 'gradflow_fit_stage') {
+  } else if (type === 'eidovel_fit_stage') {
     disallowCycle(plan, id);
     const mode = String(fields?.MODE ?? 'cosine');
     if (!['linear','cosine','constant','exponential'].includes(mode)) fail('Choose a supported schedule stage.');
@@ -111,7 +111,7 @@ export function configureTraining(block: AstBlock, input: Input) {
     const stages = plan.stages ??= [];
     stages.push({mode: mode as Stage['mode'], epochs: count('EPOCHS', 5), factor});
     delete plan.schedule;
-  } else if (type === 'gradflow_fit_group' || type === 'gradflow_fit_group_decay') {
+  } else if (type === 'eidovel_fit_group' || type === 'eidovel_fit_group_decay') {
     const first = num('FIRST', 1), last = num('LAST', 1);
     const count = model.layers.length;
     if (!Number.isInteger(first) || !Number.isInteger(last) || first < 1 || first > last || last > count) {
@@ -120,7 +120,7 @@ export function configureTraining(block: AstBlock, input: Input) {
     const links = weightLinks(model);
     const selected = new Set<number>();
     for (let i = first - 1; i < last; i++) selected.add(links?.[i] ?? i);
-    if (type === 'gradflow_fit_group_decay') {
+    if (type === 'eidovel_fit_group_decay') {
       const decay = nonNegative('DECAY', 0);
       const groups = plan.layerDecay ?? Array<number | null>(count).fill(null);
       plan.layerDecay = groups.map((v, i) => selected.has(links?.[i] ?? i) ? decay : v);
@@ -129,28 +129,28 @@ export function configureTraining(block: AstBlock, input: Input) {
       const rates = plan.layerRates ?? Array<number>(count).fill(1);
       plan.layerRates = rates.map((v, i) => selected.has(links?.[i] ?? i) ? scale : v);
     }
-  } else if (type === 'gradflow_fit_validation') {
+  } else if (type === 'eidovel_fit_validation') {
     const percent = num('PERCENT', 20);
     if (percent <= 0 || percent >= 100) fail('Choose a validation percentage between 0 and 100.');
     plan.validation = percent / 100;
-  } else if (type === 'gradflow_fit_holdout') {
+  } else if (type === 'eidovel_fit_holdout') {
     plan.validation = { x: batches(input('X'), id), y: batches(input('Y'), id) };
-  } else if (type === 'gradflow_fit_stopping') {
+  } else if (type === 'eidovel_fit_stopping') {
     const delta = num('DELTA', 0.001);
     if (delta < 0) fail('Minimum improvement cannot be negative.');
     plan.stopping = { monitor, patience: count('PATIENCE', 10), delta, restore: String(fields?.RESTORE ?? true).toUpperCase() === 'TRUE' };
-  } else if (type === 'gradflow_fit_checkpoint') {
+  } else if (type === 'eidovel_fit_checkpoint') {
     const name = checkFileName(input('FILE', 'best_model'), id);
     if (!name) fail('Name the best model file.');
     plan.checkpoint = { name, monitor };
-  } else if (type === 'gradflow_fit_reset') {
+  } else if (type === 'eidovel_fit_reset') {
     model.training = undefined;
     if (model.compile?.lossWeights) {
       const { lossWeights, ...compile } = model.compile;
       model.compile = compile;
     }
   } else {
-    const kind = type.slice('gradflow_fit_'.length) as Schedule['kind'];
+    const kind = type.slice('eidovel_fit_'.length) as Schedule['kind'];
     if (!['step', 'exponential', 'plateau', 'cosine'].includes(kind)) fail('Unknown learning rate schedule.');
     const factor = num('FACTOR', 0.5), minimum = num('MINIMUM', 0);
     if (factor <= 0 || factor > 1 || minimum < 0) fail('Use a factor above 0 and at most 1, and a non-negative minimum rate.');
@@ -161,7 +161,7 @@ export function configureTraining(block: AstBlock, input: Input) {
 }
 
 function disallowCycle(plan: TrainingPlan, id: string) {
-  if (plan.onecycle) throw new GradflowError('OneCycle is already a complete schedule. Clear it before adding stages.', {blockId:id});
+  if (plan.onecycle) throw new EidovelError('OneCycle is already a complete schedule. Clear it before adding stages.', {blockId:id});
 }
 
 /** Epochs are zero-based, including on Resume. The compile rate is the peak for
@@ -206,7 +206,7 @@ export function scheduledRate(plan: TrainingPlan, initial: number, epoch: number
 /** Keep test rows completely separate from validation and fitting. */
 export function splitThree(ds: Dataset, validation: number, test: number, id?: string, random = Math.random) {
   if (validation <= 0 || test <= 0 || validation + test >= 100 || ds.features.length < 3) {
-    throw new GradflowError('Use positive validation and test percentages totaling less than 100, with at least three rows.', { blockId: id });
+    throw new EidovelError('Use positive validation and test percentages totaling less than 100, with at least three rows.', { blockId: id });
   }
   // Reserve one randomly chosen sample per class for training even for tiny datasets.
   const data = shuffleDataset(ds, random);
@@ -220,7 +220,7 @@ export function splitThree(ds: Dataset, validation: number, test: number, id?: s
   const v = Math.max(1, Math.round(n * validation / 100));
   const t = Math.max(1, Math.round(n * test / 100));
   if (t + v > remaining.length || t + v >= n) {
-    throw new GradflowError('Too few training rows. Reduce the validation or test percentage.', { blockId: id });
+    throw new EidovelError('Too few training rows. Reduce the validation or test percentage.', { blockId: id });
   }
   const take = (rows: number[]): Dataset => ({
     ...ds, features: rows.map(i => data.features[i].slice()), labels: rows.map(i => data.labels[i]),
@@ -231,14 +231,14 @@ export function splitThree(ds: Dataset, validation: number, test: number, id?: s
 
 export function trainingValue(block: AstBlock, input: Input, last?: Report, random = Math.random): Value {
   const { id, type } = block;
-  if (type === 'gradflow_mask_numeric') {
+  if (type === 'eidovel_mask_numeric') {
     const targets = input('TARGETS'), mask = input('MASK');
     if (!isTensor(targets) || !isTensor(mask) || !mask.shape.length || !mask.data.length ||
       mask.shape.some((size, i) => size !== targets.shape[i])) {
-      throw new GradflowError('Use a numeric target mask with the same leading axes, e.g. [batch, patches] for [batch, patches, pixels].', { blockId: id });
+      throw new EidovelError('Use a numeric target mask with the same leading axes, e.g. [batch, patches] for [batch, patches, pixels].', { blockId: id });
     }
     if (!mask.data.every(n => n === 0 || n === 1)) {
-      throw new GradflowError('Use 1 to count the error and 0 to ignore it.', { blockId: id });
+      throw new EidovelError('Use 1 to count the error and 0 to ignore it.', { blockId: id });
     }
     const lossMask = new Uint8Array(targets.data.length);
     const stride = lossMask.length / mask.data.length;
@@ -246,34 +246,34 @@ export function trainingValue(block: AstBlock, input: Input, last?: Report, rand
     if (targets.lossMask) lossMask.forEach((v, i) => { lossMask[i] = v * targets.lossMask![i]; });
     return { ...targets, lossMask };
   }
-  if (type === 'gradflow_mask_targets') {
+  if (type === 'eidovel_mask_targets') {
     const targets = input('TARGETS'), mask = input('MASK');
     if (!isTensor(targets) || !isTensor(mask) || targets.shape.join() !== mask.shape.join()) {
-      throw new GradflowError('Use target and mask tensors with matching shapes.', { blockId: id });
+      throw new EidovelError('Use target and mask tensors with matching shapes.', { blockId: id });
     }
     if (!mask.data.every(n => n === 0 || n === 1)) {
-      throw new GradflowError('Use 1 to keep a target and 0 to ignore it.', { blockId: id });
+      throw new EidovelError('Use 1 to keep a target and 0 to ignore it.', { blockId: id });
     }
     const data = targets.data.slice();
     for (let i = 0; i < data.length; i++) if (!mask.data[i]) data[i] = -1;
     return { ...targets, data };
   }
-  if (type === 'gradflow_three_way') {
+  if (type === 'eidovel_three_way') {
     const ds = input('DATASET');
-    if (!isDataset(ds)) throw new GradflowError('Connect a dataset to split.', { blockId: id });
+    if (!isDataset(ds)) throw new EidovelError('Connect a dataset to split.', { blockId: id });
     return splitThree(ds, toNumber(input('VALIDATION', 15), id), toNumber(input('TEST', 15), id), id, random);
   }
   const report = input('REPORT', last ?? null);
-  if (!isReport(report)) throw new GradflowError('Train a model to get its history.', { blockId: id });
+  if (!isReport(report)) throw new EidovelError('Train a model to get its history.', { blockId: id });
   const metric = String(block.fields?.METRIC ?? 'loss');
-  if (type === 'gradflow_best_epoch') return report.bestEpoch ?? report.epochs;
+  if (type === 'eidovel_best_epoch') return report.bestEpoch ?? report.epochs;
   const data = metric === 'val_loss' ? report.validationLosses : metric === 'val_acc' ? report.validationAccs
     : metric === 'lr' ? report.learningRates : metric === 'acc' ? report.accs : report.losses;
   if (!data?.length || !data.every(Number.isFinite)) {
-    throw new GradflowError('This metric was not recorded.', { blockId: id,
+    throw new EidovelError('This metric was not recorded.', { blockId: id,
       hint: 'Use validation data for validation metrics. Accuracy needs classification.' });
   }
-  return type === 'gradflow_final_metric' ? data.at(-1)! : data.slice();
+  return type === 'eidovel_final_metric' ? data.at(-1)! : data.slice();
 }
 
 export interface EpochInfo {
@@ -333,7 +333,7 @@ export async function fitNetwork(
   let best: number | undefined, patienceBest: number | undefined, saved: number | undefined, plateauBest: number | undefined;
   let bestWeights: tf.Tensor[] = [];
   let bestOptimizer: OptimizerState | undefined;
-  const fail = (message: string): never => { throw new GradflowError(message, { blockId: opts.blockId }); };
+  const fail = (message: string): never => { throw new EidovelError(message, { blockId: opts.blockId }); };
   if (start + epochs > MAX_HISTORY_EPOCHS) fail('Training history is limited to 100,000 epochs.');
   if (checkpoint && !opts.onCheckpoint) fail('Saving a checkpoint needs a file destination.');
   const monitored = stopping?.monitor ?? checkpoint?.monitor ?? (hasValidation ? 'val_loss' : 'loss');

@@ -146,7 +146,7 @@ export function writeNetwork(state:WorkspaceState,plan:NetworkPlan):WorkspaceSta
   try { next = structuredClone(state); }
   catch { throw new Error('Cannot safely copy this program. Edit it in Blocks.'); }
   const tops=(next.blocks ??= {languageVersion:0}).blocks ??= [];
-  let start=tops.find(b=>b.type==='gradflow_when_clicked');
+  let start=tops.find(b=>b.type==='eidovel_when_clicked');
   if (!start) {
     if (plan.kind!=='fresh') throw new Error('This program no longer contains the network.');
     start={...makeOp('when_clicked',diagramId()),...{x:36,y:32}};

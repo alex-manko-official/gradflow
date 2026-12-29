@@ -3,7 +3,7 @@ import { basePlan, blockScalar, makeOp, setArg, shapeBlock, type NetworkNode, ty
 import { weightLinks } from './components';
 import type { FormulaCode } from './formula';
 import type { AstBlock } from './interpreter';
-import { ACTIVATIONS, GradflowError, isLayerSpec, type LayerSpec, type Model } from './ir';
+import { ACTIVATIONS, EidovelError, isLayerSpec, type LayerSpec, type Model } from './ir';
 import { connections } from './nativeNetwork';
 import { checkNetwork } from './networkCheck';
 import { diagramId, makeNode } from './networkEdit';
@@ -25,7 +25,7 @@ function formulaBlock(code: FormulaCode) {
 function layerNode(layer: Exclude<LayerSpec, { type: 'dense' }>, parents: string[]): NetworkNode {
   const spec = isAdvancedLayer(layer) ? parseAdvancedLayer(layer) : layer;
   if (spec.type === 'activation' && !Object.hasOwn(ACTIVATIONS, spec.name)) {
-    throw new GradflowError('This activation has no editable block.');
+    throw new EidovelError('This activation has no editable block.');
   }
   const type = spec.type === 'activation' ? spec.name :
     spec.type === 'merge' ? (spec.op === 'concat' ? 'graph_concat' : 'graph_merge') : spec.type;
@@ -39,14 +39,14 @@ function layerNode(layer: Exclude<LayerSpec, { type: 'dense' }>, parents: string
     const raw = data[key.toLowerCase()];
     const value = Array.isArray(raw) ? raw.join(', ') : raw;
     if (typeof value !== 'number' && typeof value !== 'string') {
-      throw new GradflowError('Cannot copy the ' + key + ' setting of ' + type + '.');
+      throw new EidovelError('Cannot copy the ' + key + ' setting of ' + type + '.');
     }
     node.op = setArg(node.op, key, blockScalar(value, diagramId()));
   }
   for (const key of Object.keys(fields ?? {})) {
     const value = key === 'RETURN' ? (data.returnSequences ? 'sequence' : 'last') : data[key.toLowerCase()];
     if (typeof value !== 'boolean' && typeof value !== 'string') {
-      throw new GradflowError('Cannot copy the ' + key + ' field of ' + type + '.');
+      throw new EidovelError('Cannot copy the ' + key + ' field of ' + type + '.');
     }
     fields![key] = value;
   }
@@ -57,12 +57,12 @@ function layerNode(layer: Exclude<LayerSpec, { type: 'dense' }>, parents: string
 /** A new architecture declaration, with no imported optimizer, training code or fitted values.
  * Inputs, fan-out and output order are taken from the concrete model that ran. */
 export function editableSnapshot(model: Model): NetworkPlan {
-  if (!model.layers.length) throw new GradflowError('Run a network with at least one layer before making a copy.');
+  if (!model.layers.length) throw new EidovelError('Run a network with at least one layer before making a copy.');
   if (!model.graph && !model.inputShape?.length && !model.inputDim) {
-    throw new GradflowError('The input shape is unknown. Run the model on a batch before making a copy.');
+    throw new EidovelError('The input shape is unknown. Run the model on a batch before making a copy.');
   }
   if (weightLinks(model)?.some((owner, i) => owner != null && owner !== i)) {
-    throw new GradflowError('This model reuses shared weights. Edit the original module in Blocks to keep those connections.');
+    throw new EidovelError('This model reuses shared weights. Edit the original module in Blocks to keep those connections.');
   }
   const graph = connections(model);
   const plan = basePlan({}, diagramId(), 'Editable copy');
@@ -75,11 +75,11 @@ export function editableSnapshot(model: Model): NetworkPlan {
   const outputs: string[] = [];
   const ref = (n: number) => {
     const id = n < 0 ? inputs[-n - 1] : outputs[n];
-    if (!id) throw new GradflowError('The executed model has an unresolved connection.');
+    if (!id) throw new EidovelError('The executed model has an unresolved connection.');
     return id;
   };
   model.layers.forEach((spec, i) => {
-    if (!isLayerSpec(spec)) throw new GradflowError('Layer ' + (i + 1) + ' has no editable block.');
+    if (!isLayerSpec(spec)) throw new EidovelError('Layer ' + (i + 1) + ' has no editable block.');
     const parents = graph.parents[i].map(ref);
     let node: NetworkNode;
     if (spec.type === 'dense') {
@@ -88,7 +88,7 @@ export function editableSnapshot(model: Model): NetworkPlan {
       const units = !automatic ? spec.units : model.compile?.loss === 'crossentropy'
         ? model.headClasses?.[0]?.length || model.classNames?.length : 1;
       if (!units || (automatic && !model.compile)) {
-        throw new GradflowError('Run the legacy Dense model first to determine its output width.');
+        throw new EidovelError('Run the legacy Dense model first to determine its output width.');
       }
       node = layerNode({ type: 'linear', units }, parents);
       if (!automatic && spec.activation !== 'linear') {
@@ -101,6 +101,6 @@ export function editableSnapshot(model: Model): NetworkPlan {
   });
   plan.outputs = graph.outputs.map(ref);
   const report = checkNetwork(plan);
-  if (report.problems.length) throw new GradflowError(report.problems[0].message);
+  if (report.problems.length) throw new EidovelError(report.problems[0].message);
   return plan;
 }

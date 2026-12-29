@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
-import { inputNode, opKey, ports, type NetworkCheck, type NetworkPlan, type NetworkNode } from '@gradflow/core';
+import { inputNode, opKey, ports, type NetworkCheck, type NetworkPlan, type NetworkNode } from '@eidovel/core';
 
 type Point = {x:number; y:number};
 const W=206, H=78, stride=118, left=44;
@@ -126,7 +126,7 @@ export function NetworkCanvas({plan,check,selected,marked,mark,layout,suggest,se
   };
   const inlet=(count:number,i:number)=>W*(i+1)/(count+1);
   const drop=(e:React.DragEvent,at?:string)=>{
-    const transfer=e.dataTransfer.getData('application/gradflow-layer');
+    const transfer=e.dataTransfer.getData('application/eidovel-layer');
     if (!transfer || disabled) return;
     e.preventDefault();e.stopPropagation();
     const [type,component]=JSON.parse(transfer);

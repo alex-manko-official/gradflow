@@ -1,12 +1,12 @@
 import type { AstBlock } from './interpreter';
-import { GradflowError, isDictionary, isNode, toNumber, type GraphNode, type LayerSpec, type Value } from './ir';
+import { EidovelError, isDictionary, isNode, toNumber, type GraphNode, type LayerSpec, type Value } from './ir';
 import { inferLayer } from './graph';
 import { checkedSize } from './tensor';
 
 export function moduleDefinitions(top: AstBlock[]) {
   const definitions = new Map<string, AstBlock>();
   for (const def of top) {
-    if (def.type !== 'gradflow_module_define') continue;
+    if (def.type !== 'eidovel_module_define') continue;
     const name = String(def.fields?.NAME ?? '').trim();
     if (!name) fail(def, 'Give your module a name.');
     if (definitions.has(name)) fail(def, 'Two modules are named "' + name + '". Rename one.');
@@ -16,7 +16,7 @@ export function moduleDefinitions(top: AstBlock[]) {
 }
 
 function fail(block: AstBlock, message: string): never {
-  throw new GradflowError(message, { blockId: block.id });
+  throw new EidovelError(message, { blockId: block.id });
 }
 
 type Input = (name: string, fallback?: Value) => Value;
@@ -78,17 +78,17 @@ export class ModuleRuntime {
 
   value(block: AstBlock, input: Input, evaluate: Evaluate): Value {
     const current = this.stack.at(-1);
-    if (block.type === 'gradflow_module_width') {
+    if (block.type === 'eidovel_module_width') {
       return current?.width ?? fail(block, 'Use module width inside a module definition.');
     }
-    if (block.type === 'gradflow_module_setting') {
+    if (block.type === 'eidovel_module_setting') {
       if (!current) return fail(block, 'Use a module setting inside a module definition.');
       const key = String(block.fields?.KEY ?? '').trim();
       if (!key) return fail(block, 'Give this module setting a name.');
       return current.settings.get(key) ?? toNumber(input('DEFAULT', 1), block.id, 'the default for ' + key);
     }
-    if (block.type === 'gradflow_module_port' || block.type === 'gradflow_module_output') {
-      const list = block.type === 'gradflow_module_output' ? nodes(input('SOURCE'), block) : current?.ports;
+    if (block.type === 'eidovel_module_port' || block.type === 'eidovel_module_output') {
+      const list = block.type === 'eidovel_module_output' ? nodes(input('SOURCE'), block) : current?.ports;
       if (!list) return fail(block, 'Use module input inside a module definition.');
       return list[count(Number(block.fields?.INDEX ?? 1), 'the port number', list.length, block) - 1];
     }
@@ -114,7 +114,7 @@ export class ModuleRuntime {
         settings.set(key, toNumber(value, block.id, 'the setting ' + key));
       }
     }
-    const scan = block.type === 'gradflow_module_scan';
+    const scan = block.type === 'eidovel_module_scan';
     const group = block.fields?.WEIGHTS === 'shared' ? 'named:' + name : !scan ? undefined
       : current?.group ? current.group + '/scan:' + ++current.nested : 'scan:' + ++this.serial;
     const invoke = (ports: GraphNode[], step?: number) => {
@@ -140,7 +140,7 @@ export class ModuleRuntime {
       }
       return this.scan(block, input, source[0], width, ins - 1, invoke);
     }
-    const times = block.type === 'gradflow_module_repeat'
+    const times = block.type === 'eidovel_module_repeat'
       ? count(toNumber(input('TIMES', 2), block.id), 'the repeat count', 256, block) : 1;
     let result = source;
     for (let i = 0; i < times; i++) result = invoke(result);

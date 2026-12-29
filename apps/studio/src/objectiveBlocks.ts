@@ -4,7 +4,7 @@ import type { CategoryDef } from './blocks';
 const colour = '#A7476D';
 const socket = (name: string, check = 'Number') => ({ type: 'input_value', name, check });
 const option = (type: string, message0: string, args: string[], tooltip: string) => ({
-  type: 'gradflow_fit_' + type, colour, message0, args0: [socket('MODEL', 'Model'), ...args.map(name => socket(name))],
+  type: 'eidovel_fit_' + type, colour, message0, args0: [socket('MODEL', 'Model'), ...args.map(name => socket(name))],
   previousStatement: null, nextStatement: null, tooltip,
 });
 
@@ -16,7 +16,7 @@ const ramp = (stage: boolean) => ({
 
 const definitions = [
   {
-    type: 'gradflow_mask_numeric', colour, message0: 'numeric targets %1 with mask %2',
+    type: 'eidovel_mask_numeric', colour, message0: 'numeric targets %1 with mask %2',
     args0: [socket('TARGETS', 'Tensor'), socket('MASK', 'Tensor')], output: 'Tensor',
     tooltip: 'MSE or MAE over selected values. Use 1 to count, 0 to ignore. A [batch, patches] mask covers all features of each patch.',
   },
@@ -41,7 +41,7 @@ const definitions = [
   option('weight', 'for %1 multiply loss of output %2 by %3', ['INDEX', 'WEIGHT'],
     'Use after compile. The total loss is the sum of weighted output losses. Use 0 to disable an output.'),
   {
-    type: 'gradflow_mask_targets', colour, message0: 'targets %1 with mask %2',
+    type: 'eidovel_mask_targets', colour, message0: 'targets %1 with mask %2',
     args0: [socket('TARGETS', 'Tensor'), socket('MASK', 'Tensor')], output: 'Tensor',
     tooltip: 'Use matching shapes. Keep class IDs where the mask is 1. Ignore positions marked 0 in classification loss and accuracy.',
   },

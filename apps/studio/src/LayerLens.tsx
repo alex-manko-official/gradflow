@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ACTIVATIONS, runFormula, type Tensor } from '@gradflow/core';
+import { ACTIVATIONS, runFormula, type Tensor } from '@eidovel/core';
 import * as tf from '@tensorflow/tfjs-core';
 import { Heat, Measure, Slider, bounds, fmt, percentage, slot, useIndex, type LensProps } from './lensShared';
 import { AttentionLens, EmbeddingLens, RecurrentLens } from './lensSequence';

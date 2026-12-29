@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect } from 'react';
 import { type ModelWeight, type ModelProbe, type WeightFrame, type WeightTrace, type Tensor, type Model,
   type ProbeWeight, type LayerSpec, weightLinks, probeModel, previewFrame, disposeModel, saveFrame,
   imageGrid, visionLabels, tokenLabels,
-  connections, layerName, createTensor, setFrozen, checkedSize, sequenceLayer } from '@gradflow/core';
+  connections, layerName, createTensor, setFrozen, checkedSize, sequenceLayer } from '@eidovel/core';
 import type { LabMode } from './NetworkWorkbench';
 import NeuronMap from './NeuronMap';
 import ParameterGrid from './ParameterGrid';

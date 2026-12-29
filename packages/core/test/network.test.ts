@@ -35,17 +35,17 @@ function read(values: Record<string, Value>) {
 
 function stack(layers: LayerSpec[], loss: LossName, optimizer: OptimizerName = 'adam') {
   const values = Object.fromEntries(layers.map((layer, i) => ['LAYER' + i, layer]));
-  const model = newNetworkValue({ id: 'net', type: 'gradflow_sequential', fields: { COUNT: layers.length } }, read(values));
-  const opt = newNetworkValue({ id: 'opt', type: 'gradflow_optimizer_' + optimizer }, read({ LR: 0.02 }));
-  const objective = newNetworkValue({ id: 'loss', type: 'gradflow_loss_' + loss }, read({}));
-  const compiled = compileNetwork({ id: 'compile', type: 'gradflow_compile_network' }, read({ MODEL: model, OPTIMIZER: opt, LOSS: objective }));
+  const model = newNetworkValue({ id: 'net', type: 'eidovel_sequential', fields: { COUNT: layers.length } }, read(values));
+  const opt = newNetworkValue({ id: 'opt', type: 'eidovel_optimizer_' + optimizer }, read({ LR: 0.02 }));
+  const objective = newNetworkValue({ id: 'loss', type: 'eidovel_loss_' + loss }, read({}));
+  const compiled = compileNetwork({ id: 'compile', type: 'eidovel_compile_network' }, read({ MODEL: model, OPTIMIZER: opt, LOSS: objective }));
   models.add(compiled);
   return compiled;
 }
 
 describe('explicit layers', () => {
   it.each(Object.keys(ACTIVATIONS))('trains through %s as a standalone activation', async name => {
-    const activation = newNetworkValue({ id: 'act', type: 'gradflow_' + name }, read({}));
+    const activation = newNetworkValue({ id: 'act', type: 'eidovel_' + name }, read({}));
     const model = stack([linear(4), activation as LayerSpec, linear(2)], 'crossentropy');
     const report = await trainModel(model, x, y, opts);
     expect(report.losses.every(Number.isFinite)).toBe(true);
@@ -72,7 +72,7 @@ describe('explicit layers', () => {
     expect(model.layers).toEqual([linear(3)]);
     expect(() => stack([linear(3)], 'mse')).toThrow(/needs 1/);
     expect(() => stack([linear(2), { type: 'activation', name: 'sigmoid' }], 'crossentropy')).toThrow(/softmax/);
-    expect(() => newNetworkValue({ id: 's', type: 'gradflow_sequential' }, read({ LAYER0: linear(2) }))).toThrow(/slot 2/);
+    expect(() => newNetworkValue({ id: 's', type: 'eidovel_sequential' }, read({ LAYER0: linear(2) }))).toThrow(/slot 2/);
     await expect(trainModel(stack([reshapeLayer([2, 2]), linear(2)], 'crossentropy'), x, y, opts)).rejects.toThrow(/preserve 2/);
   });
 
@@ -158,27 +158,27 @@ describe('objectives and inference', () => {
 it('emits PyTorch layers, optimizers and losses with consistent output semantics', () => {
   const literal = (block: AstBlock | null) => String(block?.fields?.NUM ?? 'model');
   const layer = (units: number) => ({
-    block: { type: 'gradflow_linear', inputs: { UNITS: { shadow: { type: 'math_number', fields: { NUM: units } } } } },
+    block: { type: 'eidovel_linear', inputs: { UNITS: { shadow: { type: 'math_number', fields: { NUM: units } } } } },
   });
   const sequence = {
-    type: 'gradflow_sequential', inputs: {
-      LAYER0: layer(8), LAYER1: { block: { type: 'gradflow_leaky_relu' } }, LAYER2: layer(2),
+    type: 'eidovel_sequential', inputs: {
+      LAYER0: layer(8), LAYER1: { block: { type: 'eidovel_leaky_relu' } }, LAYER2: layer(2),
     },
   } as unknown as AstBlock;
   const py = networkExpression(sequence, literal);
   expect(py).toContain('nn.LazyLinear(8)');
   expect(py).toContain('nn.LeakyReLU()');
   expect(py).toContain('nn.Linear(8, 2)');
-  const compile = { type: 'gradflow_compile_network', inputs: {
-    OPTIMIZER: { block: { type: 'gradflow_optimizer_adamw' } },
-    LOSS: { block: { type: 'gradflow_loss_crossentropy' } },
+  const compile = { type: 'eidovel_compile_network', inputs: {
+    OPTIMIZER: { block: { type: 'eidovel_optimizer_adamw' } },
+    LOSS: { block: { type: 'eidovel_loss_crossentropy' } },
   } } as unknown as AstBlock;
   expect(networkCompile(compile, literal)).toEqual([
     'optimizer = optim.AdamW(model.parameters(), lr=0.01, weight_decay=0.01)', 'loss_fn = nn.CrossEntropyLoss()',
   ]);
   expect(networkCompile(compile, literal, 'softmax')[1]).toContain('nn.NLLLoss()');
   const reshape = {
-    type: 'gradflow_reshape', inputs: { SHAPE: { block: { type: 'text', fields: { TEXT: '2 × 4' } } } },
+    type: 'eidovel_reshape', inputs: { SHAPE: { block: { type: 'text', fields: { TEXT: '2 × 4' } } } },
   } as unknown as AstBlock;
   expect(networkExpression(reshape, literal)).toContain('nn.Unflatten(1, tuple([2,4]))');
 });

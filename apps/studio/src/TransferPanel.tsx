@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { disposeModel, inspectTransfer, MODEL_FILE_MAX_BYTES, previewFrame, restoreModel, serializeModel, transferWeights,
-  type Model, type ModelWeight, type ProgramFile, type TransferReport } from '@gradflow/core';
+  type Model, type ModelWeight, type ProgramFile, type TransferReport } from '@eidovel/core';
 import './transfers.css';
 
 type Source = Pick<ProgramFile, 'name' | 'text'>;
@@ -56,7 +56,7 @@ export default function TransferPanel(props: Props) {
   }, [source, overlap, props.weights, props.frozen, props.model]);
   const upload = async (file: File) => {
     try {
-      if (file.size > MODEL_FILE_MAX_BYTES) throw new Error('Choose a Gradflow model up to 32 MiB.');
+      if (file.size > MODEL_FILE_MAX_BYTES) throw new Error('Choose a Eidovel model up to 32 MiB.');
       select({ name: file.name, text: await file.text() });
     } catch (e) { warn((e as Error).message); }
   };
@@ -103,7 +103,7 @@ export default function TransferPanel(props: Props) {
         </table>
       </div>
     </> : !error && <p>{source ? 'Comparing parameters…' :
-      'Choose a .gradflow.model.json file to compare layers by block identity or position, parameter name and shape.'}</p>}
+      'Choose a .eidovel.model.json file to compare layers by block identity or position, parameter name and shape.'}</p>}
     <p>Frozen and unmatched values stay unchanged. Load the new model and use Resume to train with a fresh optimizer and history.</p>
     <div className="lab-buttons">
       <button disabled={saving} onClick={props.close}>Cancel</button>

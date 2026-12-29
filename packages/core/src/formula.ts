@@ -1,5 +1,5 @@
 import * as tf from '@tensorflow/tfjs-core';
-import { GradflowError, type Value } from './ir';
+import { EidovelError, type Value } from './ir';
 
 /** A portable, bounded postfix program. No source strings are evaluated. */
 const variables = ['x', 'pred', 'target', 'weight', 'grad', 'lr', 'state', 'step'] as const;
@@ -19,7 +19,7 @@ const allowed = {
 };
 
 export function parseFormula(raw: unknown, use: FormulaUse, blockId?: string): FormulaCode {
-  const fail = (message: string): never => { throw new GradflowError(message, { blockId }); };
+  const fail = (message: string): never => { throw new EidovelError(message, { blockId }); };
   if (!Array.isArray(raw) || !raw.length || raw.length > 96) return fail('A formula needs 1 to 96 terms and operations.');
   let count = 0;
   for (const token of raw) {
@@ -58,7 +58,7 @@ export function runFormula(code: FormulaCode, args: Partial<Record<Variable, tf.
         stack.push(binary[term as keyof typeof binary](stack.pop()!, right));
       } else {
         const argument = args[term as Variable];
-        if (!argument) throw new GradflowError('Missing argument for the formula.');
+        if (!argument) throw new EidovelError('Missing argument for the formula.');
         stack.push(argument);
       }
     }

@@ -1,4 +1,4 @@
-import { GradflowError } from './ir';
+import { EidovelError } from './ir';
 
 export const dimensionModes = {
   value:'value', add:'+', subtract:'−', multiply:'×', divide:'÷',
@@ -7,7 +7,7 @@ export const dimensionModes = {
 export type DimensionMode = keyof typeof dimensionModes;
 export function calculateSize(mode: string, a:number, b:number, blockId?:string){
   if((mode==='divide'||mode==='floor'||mode==='remainder')&&b===0)
-    throw new GradflowError('Use a nonzero divisor for a size.',{blockId});
+    throw new EidovelError('Use a nonzero divisor for a size.',{blockId});
   let value:number;
   switch(mode){
     case 'value':value=a;break;
@@ -20,9 +20,9 @@ export function calculateSize(mode: string, a:number, b:number, blockId?:string)
     case 'min':value=Math.min(a,b);break;
     case 'max':value=Math.max(a,b);break;
     case 'round':value=Math.round(a);break;
-    default:throw new GradflowError('Choose a size operation.',{blockId});
+    default:throw new EidovelError('Choose a size operation.',{blockId});
   }
   if(!Number.isFinite(value)||Math.abs(value)>Number.MAX_SAFE_INTEGER)
-    throw new GradflowError('Size is outside the supported numeric range.',{blockId});
+    throw new EidovelError('Size is outside the supported numeric range.',{blockId});
   return value;
 }

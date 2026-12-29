@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { imageDataset, loadImagePairs, matchImagePairs, MAX_TENSOR_VALUES,
-  type ImageRequest, type PairRequest, type Tensor, type Value } from '@gradflow/core';
+  type ImageRequest, type PairRequest, type Tensor, type Value } from '@eidovel/core';
 import ImageLibrary from './ImageLibrary';
 import './imagePicker.css';
 

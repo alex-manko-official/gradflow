@@ -9,7 +9,7 @@ import {
 } from '../src/interpreter';
 import { EXAMPLES, xorExample, irisExample, regressionExample, starterExample } from '../src/examples';
 import { workspaceToPython } from '../src/python';
-import { GradflowError } from '../src/ir';
+import { EidovelError } from '../src/ir';
 
 beforeAll(async () => {
   await tf.setBackend('cpu');
@@ -24,7 +24,7 @@ interface Collected {
   prints: string[];
   visuals: ChartSpec[];
   steps: string[];
-  error?: GradflowError;
+  error?: EidovelError;
   finished: boolean;
 }
 
@@ -89,14 +89,14 @@ describe('WorkspaceRunner', () => {
 
   it('reports a friendly error when there is no start block', async () => {
     const res = await run({ blocks: { languageVersion: 0, blocks: [] } } as never);
-    expect(res.error).toBeInstanceOf(GradflowError);
+    expect(res.error).toBeInstanceOf(EidovelError);
     expect(res.error!.message).toMatch(/when ▶ clicked/);
     expect(res.finished).toBe(false);
   });
 
   it('reports a friendly error when the start block has nothing under it', async () => {
     const res = await run(starterExample());
-    expect(res.error).toBeInstanceOf(GradflowError);
+    expect(res.error).toBeInstanceOf(EidovelError);
     expect(res.error!.message).toMatch(/nothing attached/);
   });
 
@@ -106,22 +106,22 @@ describe('WorkspaceRunner', () => {
         languageVersion: 0,
         blocks: [
           {
-            type: 'gradflow_when_clicked',
+            type: 'eidovel_when_clicked',
             id: 'hat',
             next: {
               block: {
-                type: 'gradflow_set',
+                type: 'eidovel_set',
                 id: 'setm',
                 fields: { NAME: 'model' },
-                inputs: { VALUE: { block: { type: 'gradflow_new_model', id: 'nm' } } },
+                inputs: { VALUE: { block: { type: 'eidovel_new_model', id: 'nm' } } },
                 next: {
                   block: {
-                    type: 'gradflow_train',
+                    type: 'eidovel_train',
                     id: 'tr',
                     inputs: {
                       MODEL: { block: { type: 'variables_get', id: 'vm', fields: { VAR: 'model' } } },
-                      X: { block: { type: 'gradflow_features', id: 'f', inputs: { DATASET: { block: { type: 'gradflow_dataset', id: 'd', fields: { DATASET: 'XOR' } } } } } },
-                      Y: { block: { type: 'gradflow_labels', id: 'l', inputs: { DATASET: { block: { type: 'gradflow_dataset', id: 'd2', fields: { DATASET: 'XOR' } } } } } },
+                      X: { block: { type: 'eidovel_features', id: 'f', inputs: { DATASET: { block: { type: 'eidovel_dataset', id: 'd', fields: { DATASET: 'XOR' } } } } } },
+                      Y: { block: { type: 'eidovel_labels', id: 'l', inputs: { DATASET: { block: { type: 'eidovel_dataset', id: 'd2', fields: { DATASET: 'XOR' } } } } } },
                       EPOCHS: { shadow: { type: 'math_number', fields: { NUM: 1 } } },
                       BATCH: { shadow: { type: 'math_number', fields: { NUM: 1 } } },
                     },
@@ -134,7 +134,7 @@ describe('WorkspaceRunner', () => {
       },
     };
     const res = await run(state as never);
-    expect(res.error).toBeInstanceOf(GradflowError);
+    expect(res.error).toBeInstanceOf(EidovelError);
     expect(res.error!.message).toMatch(/not compiled/i);
     expect(res.error!.blockId).toBe('tr');
     expect(res.error!.hint).toBeTruthy();
@@ -147,23 +147,23 @@ describe('WorkspaceRunner', () => {
         languageVersion: 0,
         blocks: [
           {
-            type: 'gradflow_when_clicked',
+            type: 'eidovel_when_clicked',
             id: 'hat',
             next: {
               block: {
-                type: 'gradflow_set',
+                type: 'eidovel_set',
                 id: 's',
                 fields: { NAME: 'sum' },
                 inputs: { VALUE: { block: { type: 'math_number', id: 'n0', fields: { NUM: 0 } } } },
                 next: {
                   block: {
-                    type: 'gradflow_repeat',
+                    type: 'eidovel_repeat',
                     id: 'rep',
                     inputs: {
                       TIMES: { block: { type: 'math_number', id: 'n5', fields: { NUM: 5 } } },
                       DO: {
                         block: {
-                          type: 'gradflow_change',
+                          type: 'eidovel_change',
                           id: 'ch',
                           fields: { NAME: 'sum' },
                           inputs: { VALUE: { block: { type: 'math_number', id: 'n3', fields: { NUM: 3 } } } },
@@ -172,7 +172,7 @@ describe('WorkspaceRunner', () => {
                     },
                     next: {
                       block: {
-                        type: 'gradflow_show',
+                        type: 'eidovel_show',
                         id: 'sh',
                         inputs: {
                           VALUE: {

@@ -46,6 +46,10 @@ describe('portable history archive', () => {
     expect(copy.targets).toEqual(trace.targets);
     expect(copy.current).toBe(copy.frames.at(-1));
     expect(packTimeline(copy)).toBe(text);
+    const legacy = JSON.parse(text);
+    legacy.format = 'gradflow.history';
+    legacy.checkpoint = legacy.checkpoint.replace('eidovel.model', 'gradflow.model');
+    expect((await unpackTimeline(JSON.stringify(legacy))).frames).toEqual(trace.frames);
     const m = await restoreModel(await saveFrame(copy,copy.current!,copy.current!.weights,copy.model.frozen));
     try {
       const report = await trainModel(m,inputs,targets,{epochs:1,batchSize:3,resume:true});

@@ -27,7 +27,7 @@ describe('segmentation files', () => {
     expect(Array.from(x.data)).toEqual([0, 0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1]);
     expect(Array.from(y.data)).toEqual([0, 0, 1, 1, 1, 1, -1, -1, 1, 1, 0, 0, 0, 0, 1, 1]);
     expect(y.classNames).toHaveLength(2);
-    const errors = workshopValue({ type: 'gradflow_pixel_map', id: 'errors', fields: { MODE: 'errors' } },
+    const errors = workshopValue({ type: 'eidovel_pixel_map', id: 'errors', fields: { MODE: 'errors' } },
       (key, fallback) => key === 'DATA' ? x : key === 'LABELS' ? y : fallback) as Tensor;
     expect(errors.data.every(v => v === 0)).toBe(true);
   });
@@ -59,14 +59,14 @@ describe('segmentation files', () => {
 
   it('routes through the image host and fits a pixel classifier on the two extracted tensors', async () => {
     const baseline = tf.memory().numTensors;
-    const block = { type: 'gradflow_image_pairs', id: 'data' };
+    const block = { type: 'eidovel_image_pairs', id: 'data' };
     const pairs = await evalImageBlock(block, name => name === 'WIDTH' ? 4 : 2, {
       onImages: async request => {
         expect(request).toEqual(opts);
         return loadImagePairs(opts, [a, b], [second, first], read);
       },
     });
-    const data = (MODE: string) => evalImageBlock({ type: 'gradflow_image_pair_data', id: MODE, fields: { MODE } },
+    const data = (MODE: string) => evalImageBlock({ type: 'eidovel_image_pair_data', id: MODE, fields: { MODE } },
       () => pairs, {}) as Tensor;
     const x = data('images'), y = data('masks');
     expect(imagePython(block, () => '')).toContain('nearest');
