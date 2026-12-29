@@ -31,6 +31,7 @@ export * from './probe';
 export * from './freeze';
 export * from './spatialLayers';
 export * from './mathLayers';
+export * from './transformations';
 export * from './workshop';
 export * from './moduleFile';
 export * from './modulePlan';

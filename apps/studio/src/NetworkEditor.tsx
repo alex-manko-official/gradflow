@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import ModuleProperties from './ModuleProperties';
 import ModuleLibrary, { ModuleTest } from './ModuleLibrary';
 import type { StudioFile } from './fileLibrary';
-import { mathLabels, spatialLabels, editableSnapshot, extractModule, expandModule, modulePlan, updateModule,
+import { transforms, isTransformType, mathLabels, spatialLabels, editableSnapshot, extractModule, expandModule, modulePlan, updateModule,
   selectionPorts, sampleDefinition, portRole, literal, type WeightTimeline, type ProgramFile, ACTIVATIONS, autoSource, blockScalar, child, checkNetwork, copyExpression, diagramId, inputNode,
   insertNode, makeNode, makeOp, nodeName, observedNetwork, opKey, ports, removeNode, setArg, starterNetwork, writeNetwork,
   type NetworkPlan, type NetworkNode, type WorkspaceState, type ChartSpec } from '@gradflow/core';
@@ -20,6 +20,7 @@ const sections: [string,Record<string,string>][]=[
 ];
 
 const args:Record<string,string>={
+  COUNT:'Count',INDEX:'Index',MIN:'Minimum',MAX:'Maximum',POWER:'Power',
   HEIGHT:'Height',SCALE:'Scale',GROUPS:'Groups',DILATION:'Dilation',AMOUNT:'Border',MULTIPLIER:'Multiplier',
   ORDER:'Axis order',VALUE:'Constant',SEED:'Seed',START:'Start',FACTOR:'Factor',TIMES:'Repeats',
   UNITS:'Units',SHAPE:'Sample shape',WIDTH:'Width',AXIS:'Axis',RATE:'Dropout rate',FILTERS:'Filters',
@@ -29,6 +30,9 @@ const fieldOptions:Record<string,string[]>={
   METHOD:['nearest','bilinear'],INIT:['xavier','he','zeros','ones','constant','uniform','normal'],
   OP:['add','subtract','average','multiply'],PADDING:['valid','same'],RETURN:['last','sequence'],WEIGHTS:['own','shared'],
 };
+function transformFields(key:string):Record<string,readonly string[]>{
+  return isTransformType(key)?transforms[key].fields:{};
+}
 interface Props {
   state:WorkspaceState;
   timeline:WeightTimeline;
@@ -353,7 +357,7 @@ export default function NetworkEditor({state,timeline,put,plans,snapshots,busy,o
         </p>}
         {ports(node).map((text,i)=>pinSelector(node,i,text))}
         {Object.keys(args).map(k=>argument(node,k))}
-        {Object.entries(fieldOptions).map(([field,options])=>node.op.fields?.[field]!==undefined&&<label key={field}>
+        {Object.entries({...fieldOptions,...transformFields(opKey(node))}).map(([field,options])=>node.op.fields?.[field]!==undefined&&<label key={field}>
           {field.toLowerCase()}
           <select value={String(node.op.fields[field])} disabled={disabled} onChange={e=>modify({...node,
             op:{...node.op,fields:{...node.op.fields,[field]:e.target.value}}})}>

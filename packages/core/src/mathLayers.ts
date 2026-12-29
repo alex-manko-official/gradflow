@@ -3,13 +3,14 @@ import * as tf from '@tensorflow/tfjs-core';
 import * as tfl from '@tensorflow/tfjs-layers';
 import { GradflowError, isShapeInfo, toNumber, type Value } from './ir';
 import { checkedSize } from './tensor';
+import { transforms, type Transform, transformLabels, isTransform, isTransformType, readTransform, validateTransform, applyTransform, transformLayout } from './transformations';
 import type { AstBlock } from './interpreter';
 
 const initializers = ['xavier', 'he', 'zeros', 'ones', 'constant', 'uniform', 'normal'] as const;
 const arithmetic = ['add', 'subtract', 'multiply', 'divide'] as const;
 const reductions = ['mean', 'sum', 'min', 'max'] as const;
 
-export type MathLayer =
+export type MathLayer = Transform
   | { type: 'op_parameter'; name: string; shape: string; init: typeof initializers[number];
       value: number; seed: number; trainable: boolean }
   | { type: 'op_binary'; op: typeof arithmetic[number] }
@@ -23,6 +24,7 @@ export type MathLayer =
   | { type: 'op_masked_softmax'; causal: boolean };
 
 export const mathLabels: Record<MathLayer['type'], string> = {
+  ...transformLabels,
   op_parameter: 'Parameter', op_binary: 'Arithmetic', op_matmul: 'MatMul', op_where: 'Where',
   op_stop: 'Stop gradient', op_scale: 'Scale', op_permute: 'Permute', op_broadcast: 'Broadcast',
   op_reduce: 'Reduce', op_slice: 'Slice', op_gather: 'Gather', op_stack: 'Stack',
@@ -66,6 +68,7 @@ export function parseMathLayer(raw: unknown): MathLayer {
 }
 
 function readMathLayer(raw: MathLayer): MathLayer {
+  if (isTransform(raw)) return validateTransform(raw);
   const source: Record<string, unknown> = raw;
   const type = raw.type;
   const number = (key: string, min?: number, max = 65536) => {
@@ -146,7 +149,7 @@ function productShapes(a: number[], b: number[]) {
 export function mathLayout(layer: MathLayer, inputs: number[][]) {
   const name = mathLabels[layer.type];
   const arity = layer.type === 'op_where' ? 3 :
-    ['op_binary', 'op_matmul', 'op_stack', 'op_gather', 'op_masked_softmax'].includes(layer.type) ? 2 : 1;
+    ['op_similarity', 'op_binary', 'op_matmul', 'op_stack', 'op_gather', 'op_masked_softmax'].includes(layer.type) ? 2 : 1;
   ensure(inputs.length === arity, name + ' needs ' + arity + (arity === 1 ? ' input.' : ' inputs. Pass them as a list.'));
   const checkShape = (shape: number[]) => {
     ensure(shape.length > 0 && shape.length <= 5 && checkedSize(shape) <= 65536,
@@ -155,6 +158,11 @@ export function mathLayout(layer: MathLayer, inputs: number[][]) {
   inputs.forEach(checkShape);
   const [a, b, c] = inputs;
   const axis = 'axis' in layer ? axisOf(layer.axis, a.length + Number(layer.type === 'op_stack' || layer.type === 'op_expand')) : -1;
+  if (isTransform(layer)) {
+    const plan=transformLayout(layer,a,b,axis);
+    checkShape(plan.shape);
+    return plan;
+  }
   let shape = a.slice();
   let cost = 0;
   const weights: { name: string; shape: number[] }[] = [];
@@ -319,13 +327,14 @@ class TensorOperation extends tfl.layers.Layer {
   override build(raw: tfl.Shape | tfl.Shape[]) {
     const { shape } = this.plan(raw);
     const spec = this.spec;
+    if (spec.type === 'op_gain') this.parameter=this.addWeight('scale',[shape.at(-1)!],'float32',tfl.initializers.constant({value:spec.value}));
     if (spec.type === 'op_parameter') {
       this.parameter = this.addWeight(spec.name, shape, 'float32', initialize(spec), undefined, spec.trainable);
     }
     this.built = true;
   }
 
-  override call(inputs: tf.Tensor | tf.Tensor[]): tf.Tensor {
+  override call(inputs: tf.Tensor | tf.Tensor[], kwargs: {training?:boolean}={}): tf.Tensor {
     const args = Array.isArray(inputs) ? inputs : [inputs];
     const [a, b, c] = args;
     const { shape } = this.plan(args.map(x => x.shape));
@@ -335,6 +344,7 @@ class TensorOperation extends tfl.layers.Layer {
     const axis = 'axis' in spec ?
       1 + axisOf(spec.axis, a.rank - 1 + Number(spec.type === 'op_expand' || spec.type === 'op_stack')) : -1;
     return tf.tidy(() => {
+      if (isTransform(spec)) return applyTransform(spec,a,b,axis,full,!!kwargs.training,this.parameter?.read());
       switch (spec.type) {
         case 'op_parameter': return batchedParameter(a, this.parameter!.read());
         case 'op_binary': {
@@ -412,7 +422,7 @@ export function mathValue(block: AstBlock, input: Input): MathLayer {
     case 'op_gather': case 'op_stack': case 'op_softmax': case 'op_expand': case 'op_squeeze':
       spec = { type, axis: axis() }; break;
     case 'op_masked_softmax': spec = { type, causal: checked(block, 'CAUSAL') }; break;
-    default: spec = { type };
+    default: spec = isTransformType(type) ? readTransform(type,fields,number) : { type };
   }
   try {
     return parseMathLayer(spec);
@@ -432,6 +442,12 @@ export function mathPython(block: AstBlock, expr: (b: AstBlock | null) => string
   };
   const bool = (key: string, fallback = false) => checked(block, key, fallback) ? 'True' : 'False';
   const field = (key: string, fallback: string) => JSON.stringify(block.fields?.[key] ?? fallback);
+  if (isTransformType(type)) {
+    const {inputs,fields}=transforms[type];
+    const args=[...Object.entries(fields).map(([k,v])=>[k,field(k,v[0])]),
+      ...Object.entries(inputs).map(([k,v])=>[k,arg(k,v)])];
+    return transformLabels[type].replace(/ /g,'')+'('+args.map(([k,v])=>k.toLowerCase()+'='+v).join(', ')+')';
+  }
   const axis = arg('AXIS', type === 'op_softmax' || type === 'op_reduce' ? -1 : 0);
   switch (type) {
     case 'op_parameter': return 'Parameter(' + field('NAME', 'W') + ', shape=' + arg('SHAPE', 'in, 8') +

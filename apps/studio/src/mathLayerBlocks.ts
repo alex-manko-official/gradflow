@@ -1,3 +1,4 @@
+import {transforms, isTransformType} from '@gradflow/core';
 import * as Blockly from 'blockly';
 import type { CategoryDef } from './blocks';
 
@@ -14,6 +15,26 @@ function layer(kind: string, message0: string, args0: object[], tooltip: string,
 }
 
 const defs = [
+  ...Object.entries(transforms).map(([id,schema])=>{
+    const message:string[]=[schema.label];
+    const args:object[]=[];
+    for (const [k,v] of Object.entries(schema.fields)) {
+      args.push(choice(k,v.map((item:string)=>[item,item])));
+      message.push('%'+args.length);
+    }
+    for (const k of Object.keys(schema.inputs)) {
+      args.push(number(k));
+      message.push(k.toLowerCase()+' %'+args.length);
+    }
+    const help:Record<string,string>={
+      op_axis:'Count sets the factor, copies, axes to merge or number of parts. Index selects the part, destination, slice or signed shift.',
+      op_similarity:'Connect queries and keys as a pair. Scores are computed for every query and key.',
+      op_pattern:'Connect the score matrix. Send this binary mask to Masked softmax together with the original scores.',
+      op_drop_path:'Drop a whole branch, token, head or individual coefficients during training. Inference leaves values intact.',
+      op_statistics:'Reduce one dimension and keep it at size 1 for broadcasting.',
+    };
+    return layer(id.slice(3),message.join(' '),args,(help[id]??schema.label+'.')+axis,args.length<4);
+  }),
   layer('parameter', 'Parameter %1 shape %2 init %3 constant %4 seed %5 trainable %6', [
     { type: 'field_input', name: 'NAME', text: 'W' }, shape('SHAPE'),
     choice('INIT', [['Xavier', 'xavier'], ['He', 'he'], ['zeros', 'zeros'], ['ones', 'ones'],
@@ -63,6 +84,11 @@ export function mathLayerShadow(type: string, name: string): Blockly.serializati
   if (name === 'SHAPE' || name === 'ORDER') {
     const TEXT = name === 'ORDER' ? '1, 0' : type === 'gradflow_op_parameter' ? 'in, 8' : '2, in';
     return { type: 'text', fields: { TEXT } };
+  }
+  const id=type.slice(9);
+  if(isTransformType(id)){
+    const values:Record<string,number>=transforms[id].inputs;
+    if(Object.hasOwn(values,name)) return {type:'math_number',fields:{NUM:values[name]}};
   }
   const defaults: Record<string, number> = {
     VALUE: 0, SEED: 0, FACTOR: 0.5, START: 0, SIZE: 1,

@@ -36,6 +36,7 @@ export function ports(node: NetworkNode): string[] {
   const type = opKey(node);
   if (type === 'graph_merge' || type === 'graph_concat') return ['A','B'];
   if (['op_binary','op_stack','op_matmul'].includes(type)) return ['A','B'];
+  if (type === 'op_similarity') return ['Queries','Keys'];
   if (type === 'op_gather') return ['X','IDs'];
   if (type === 'op_where') return ['Mask','A','B'];
   if (type === 'op_masked_softmax') return ['Scores','Mask'];

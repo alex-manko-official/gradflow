@@ -1,5 +1,6 @@
 import type { AstBlock as Block, WorkspaceState } from './interpreter';
 import { child, basePlan, makeOp, setArg, blockScalar, stack, automaticShape, shapeBlock, readNetworks, type NetworkNode, type NetworkPlan } from './blueprint';
+import { isTransformType, transforms } from './transformations';
 import { spatialDefaults } from './spatialLayers';
 import { checkNetwork, inputNode, opKey, ports } from './networkCheck';
 
@@ -38,6 +39,10 @@ export function makeNode(type: string, source?: string, component?: string): Net
   const id = diagramId();
   const values: Record<string,number|string> = {};
   const fields: Record<string,unknown> = {};
+  if (isTransformType(type)) {
+    Object.assign(values,transforms[type].inputs);
+    for(const [k,v] of Object.entries(transforms[type].fields))fields[k]=v[0];
+  }
   if (Object.hasOwn(spatialDefaults,type)) Object.assign(values,spatialDefaults[type as keyof typeof spatialDefaults]);
   switch (type) {
     case 'up2d': case 'resize2d': fields.METHOD='nearest'; break;
