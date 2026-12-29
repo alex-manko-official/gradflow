@@ -16,6 +16,8 @@ import {
   type WorkspaceState,
 } from '@gradflow/core';
 import Workspace, { type WorkspaceHandle } from './Workspace';
+import type { ModuleBranchRequest } from './moduleBranch';
+import ModuleBranchDialog from './ModuleBranchDialog';
 import Palette from './Palette';
 import NetworkWorkbench from './NetworkWorkbench';
 import ShapeBadges from './ShapeBadges';
@@ -82,6 +84,7 @@ export default function App() {
   const [timeline,setTimeline]=useState(()=>new WeightTimeline());
   const [,refreshTimeline]=useState(0);
   const [beforeEdit,setBeforeEdit]=useState<WorkspaceState|null>(null);
+  const [moduleBranch,setModuleBranch]=useState<ModuleBranchRequest|null>(null);
   const networkPlans=useMemo(()=>readNetworks(workspaceState),[workspaceState]);
   const networkChecks=useMemo(()=>networkPlans.filter(p=>!p.locked).map(checkNetwork),[networkPlans]);
   const problems=networkChecks.reduce((n,c)=>n+c.problems.length,0);
@@ -617,11 +620,11 @@ export default function App() {
     if (!id || !ws?.getBlockById(id)) return;
     requestAnimationFrame(()=>{ws.centerOnBlock(id,true);handleRef.current?.highlight(id);});
   };
-  const applyGraph=(next:WorkspaceState,undo=false)=>{
+  const applyGraph=(next:WorkspaceState,undo=false,expected=workspaceState)=>{
     const h=handleRef.current;
     if (!h || runRef.current) return;
     const previous=h.save() as WorkspaceState;
-    if (!undo && JSON.stringify(previous)!==JSON.stringify(workspaceState)) throw new Error('Blocks changed. Discard these edits and reopen Network.');
+    if (!undo && JSON.stringify(previous)!==JSON.stringify(expected)) throw new Error('Blocks changed. Discard these edits and reopen Network.');
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
     h.load(next);
     setBeforeEdit(undo?null:previous);
@@ -830,7 +833,19 @@ export default function App() {
               onWorkspaceReady={(w) => setWs(w)}
               onHandle={onHandle}
               onChanged={schedulePersist}
+              onModuleBranch={request => {
+                if (runRef.current || archiving) return showToast('Wait for the current run to finish.');
+                if (networkDirty) return showToast('Apply or discard your network changes first.');
+                setModuleBranch(request);
+              }}
             />
+            {moduleBranch && <ModuleBranchDialog request={moduleBranch} onClose={() => setModuleBranch(null)}
+              onApply={(next, id) => {
+                applyGraph(next, false, moduleBranch.state);
+                setModuleBranch(null);
+                focusBlock(id);
+                showToast('Created module. Use Undo network to restore the previous blocks.');
+              }} />}
             <Palette workspace={ws} onSpawned={refreshPython} />
             {networkOpen ? <NetworkWorkbench state={workspaceState} plans={networkPlans} snapshots={snapshots}
               timeline={timeline} files={files} put={put} dirty={networkDirty}

@@ -19,6 +19,10 @@ interface Props {
   plan:NetworkPlan;
   check:NetworkCheck;
   selected?:string;
+  marked?:string[];
+  mark?:(id:string)=>void;
+  layout?:(id:string,point:Point)=>void;
+  suggest?:(id:string)=>void;
   select:(id:string)=>void;
   inspect:()=>void;
   connect:(from:string,to:string,port:number)=>void;
@@ -28,7 +32,7 @@ interface Props {
   setLink:(id:string)=>void;
   focusId?:{id:string};
 }
-export function NetworkCanvas({plan,check,selected,select,inspect,connect,insert,disabled,link,setLink,focusId}:Props) {
+export function NetworkCanvas({plan,check,selected,marked,mark,layout,suggest,select,inspect,connect,insert,disabled,link,setLink,focusId}:Props) {
   const view=useRef<HTMLDivElement>(null);
   const surface=useRef<HTMLDivElement>(null);
   const [viewport,setViewport]=useState(560);
@@ -52,7 +56,7 @@ export function NetworkCanvas({plan,check,selected,select,inspect,connect,insert
     if (!row) continue;
     const center=(n:NetworkNode)=>n.parents.reduce((s,id)=>s+(loc.get(id)?.x??0),0)/(n.parents.length||1);
     row.sort((a,b)=>center(a)-center(b));
-    row.forEach((n,i)=>loc.set(n.id,positions[n.id] ?? {
+    row.forEach((n,i)=>loc.set(n.id,positions[n.id] ?? n.position ?? {
       x:(width-row.length*(W+44)+44)/2+i*(W+44),
       y:32+check.details.get(n.id)!.depth*stride,
     }));
@@ -82,7 +86,7 @@ export function NetworkCanvas({plan,check,selected,select,inspect,connect,insert
     const origin=mode==='pan'?{x:box.scrollLeft,y:box.scrollTop}:loc.get(id)!;
     drag.current={mode,start,id,origin};
     if (mode==='wire') {setLink(id);setCursor(local(e));}
-    if (mode==='move') select(id);
+    if (mode==='move' && !e.shiftKey) select(id);
     if (mode==='pan') setLink('');
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   };
@@ -100,9 +104,14 @@ export function NetworkCanvas({plan,check,selected,select,inspect,connect,insert
     const d=drag.current;
     drag.current=undefined; setCursor(undefined);
     if (d?.mode==='move' && Math.abs(e.clientX-d.start.x)+Math.abs(e.clientY-d.start.y)<=3) inspect();
+    if(d?.mode==='move' && !disabled && positions[d.id] && Math.abs(e.clientX-d.start.x)+Math.abs(e.clientY-d.start.y)>3){
+      layout?.(d.id,positions[d.id]);
+      move({});
+    }
     if (d?.mode==='wire') {
       const pin=document.elementFromPoint(e.clientX,e.clientY)?.closest<HTMLElement>('[data-inlet]');
       if (pin?.dataset.inlet) connect(d.id,pin.dataset.inlet,Number(pin.dataset.port));
+      else if(Math.abs(e.clientX-d.start.x)+Math.abs(e.clientY-d.start.y)>6)suggest?.(d.id);
     }
   }
   const edge=(from:Point,to:Point,offset:number,skip:boolean)=>{
@@ -145,15 +154,15 @@ export function NetworkCanvas({plan,check,selected,select,inspect,connect,insert
             const output=plan.outputs.indexOf(n.id),input=inputNode(n);
             const color=networkColor(opKey(n));
             const label=info.name;
-            return <div key={n.id} data-node-id={n.id} className={'network-node'+(selected===n.id?' selected':'')+(info.error?' invalid':'')}
+            return <div key={n.id} data-node-id={n.id} className={'network-node'+(selected===n.id?' selected':'')+(marked?.includes(n.id)?' marked':'')+(info.error?' invalid':'')}
               style={{left:p.x,top:p.y,width:W,height:H,'--node-color':color} as React.CSSProperties}
               onDragOver={e=>e.preventDefault()} onDrop={e=>drop(e,n.id)}>
               <button type="button" className="node-body" aria-label={'Select '+label} aria-pressed={selected===n.id}
                 title={info.error ?? label} onPointerDown={e=>begin(e,'move',n.id)}
-                onClick={e=>{select(n.id);if(!e.detail)inspect();}}>
+                onClick={e=>{if(e.shiftKey&&mark&&!input&&!disabled)mark(n.id);else select(n.id);if(!e.detail)inspect();}}>
                 <span className="node-role">{input?'Input '+(plan.nodes.filter(inputNode).indexOf(n)+1):'Layer '+(check.order.filter(o=>!inputNode(o)).indexOf(n)+1)}
                   {output>=0?<b>Out {output+1}</b>:n.caption&&<em>{n.caption}</em>}</span>
-                <strong>{label}</strong>
+                <strong>{marked?.includes(n.id)?'✓ ':''}{label}</strong>
                 <small>{shapeText(info.shape)}{!input && ' · '+tens(info.params)+' params'}</small>
               </button>
               {ports(n).map((text,j)=><button key={j} className={'net-port net-in'+(!n.parents[j]?' open':'')+(link && link!==n.id?' available':'')}

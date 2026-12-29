@@ -400,6 +400,7 @@ async function save(model: Model, format: Format, blockId?: string): Promise<str
     });
     const details = format === 'gradflow.model' ? { layers, compile, frozen: encodeFrozen(model),
       layerIds: model.layerIds?.some(Boolean) ? model.layerIds : undefined,
+      layerSteps: model.graph && model.layerSteps?.some(Boolean) ? model.layerSteps : undefined,
       warmStart: model.warmStart || undefined }
       : { signature: signature(layers), task: task(compile.loss) };
     const links = weightLinks(model);
@@ -453,6 +454,7 @@ function parseFile(text: string, format: Format): Json {
   check(file.encoding === ENCODING, 'Unsupported model weight encoding.');
   const details = format === 'gradflow.model' ? ['layers', 'compile'] : ['signature', 'task'];
   if (format === 'gradflow.model' && file.layerIds !== undefined) details.push('layerIds');
+  if (format === 'gradflow.model' && file.version === 2 && file.layerSteps !== undefined) details.push('layerSteps');
   if (format === 'gradflow.model' && file.warmStart !== undefined) details.push('warmStart');
   if (format === 'gradflow.model' && file.trainingState !== undefined) details.push('trainingState');
   if (format === 'gradflow.model' && file.frozen !== undefined) details.push('frozen');
@@ -491,6 +493,11 @@ async function restore(text: string, format: Format, target?: Model, blockId?: s
       candidate.layerIds = file.layerIds.map(id => id ?? undefined);
     }
     if (file.version === 2) {
+      if (file.layerSteps !== undefined) {
+        check(file.graph && Array.isArray(file.layerSteps) && file.layerSteps.length === candidate.layers.length &&
+          file.layerSteps.every(n => n === null || (Number.isInteger(n) && n >= 1 && n <= 256)), 'Invalid sequence steps.');
+        candidate.layerSteps = file.layerSteps.slice();
+      }
       if (file.weightLinks !== undefined) {
         const links = file.weightLinks;
         check(Array.isArray(links) && links.length === candidate.layers.length && links.some(n => n !== null) &&

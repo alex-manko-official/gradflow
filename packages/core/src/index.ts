@@ -33,5 +33,8 @@ export * from './spatialLayers';
 export * from './mathLayers';
 export * from './workshop';
 export * from './moduleFile';
+export * from './modulePlan';
+export * from './moduleEdit';
 export * from './moduleTest';
 export * from './transfers';
+export * from './editableSnapshot';

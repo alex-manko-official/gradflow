@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect } from 'react';
 import { type ModelWeight, type ModelProbe, type WeightFrame, type WeightTrace, type Tensor, type Model,
   type ProbeWeight, type LayerSpec, weightLinks, probeModel, previewFrame, disposeModel, saveFrame,
-  connections, layerName, createTensor, setFrozen, checkedSize } from '@gradflow/core';
+  connections, layerName, createTensor, setFrozen, checkedSize, sequenceLayer } from '@gradflow/core';
 import type { LabMode } from './NetworkWorkbench';
 import NeuronMap from './NeuronMap';
 import ParameterGrid from './ParameterGrid';
@@ -45,6 +45,9 @@ export default function TraceLab({trace,mode,show,busy,onDirty,save,files}:Props
   const [custom,useCustom]=useState<Tensor[]>();
   const [inputFields,fields]=useState<string[]>();
   const [layer,selectLayer]=useState(()=>Math.max(0,trace.current?.weights[0]?.layer??0));
+  const [step,filterStep]=useState(0);
+  const steps=useMemo(()=>[...new Set((model.layerSteps??[]).filter((s):s is number=>s!=null))].sort((a,b)=>a-b),[model]);
+  const stepIndex=steps.indexOf(step);
   const [tensor,selectTensor]=useState(0);
   const [cell,selectCell]=useState(0);
   const [draft,edit]=useState<Draft>();
@@ -76,7 +79,16 @@ export default function TraceLab({trace,mode,show,busy,onDirty,save,files}:Props
   const source=(i:number)=>i<0?probe?.inputs[-i-1]:probe?.layers[i].activation;
   const incoming=graph.parents[layer].map(source).filter((t):t is Tensor=>!!t);
   const predictions=probe?.outputs.map(summary).join('  /  ');
-  const go=(i:number,s=0,j=0)=>{selectLayer(i);selectTensor(s);selectCell(j);warn('');};
+  const go=(i:number,s=0,j=0)=>{
+    if(step)filterStep(model.layerSteps?.[i]??0);
+    selectLayer(i);selectTensor(s);selectCell(j);warn('');
+  };
+  const goToStep=(next:number)=>{
+    const target=sequenceLayer(model,layer,next);
+    const sameWeights=target===layer || (links?.[target]!=null && links[target]===owner);
+    go(target,sameWeights?tensor:0,sameWeights?cell:0);
+    filterStep(next);
+  };
   const seek=(i:number)=>{pick(frames[i]);play(false);warn('');};
   const blocked=busy||saving||playing;
   const gradientMode=mode==='gradients';
@@ -171,10 +183,24 @@ export default function TraceLab({trace,mode,show,busy,onDirty,save,files}:Props
     {(error||warning)&&<div className="lab-error" role="alert">{error||warning}</div>}
     <div className="lab-center">
       <aside className="lab-properties">
+        {steps.length>0&&<div className="lab-step">
+          <strong>Sequence step</strong>
+          <div>
+            <button aria-label="Previous sequence step" disabled={stepIndex<=0} onClick={()=>goToStep(steps[stepIndex-1])}>‹</button>
+            <select aria-label="Sequence step" value={step} onChange={e=>goToStep(+e.target.value)}>
+              <option value={0}>All steps</option>
+              {steps.map(n=><option key={n} value={n}>Step {n}</option>)}
+            </select>
+            <button aria-label="Next sequence step" disabled={stepIndex===steps.length-1} onClick={()=>goToStep(steps[stepIndex+1])}>›</button>
+          </div>
+        </div>}
         <label>Layer<select value={layer} aria-label="Inspect layer" onChange={e=>go(+e.target.value)}>
-          {model.layers.map((l,i)=><option key={i} value={i}>{i+1} · {layerName(l)}</option>)}
+          {model.layers.map((l,i)=>!step || model.layerSteps?.[i]===step ? <option key={i} value={i}>
+            {i+1} · {layerName(l)}{!step && model.layerSteps?.[i]?' · step '+model.layerSteps[i]:''}
+          </option>:null)}
         </select></label>
-        {owner!==layer&&<p>Shares parameters with layer {owner+1}.</p>}
+        {w && owner!==layer&&<p>Shares parameters with layer {owner+1}.</p>}
+        {w && !!step && gradientMode && !!model.weightGroups?.[layer]&&<p>Shared gradients include contributions from all connected steps.</p>}
         {active&&<p className="lab-readout">[{active.activation.shape.slice(1).join(' × ')}] · {summary(active.activation)}</p>}
         {w?<><label>Parameter<select aria-label="Parameter tensor" value={tensor} onChange={e=>go(layer,+e.target.value)}>
           {local.map((k,i)=><option key={i} value={i}>{k.name} [{k.shape.join(' × ')}]</option>)}
@@ -192,7 +218,7 @@ export default function TraceLab({trace,mode,show,busy,onDirty,save,files}:Props
             </>}
             {selectedNode!==undefined&&active&&<><dt>Neuron {selectedNode+1}</dt><dd>{fmt(active.activation.data[selectedNode])}</dd></>}
           </dl>
-          {active?.weights[tensor]?.trainable===false?<p>Running statistic · read only</p>:<>
+          {active?.weights[tensor]?.trainable===false?<p>{spec.type==='op_parameter'?'Frozen parameter':'Running statistic'} · read only</p>:<>
             <form key={layer+'_'+tensor+'_'+cell+'_'+w.values[cell]+'_'+frame.epoch} onSubmit={e=>{e.preventDefault();write(+new FormData(e.currentTarget).get('scalar')!);}}>
               <input aria-label="Parameter value" required name="scalar" disabled={blocked} type="number" step="any" defaultValue={String(+w.values[cell].toPrecision(9))}/>
               <button disabled={blocked}>Apply</button>
@@ -220,7 +246,8 @@ export default function TraceLab({trace,mode,show,busy,onDirty,save,files}:Props
         {matrix?<>{w?<ParameterGrid weight={w} gradient={g} index={cell} showGradient={false} onSelect={selectCell} frozen={frozen?.[slot]}/>:<div className="lab-placeholder">Select a layer with weights.</div>}</>:
           lens && probe?<LayerLens key={layer} layer={spec} inputs={incoming} output={active?.activation} weights={local} gradients={gradients}
             selectedWeight={{slot:tensor,index:cell}}
-            attention={active?.attention} onWeight={(s,i)=>go(layer,s,i)} mode={gradientMode?'gradients':'activations'}/>:
+            attention={active?.attention} attentionMask={active?.attentionMask} attentionCausal={active?.attentionCausal}
+            onWeight={(s,i)=>go(layer,s,i)} mode={gradientMode?'gradients':'activations'}/>:
           probe?<NeuronMap model={model} weights={weights} probe={probe} gradient={gradientMode} layer={layer} slot={tensor} cell={cell}
             choose={go} onLens={()=>show('activations')}/>:<div className="lab-placeholder">Edit the sample or open Weights to inspect the stored values.</div>}
         {gradientMode && w && <ParameterGrid weight={w} gradient={gradient} index={cell} showGradient={true} onSelect={selectCell} frozen={frozen?.[slot]}/>}

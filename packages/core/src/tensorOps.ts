@@ -1,8 +1,9 @@
-/** Row-major operations for Gradflow's small, immutable CPU tensors. */
+/** Row-major CPU tensors and their sample-wise equivalents on graph nodes. */
 import type { AstBlock } from './interpreter';
+import { inferLayer } from './graph';
 import {
-  GradflowError, formatShape, isShapeInfo, isTensor, shortType, toNumber,
-  type Dtype, type Tensor, type Value,
+  GradflowError, formatShape, isNode, isShapeInfo, isTensor, shortType, toNumber,
+  type Dtype, type GraphNode, type LayerSpec, type Tensor, type Value,
 } from './ir';
 import {
   MAX_TENSOR_RANK, checkedSize, clamp, createTensor, equalsShape, product, toNested,
@@ -104,19 +105,24 @@ function range(input: Input): Tensor {
   return result([count], data) as Tensor;
 }
 
-function reshape(t: Tensor, shape: number[]): Tensor | number {
+function reshapeDimensions(length: number, shape: number[]): number[] {
   const inferred = shape.indexOf(-1);
   if (inferred !== -1) {
     shape[inferred] = 1;
     if (shape.includes(-1)) error('Only one reshape dimension may be inferred with −1.');
     const known = checkedSize(shape);
-    if (t.data.length % known) error(`Cannot split ${t.data.length} values evenly into groups of ${known}.`);
-    shape[inferred] = t.data.length / known;
+    if (length % known) error(`Cannot split ${length} values evenly into groups of ${known}.`);
+    shape[inferred] = length / known;
   }
   const size = checkedSize(shape);
-  if (size !== t.data.length) {
-    error(`Shape ${formatShape(shape)} needs ${size} values, but the tensor has ${t.data.length}.`, 'Use −1 to infer one dimension.');
+  if (size !== length) {
+    error(`Shape ${formatShape(shape)} needs ${size} values, but the tensor has ${length}.`, 'Use −1 to infer one dimension.');
   }
+  return shape;
+}
+
+function reshape(t: Tensor, shape: number[]): Tensor | number {
+  reshapeDimensions(t.data.length, shape);
   if (!shape.length) return t.data[0];
   // Reshaping is a view. No operation mutates the buffer of an existing tensor.
   return { kind: 'tensor', dtype: t.dtype, data: t.data, shape };
@@ -190,12 +196,10 @@ function operator(block: AstBlock) {
   return binaryOps[key as keyof typeof binaryOps];
 }
 
-function elementwise(block: AstBlock, input: Input): Tensor | number {
-  const operand = (name: string) => {
-    const value = input(name);
-    return typeof value === 'number' ? createTensor([value], []) : tensor(value, name);
-  };
-  const a = operand('A'), b = operand('B');
+function elementwise(block: AstBlock, left: Value, right: Value): Tensor | number {
+  const operand = (value: Value, name: string) =>
+    typeof value === 'number' ? createTensor([value], []) : tensor(value, name);
+  const a = operand(left, 'A'), b = operand(right, 'B');
   const shape = broadcast(a.shape, b.shape);
   const data = allocate(shape);
   const [, apply] = operator(block);
@@ -286,16 +290,26 @@ function reduce(t: Tensor, op: string, axis?: number): Tensor | number {
   return result(shape, data);
 }
 
-function get(t: Tensor, indices: number[]): number {
-  if (indices.length !== t.shape.length) {
-    error(`Shape ${formatShape(t.shape)} needs ${t.shape.length} indices, got ${indices.length}.`,
+function itemOffset(shape: Shape, indices: number[]): number {
+  if (indices.length !== shape.length) {
+    error(`Shape ${formatShape(shape)} needs ${shape.length} indices, got ${indices.length}.`,
       'Provide one position for each axis or use select to take one row.');
   }
   let offset = 0;
   for (const [axis, n] of indices.entries()) {
-    offset = offset * t.shape[axis] + position(n, t.shape[axis], `Index on axis ${axis}`);
+    offset = offset * shape[axis] + position(n, shape[axis], `Index on axis ${axis}`);
   }
-  return t.data[offset];
+  return offset;
+}
+
+function sliceRange(length: number, axis: number, input: Input) {
+  const endpoint = (n: number) => clamp(n < 0 ? n + length : n, 0, length);
+  const start = endpoint(integer(input('START', 0), 'slice start'));
+  const end = endpoint(integer(input('END', length), 'slice end'));
+  const step = integer(input('STEP', 1), 'slice step');
+  if (step < 1) error('Slice step must be a positive whole number.');
+  if (end <= start) error(`This slice of axis ${axis} is empty.`, `Try 0 to ${length}. The end is excluded.`);
+  return { start, size: Math.ceil((end - start) / step), step };
 }
 
 /** Select drops the indexed axis. Slicing keeps it, including for a single item. */
@@ -309,14 +323,10 @@ function take(t: Tensor, axis: number, input: Input, select: boolean): Tensor | 
     shape.splice(axis, 1);
     steps.splice(axis, 1);
   } else {
-    const endpoint = (n: number) => clamp(n < 0 ? n + length : n, 0, length);
-    start = endpoint(integer(input('START', 0), 'slice start'));
-    const end = endpoint(integer(input('END', length), 'slice end'));
-    const step = integer(input('STEP', 1), 'slice step');
-    if (step < 1) error('Slice step must be a positive whole number.');
-    if (end <= start) error(`This slice of axis ${axis} is empty.`, `Try 0 to ${length}. The end is excluded.`);
-    shape[axis] = Math.ceil((end - start) / step);
-    steps[axis] *= step;
+    const range = sliceRange(length, axis, input);
+    start = range.start;
+    shape[axis] = range.size;
+    steps[axis] *= range.step;
   }
   const base = start * product(t.shape.slice(axis + 1));
   const data = allocate(shape, t.dtype);
@@ -349,6 +359,86 @@ function join(a: Tensor, b: Tensor, axis: number, stack: boolean): Tensor {
   return result(shape, data) as Tensor;
 }
 
+/** Graph operands stay symbolic. Use the same validated layer specs as Apply,
+ * so training, shared branches, model files and inspection share one backend. */
+function graphOperation(block: AstBlock, op: string, input: Input, a: Value, b?: Value): GraphNode | number[] {
+  const apply = (layer: LayerSpec, ...parents: GraphNode[]): GraphNode => {
+    const { shape } = inferLayer(layer, parents.map(p => p.shape), block.id);
+    checkedSize(shape, block.id);
+    return { kind: 'node', parents, layer, shape, blockId: block.id };
+  };
+  if (op === 'binary') {
+    const key = String(block.fields?.OP ?? 'add');
+    const ops = { add: 'add', sub: 'subtract', mul: 'multiply', div: 'divide' } as const;
+    if (!Object.hasOwn(ops, key)) {
+      return error('Graph arithmetic supports +, −, × and ÷.', 'For a square, multiply a node by itself.');
+    }
+    const code = key as keyof typeof ops;
+    if (isNode(a) && isNode(b)) return apply({ type: 'op_binary', op: ops[code] }, a, b);
+    if ((isNode(a) && typeof b === 'number') || (isNode(b) && typeof a === 'number')) {
+      const scalar = (typeof a === 'number' ? a : b) as number;
+      const x = (isNode(a) ? a : b) as GraphNode;
+      if (!Number.isFinite(Math.fround(scalar))) return error('Use a finite number for graph arithmetic.');
+      if (code === 'div' && b === 0) return error('Division by zero in tensor operation.');
+      if (code === 'mul') return apply({ type: 'op_scale', factor: scalar }, x);
+      return apply({ type: 'formula_activation', formula: isNode(a) ? ['x', scalar, code] : [scalar, 'x', code] }, x);
+    }
+  }
+  if (!isNode(a) || (b !== undefined && !isNode(b))) {
+    return error('Cannot mix a graph node and a data tensor.', 'Use another Input or a Parameter for the second branch.');
+  }
+  const rank = a.shape.length;
+  const axis = (length = rank) => position(input('AXIS', 0), length, 'Axis');
+  if (isNode(b)) {
+    if (op === 'concat') return apply({ type: 'merge', op, axis: axis() }, a, b);
+    if (op === 'stack') return apply({ type: 'op_stack', axis: axis(rank + 1) }, a, b);
+    if (op === 'dot' && (rank !== 1 || b.shape.length !== 1)) return error('Dot needs two vectors.');
+    return apply({ type: 'op_matmul' }, a, b);
+  }
+  switch (op) {
+    case 'dimensions': return a.shape.slice();
+    case 'reshape': {
+      const shape = reshapeDimensions(checkedSize(a.shape), integers(input('SHAPE'), 'shape'));
+      return apply({ type: 'reshape', shape }, a);
+    }
+    case 'flatten': return apply({ type: 'flatten' }, a);
+    case 'transpose': {
+      const i = axis(), j = position(input('OTHER', 1), rank, 'Axis');
+      const order = a.shape.map((_, n) => n === i ? j : n === j ? i : n);
+      return apply({ type: 'op_permute', order }, a);
+    }
+    case 'unsqueeze': return apply({ type: 'op_expand', axis: axis(rank + 1) }, a);
+    case 'squeeze': {
+      const dim = input('AXIS', 'all');
+      const selected = all(dim) ? undefined : position(dim, rank, 'Axis');
+      const shape = a.shape.filter((n, d) => n !== 1 || (selected !== undefined && selected !== d));
+      return apply({ type: 'reshape', shape: shape.length ? shape : [1] }, a);
+    }
+    case 'get': {
+      const start = itemOffset(a.shape, integers(input('INDICES'), 'indices'));
+      return apply({ type: 'op_slice', axis: 0, start, size: 1 }, rank === 1 ? a : apply({ type: 'flatten' }, a));
+    }
+    case 'select': {
+      const dim = axis();
+      const start = position(input('INDEX', 0), a.shape[dim], 'Index');
+      const slice = apply({ type: 'op_slice', axis: dim, start, size: 1 }, a);
+      return rank === 1 ? slice : apply({ type: 'op_squeeze', axis: dim }, slice);
+    }
+    case 'slice': {
+      const dim = axis();
+      const { start, size, step } = sliceRange(a.shape[dim], dim, input);
+      if (step !== 1) return error('Use step 1 on graph nodes.', 'For nonconsecutive indices use Gather from Graph math.');
+      return apply({ type: 'op_slice', axis: dim, start, size }, a);
+    }
+    case 'sum': case 'mean': case 'min': case 'max': {
+      const dim = input('AXIS', 'all');
+      const x = all(dim) && rank > 1 ? apply({ type: 'flatten' }, a) : a;
+      return apply({ type: 'op_reduce', op, axis: all(dim) ? 0 : position(dim, rank, 'Axis'), keep: false }, x);
+    }
+    default: return error(op + ' expects a data tensor.', 'Use this block on samples or predictions outside the network.');
+  }
+}
+
 function evaluate(block: AstBlock, input: Input): Value {
   const op = block.type.slice(PREFIX.length);
   const axis = (rank: number, name = 'AXIS', fallback = 0) => position(input(name, fallback), rank, 'Axis');
@@ -370,17 +460,22 @@ function evaluate(block: AstBlock, input: Input): Value {
       return result(shape, data);
     }
     case 'arange': return range(input);
-    case 'binary': return elementwise(block, input);
+    case 'binary':
     case 'matmul':
-    case 'dot': return matmul(tensor(input('A'), 'A'), tensor(input('B'), 'B'), op === 'dot');
+    case 'dot':
     case 'concat':
     case 'stack': {
-      const a = tensor(input('A'), 'A'), b = tensor(input('B'), 'B');
+      const left = input('A'), right = input('B');
+      if (isNode(left) || isNode(right)) return graphOperation(block, op, input, left, right);
+      if (op === 'binary') return elementwise(block, left, right);
+      const a = tensor(left, 'A'), b = tensor(right, 'B');
+      if (op === 'matmul' || op === 'dot') return matmul(a, b, op === 'dot');
       return join(a, b, axis(a.shape.length + Number(op === 'stack')), op === 'stack');
     }
   }
 
   const value = input('TENSOR');
+  if (isNode(value)) return graphOperation(block, op, input, value);
   const t = op === 'unsqueeze' && typeof value === 'number' ? createTensor([value], []) : tensor(value, 'input');
   const rank = t.shape.length;
   switch (op) {
@@ -398,7 +493,7 @@ function evaluate(block: AstBlock, input: Input): Value {
       const dim = optionalAxis(rank);
       return reshape(t, t.shape.filter((size, d) => size !== 1 || (dim !== undefined && dim !== d)));
     }
-    case 'get': return get(t, integers(input('INDICES'), 'indices'));
+    case 'get': return t.data[itemOffset(t.shape, integers(input('INDICES'), 'indices'))];
     case 'select':
     case 'slice': return take(t, axis(rank), input, op === 'select');
     default:

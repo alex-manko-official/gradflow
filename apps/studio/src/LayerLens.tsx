@@ -263,6 +263,7 @@ function Content({ p }: { p: LensProps }) {
     <p className="lens-note">Select an input sample to inspect this layer.</p>
   </>;
   switch (p.layer.type) {
+    case 'op_matmul': return p.attention ? <AttentionLens p={p} /> : <OtherLens p={p} />;
     case 'conv1d': case 'conv2d': case 'maxpool1d': case 'maxpool2d': case 'avgpool1d': case 'avgpool2d':
     case 'globalavgpool1d': case 'globalavgpool2d': return <SpatialLens p={p} />;
     case 'attention': case 'self_attention': case 'multihead_attention': case 'masked_attention':

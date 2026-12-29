@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { imageDataset, MAX_TENSOR_VALUES, type ImageRequest, type Tensor, type Value } from '@gradflow/core';
+import { imageDataset, loadImagePairs, matchImagePairs, MAX_TENSOR_VALUES,
+  type ImageRequest, type PairRequest, type Tensor, type Value } from '@gradflow/core';
 import './imagePicker.css';
 
 interface Props {
@@ -37,22 +38,104 @@ function capture(source: CanvasImageSource, sourceWidth: number, sourceHeight: n
   return { kind: 'tensor', data, shape: [height, width, 3], dtype: 'int32' };
 }
 
-async function decode(file: File, size?: Size): Promise<Photo> {
+async function bitmapOf(file: File, mask = false): Promise<ImageBitmap> {
   const bytes = new Uint8Array(await file.slice(0, 8).arrayBuffer());
   const png = [137, 80, 78, 71, 13, 10, 26, 10].every((v, i) => bytes[i] === v);
   const jpeg = bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
   if (!png && !jpeg) throw new Error(`${file.name} is not a PNG or JPEG.`);
-  let bitmap: ImageBitmap;
+  if (mask && !png) throw new Error(file.name + ' must be a lossless PNG mask.');
   try {
-    bitmap = await createImageBitmap(file);
+    return await createImageBitmap(file, mask ? { colorSpaceConversion: 'none' } : {});
   } catch {
     throw new Error(`Could not open ${file.name}. Choose a valid PNG or JPEG.`);
   }
+}
+
+async function decode(file: File, size?: Size): Promise<Photo> {
+  const bitmap = await bitmapOf(file);
   try {
     return { name: file.name, image: capture(bitmap, bitmap.width, bitmap.height, size) };
   } finally {
     bitmap.close();
   }
+}
+
+/** Read the unscaled RGBA planes. The core applies one sampling grid to both. */
+async function readPixels(file: File, mask: boolean) {
+  const bitmap = await bitmapOf(file, mask);
+  const canvas = document.createElement('canvas');
+  try {
+    const { width, height } = bitmap;
+    if (width * height > 16_777_216) throw new Error('Use images up to 16 megapixels. Check ' + file.name + '.');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Image processing is unavailable in this browser.');
+    ctx.drawImage(bitmap, 0, 0);
+    return ctx.getImageData(0, 0, width, height);
+  } finally {
+    bitmap.close();
+    canvas.width = canvas.height = 0;
+  }
+}
+
+function PairCollection({ request, accept }: { request: PairRequest; accept: Props['accept'] }) {
+  const [images, chooseImages] = useState<File[]>([]);
+  const [masks, chooseMasks] = useState<File[]>([]);
+  const [error, warn] = useState('');
+  const [progress, update] = useState('');
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const input = (mask: boolean) => {
+    const files = mask ? masks : images;
+    const change = (list: FileList | null) => {
+      if (!list?.length || progress) return;
+      warn('');
+      (mask ? chooseMasks : chooseImages)(Array.from(list));
+    };
+    return <label className="image-drop image-pair" onDragOver={e => e.preventDefault()}
+      onDrop={e => { e.preventDefault(); change(e.dataTransfer.files); }}>
+      <strong>{mask ? 'PNG masks' : 'PNG or JPEG images'} · {files.length}</strong>
+      <input type="file" multiple accept={mask ? 'image/png,.png' : types} disabled={!!progress}
+        aria-label={mask ? 'Segmentation masks' : 'Segmentation images'}
+        onChange={e => { change(e.target.files); e.target.value = ''; }} />
+      <span>{files.length ? files.slice(0, 2).map(f => f.name).join(', ') + (files.length > 2 ? ' …' : '')
+        : 'Choose or drop files'}</span>
+    </label>;
+  };
+  let issue = '';
+  if (images.length && masks.length) {
+    try { matchImagePairs(images, masks); }
+    catch (e) { issue = (e as Error).message; }
+  }
+  const submit = async () => {
+    warn('');
+    let done = 0;
+    try {
+      const pairs = await loadImagePairs(request, images, masks, async (file, mask) => {
+        if (!mounted.current) throw new Error('Canceled.');
+        if (!mask) update('Reading pair ' + (++done) + ' of ' + images.length + '…');
+        return readPixels(file, mask);
+      });
+      if (mounted.current) accept(pairs);
+    } catch (e) { if (mounted.current) warn((e as Error).message); }
+    finally { if (mounted.current) update(''); }
+  };
+  return <>
+    <p>Match names such as lake.jpg and lake.png or lake_mask.png. Use the same original dimensions for each pair.</p>
+    <p>{request.mask === 'binary' ? 'Black is background. Other gray levels and white are foreground.'
+      : 'Use grayscale PNGs with the class ID as each pixel value, starting at 0.'} Transparent pixels are ignored.</p>
+    {input(false)}
+    {input(true)}
+    {(issue || error) && <p role="alert">{issue || error}</p>}
+    <p>Both files use nearest-neighbor resizing to {request.width} × {request.height}.
+      {' '}Inputs are {request.channels === 'rgb' ? 'RGB' : 'grayscale'} scaled to 0–1.</p>
+    <div className="image-actions">
+      <button className="run-btn" type="button" disabled={!!progress || !!issue || !images.length || !masks.length}
+        onClick={() => void submit()}>Use pairs</button>
+      <span role="status">{progress || (!issue && images.length && masks.length ? images.length + ' matched' : '')}</span>
+    </div>
+  </>;
 }
 
 function Preview({ photo }: { photo: Photo }) {
@@ -310,14 +393,16 @@ function Collection({ request, accept }: { request: DatasetRequest; accept: Prop
 }
 
 export default function ImagePicker({ request, accept, cancel }: Props) {
-  const title = request.kind === 'dataset' ? 'Label images' : request.kind === 'camera' ? 'Take a photo' : 'Choose an image';
+  const title = request.kind === 'pairs' ? 'Images and masks' : request.kind === 'dataset' ? 'Label images'
+    : request.kind === 'camera' ? 'Take a photo' : 'Choose an image';
   return (
     <section className="image-picker" aria-label={title} key={request.blockId}>
       <div className="image-actions">
         <h3>{title}</h3>
         {request.kind !== 'camera' && <button type="button" className="link-btn" onClick={cancel}>Cancel</button>}
       </div>
-      {request.kind === 'dataset' ? <Collection request={request} accept={accept} />
+      {request.kind === 'pairs' ? <PairCollection request={request} accept={accept} />
+        : request.kind === 'dataset' ? <Collection request={request} accept={accept} />
         : request.kind === 'camera' ? <Camera accept={accept} cancel={cancel} /> : <Single accept={accept} />}
       <p className="image-privacy">Images are processed locally in this tab.</p>
     </section>

@@ -58,6 +58,9 @@ export function makeNode(type: string, source?: string, component?: string): Net
     case 'graph_input': values.SHAPE='2'; break;
     case 'graph_merge': fields.OP='add'; break;
     case 'graph_concat': values.AXIS=-1; break;
+    case 'module_call': case 'module_repeat': fields.NAME=component; fields.WEIGHTS='own'; values.WIDTH=0;
+      if(type==='module_repeat')values.TIMES=2;break;
+    case 'module_output': fields.INDEX=1;break;
     case 'component': fields.NAME=component; fields.WEIGHTS='own'; values.WIDTH=8; break;
     case 'rnn': case 'lstm': case 'gru': fields.RETURN='last'; values.UNITS=8; break;
     case 'embedding': values.VOCAB=128; values.DIM=8; break;
@@ -163,10 +166,10 @@ export function writeNetwork(state:WorkspaceState,plan:NetworkPlan):WorkspaceSta
   const layers=report.order.filter(n=>!inputNode(n));
   const linear = plan.kind==='chain' && inputs.length === 1 && layers.length <= 64 &&
     plan.outputs.length === 1 && plan.outputs[0] === layers.at(-1)?.id &&
-    layers.every((n,i)=>n.parents.length===1 && n.parents[0] === (i?layers[i-1].id:inputs[0].id));
+    layers.every((n,i)=>!n.relative&&!opKey(n).startsWith('module_') && n.parents.length===1 && n.parents[0] === (i?layers[i-1].id:inputs[0].id));
   let value:Block;
   if (linear) {
-    const entries = Object.fromEntries(layers.map((n,i)=>['LAYER'+i,copyExpression(n.op)]));
+    const entries = Object.fromEntries(layers.map((n,i)=>['LAYER'+i,{...copyExpression(n.op),id:n.id}]));
     value=makeOp('sequential',diagramId(),{COUNT:layers.length},entries);
     value.extraState={count:layers.length};
   } else {
@@ -180,6 +183,10 @@ export function writeNetwork(state:WorkspaceState,plan:NetworkPlan):WorkspaceSta
       if (inputNode(n)) {
         if (!child(n.op,'SHAPE')) throw new Error('Set the input shape before branching.');
         op=copyExpression(n.op);
+      } else if (opKey(n).startsWith('module_')) {
+        op=setArg(copyExpression(n.op),'SOURCE',opKey(n)==='module_scan'?parents[0]:group(parents));
+        let i=1;
+        if(opKey(n)==='module_scan')for(const key of ['STATE','MASK'])if(child(n.op,key))op=setArg(op,key,parents[i++]);
       } else if (['graph_merge','graph_concat'].includes(opKey(n))) {
         op=makeOp(opKey(n),diagramId(),{...n.op.fields},{A:parents[0],B:parents[1]});
         const axis=child(n.op,'AXIS');
@@ -187,6 +194,12 @@ export function writeNetwork(state:WorkspaceState,plan:NetworkPlan):WorkspaceSta
       } else if (parents.length===3 && opKey(n)!=='op_where') {
         op=makeOp('graph_attention',diagramId(),{}, {LAYER:copyExpression(n.op),Q:parents[0],K:parents[1],V:parents[2]});
       } else op=makeOp('graph_apply',diagramId(),{}, {LAYER:copyExpression(n.op),SOURCE:group(parents)});
+      // Preserve source IDs so weight transfers and the inspector can find moved layers.
+      op.id=n.id;
+      if(n.relative){
+        const layer=child(op,'LAYER')!;
+        op=setArg(op,'LAYER',setArg(layer,n.relative,setArg(child(layer,n.relative)!,'DATA',ref(n.parents[0]))));
+      }
       body.push(statement(variable,op));
     }
     value=makeOp('graph_model',diagramId(),{}, {INPUTS:group(inputs.map(n=>ref(n.id))),OUTPUTS:group(plan.outputs.map(ref))});
@@ -194,6 +207,12 @@ export function writeNetwork(state:WorkspaceState,plan:NetworkPlan):WorkspaceSta
   const owner=code.find(b=>b.id===plan.id);
   if (owner) body.push(setArg(owner,'VALUE',value));
   else body.push(statement(binding,value,plan.id));
+  const modelBlock=body.at(-1)! as Block&{data?:string};
+  if(!modelBlock.data||modelBlock.data.startsWith('gf-layout:')){
+    const layout=[...inputs,...layers].map(n=>n.position?[Math.round(n.position.x),Math.round(n.position.y)]:null);
+    if(layout.some(Boolean))modelBlock.data='gf-layout:'+JSON.stringify(layout);
+    else delete modelBlock.data;
+  }
   if (plan.kind==='fresh' && plan.train) {
     body.push(makeOp('compile_network',diagramId(),{},{MODEL:reference(binding),OPTIMIZER:makeOp('optimizer_adam',diagramId(),{},{LR:blockScalar(0.03,diagramId())}),LOSS:makeOp('loss_crossentropy',diagramId())}));
     body.push(setArg(structuredClone(plan.train),'MODEL',reference(binding)));

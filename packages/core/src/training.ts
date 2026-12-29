@@ -277,7 +277,7 @@ export async function fitNetwork(
       try {
         if (controlled) {
           ({ loss, acc } = controlledEpoch(model, seq, xs, ys, batchSize, opts.blockId));
-          if (validation) ({ loss: valLoss, acc: valAcc } = scoreBatch(model, seq, ...validation));
+          if (validation) ({ loss: valLoss, acc: valAcc } = scoreBatch(model, seq, ...validation, batchSize));
         } else {
           const result = await seq.fit(xs, ys, { epochs: 1, batchSize, shuffle: true, verbose: 0,
             ...(validation && ys.length === 1 && { validationData: validation }) });

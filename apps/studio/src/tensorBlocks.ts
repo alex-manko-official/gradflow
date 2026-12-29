@@ -7,18 +7,22 @@ const prefix = 'gradflow_tensor_';
 
 type Arg = Record<string, unknown>;
 const slot = (name: string, check: string | string[]) => ({ type: 'input_value', name, check });
-const tensor = slot('TENSOR', 'Tensor');
+const tensor = slot('TENSOR', ['Tensor', 'Node']);
+const dataTensor = slot('TENSOR', 'Tensor');
 const number = (name: string) => slot(name, 'Number');
 const shape = slot('SHAPE', ['Array', 'Number', 'String', 'Shape']);
 const axis = number('AXIS');
 const allOrAxis = slot('AXIS', ['Number', 'String']);
-const binary = [slot('A', 'Tensor'), slot('B', 'Tensor')];
-const operand = (name: string) => slot(name, ['Tensor', 'Number']);
+const binary = [slot('A', ['Tensor', 'Node']), slot('B', ['Tensor', 'Node'])];
+const operand = (name: string) => slot(name, ['Tensor', 'Number', 'Node']);
 const axisTip = 'Axes and indices start at 0. Use −1 for the last position.';
 const shapeTip = 'Enter dimensions such as 2, 3 or connect a list or shape block.';
 
 function define(op: string, message0: string, args0: Arg[], tooltip: string, output: string | null = 'Tensor') {
-  return { type: prefix + op, message0, args0, tooltip, output, inputsInline: true };
+  const graph = args0.some(arg => Array.isArray(arg.check) && arg.check.includes('Node'));
+  const result = graph && output && output !== 'Array' ? [output, 'Node'] : output;
+  const note = graph ? ' Graph nodes use sample axes without batch and keep scalar results as [1].' : '';
+  return { type: prefix + op, message0, args0, tooltip: tooltip + note, output: result, inputsInline: true };
 }
 
 const shapes = [
@@ -40,16 +44,16 @@ const shapes = [
   define('select', 'select %1 axis %2 index %3', [tensor, axis, number('INDEX')],
     'Pick one row, column or element and remove that axis. ' + axisTip, null),
   define('slice', 'slice %1 axis %2 from %3 to %4 step %5', [tensor, axis, number('START'), number('END'), number('STEP')],
-    'Keep positions from start up to but excluding end. Use a positive step. ' + axisTip),
+    'Keep positions from start up to but excluding end. Use a positive step, or step 1 on graph nodes. ' + axisTip),
   define('concat', 'concat %1 and %2 axis %3', [...binary, axis],
     'Join two tensors along an existing axis. All other sizes must match. ' + axisTip),
   define('stack', 'stack %1 and %2 axis %3', [...binary, axis],
     'Join two tensors of the same shape along a new axis. ' + axisTip),
-  define('to_list', 'tensor %1 to list', [tensor], 'Turn a tensor into a nested list in row order.', 'Array'),
+  define('to_list', 'tensor %1 to list', [dataTensor], 'Turn a tensor into a nested list in row order.', 'Array'),
 ].map(def => ({ ...def, colour: shapeColour }));
 
 function reduction(op: string, tip: string) {
-  return define(op, op + ' of %1 axis %2', [tensor, allOrAxis],
+  return define(op, op + ' of %1 axis %2', [op === 'std' || op === 'argmax' ? dataTensor : tensor, allOrAxis],
     tip + ' Type all for a single number, or enter a zero-based axis to reduce. Axis 0 combines rows.', null);
 }
 
@@ -58,7 +62,7 @@ const math = [
     operand('A'),
     { type: 'field_dropdown', name: 'OP', options: [['+', 'add'], ['−', 'sub'], ['×', 'mul'], ['÷', 'div'], ['^', 'pow']] },
     operand('B'),
-  ], 'Combine tensors or scale by a number. Broadcasting aligns dimensions from the right and expands size-one axes.', null),
+  ], 'Combine tensors or scale by a number. Broadcasting aligns dimensions from the right and expands size-one axes. Powers require data tensors.', null),
   define('matmul', 'matmul %1 × %2', binary,
     'Multiply vectors or matrices. For [m, k] × [k, n] the result is [m, n]. Batch axes broadcast.', null),
   define('dot', 'dot %1 · %2', binary, 'Inner product of two vectors of equal length.', 'Number'),

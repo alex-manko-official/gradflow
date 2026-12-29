@@ -1,5 +1,5 @@
 import type { AstBlock } from './interpreter';
-import { GradflowError, isNode, toNumber, type GraphNode, type LayerSpec, type Value } from './ir';
+import { GradflowError, isDictionary, isNode, toNumber, type GraphNode, type LayerSpec, type Value } from './ir';
 import { inferLayer } from './graph';
 import { checkedSize } from './tensor';
 
@@ -21,7 +21,10 @@ function fail(block: AstBlock, message: string): never {
 
 type Input = (name: string, fallback?: Value) => Value;
 type Evaluate = (def: AstBlock) => Value;
-type Frame = { def: AstBlock; ports: GraphNode[]; width: number; group?: string; nested: number };
+type Frame = {
+  def: AstBlock; ports: GraphNode[]; width: number; group?: string; nested: number; step?: number;
+  settings: ReadonlyMap<string, number>;
+};
 
 function nodes(value: Value, block: AstBlock): GraphNode[] {
   const list = Array.isArray(value) ? value : [value];
@@ -60,7 +63,7 @@ function expand(frame: Frame, outputs: GraphNode[], call: AstBlock): GraphNode[]
     if (++total > 256) fail(call, 'A module can expand to at most 256 layers.');
     const parents = node.parents.map(visit);
     const weightGroup = node.weightGroup ?? (frame.group && JSON.stringify(['module', frame.group, memo.size - portCount]));
-    const copy = { ...node, parents, weightGroup };
+    const copy = { ...node, parents, weightGroup, step: node.step ?? frame.step };
     memo.set(node, copy);
     return copy;
   }
@@ -77,6 +80,12 @@ export class ModuleRuntime {
     const current = this.stack.at(-1);
     if (block.type === 'gradflow_module_width') {
       return current?.width ?? fail(block, 'Use module width inside a module definition.');
+    }
+    if (block.type === 'gradflow_module_setting') {
+      if (!current) return fail(block, 'Use a module setting inside a module definition.');
+      const key = String(block.fields?.KEY ?? '').trim();
+      if (!key) return fail(block, 'Give this module setting a name.');
+      return current.settings.get(key) ?? toNumber(input('DEFAULT', 1), block.id, 'the default for ' + key);
     }
     if (block.type === 'gradflow_module_port' || block.type === 'gradflow_module_output') {
       const list = block.type === 'gradflow_module_output' ? nodes(input('SOURCE'), block) : current?.ports;
@@ -95,15 +104,25 @@ export class ModuleRuntime {
     const source = nodes(input('SOURCE'), block);
     const size = toNumber(input('WIDTH', Number(def.fields?.DEFAULT_WIDTH ?? 8)), block.id, 'module width');
     const width = count(size === 0 ? source[0].shape.at(-1)! : size, 'the module width', 4096, block);
+    const config = input('SETTINGS', null);
+    const settings = new Map<string, number>();
+    if (config != null) {
+      if (!isDictionary(config)) return fail(block, 'Connect a dictionary of named numbers to Settings.');
+      for (const [k, value] of config) {
+        const key = k.trim();
+        if (!key || settings.has(key)) fail(block, 'Choose distinct, non-empty setting names.');
+        settings.set(key, toNumber(value, block.id, 'the setting ' + key));
+      }
+    }
     const scan = block.type === 'gradflow_module_scan';
     const group = block.fields?.WEIGHTS === 'shared' ? 'named:' + name : !scan ? undefined
       : current?.group ? current.group + '/scan:' + ++current.nested : 'scan:' + ++this.serial;
-    const invoke = (ports: GraphNode[]) => {
+    const invoke = (ports: GraphNode[], step?: number) => {
       if (ports.length !== ins) {
         fail(block, 'Module "' + name + '" needs ' + ins + ' input(s), received ' + ports.length + '.');
       }
       if (++this.calls > 1024) fail(block, 'Too many nested module calls. Reduce the number of steps or repeats.');
-      const frame: Frame = { def, ports, width, group, nested: 0 };
+      const frame: Frame = { def, ports, width, group, nested: 0, step, settings };
       this.stack.push(frame);
       try {
         const result = nodes(evaluate(def), def);
@@ -131,7 +150,7 @@ export class ModuleRuntime {
   /** Unroll time along sample axis zero. The batch axis is implicit. */
   private scan(
     block: AstBlock, input: Input, source: GraphNode, width: number, stateCount: number,
-    invoke: (ports: GraphNode[]) => GraphNode[],
+    invoke: (ports: GraphNode[], step: number) => GraphNode[],
   ): Value {
     const steps = count(source.shape[0], 'the sequence length', 256, block);
     if (source.shape.length < 2) fail(block, 'A sequence needs a time axis and at least one feature axis.');
@@ -149,28 +168,29 @@ export class ModuleRuntime {
     let sequence: GraphNode | undefined;
     let last: GraphNode | undefined;
     for (let i = 0; i < steps; i++) {
-      const slice = (n: GraphNode) => apply(block, { type: 'op_slice', axis: 0, start: i, size: 1 }, n);
-      const step = apply(block, { type: 'op_squeeze', axis: 0 }, slice(source));
-      const previous = detach && i > 0 ? states.map(s => apply(block, { type: 'op_stop' }, s)) : states;
-      const outputs = invoke([step, ...previous]);
+      const at = (layer: LayerSpec, ...parents: GraphNode[]): GraphNode => ({ ...apply(block, layer, ...parents), step: i + 1 });
+      const slice = (n: GraphNode) => at({ type: 'op_slice', axis: 0, start: i, size: 1 }, n);
+      const step = at({ type: 'op_squeeze', axis: 0 }, slice(source));
+      const previous = detach && i > 0 ? states.map(s => at({ type: 'op_stop' }, s)) : states;
+      const outputs = invoke([step, ...previous], i + 1);
       const keep = mask != null ? slice(mask) : undefined;
       const next = outputs.length === 1 ? outputs : outputs.slice(1);
       states = next.map((s, j) => {
         if (String(s.shape) !== String(previous[j].shape)) {
           fail(block, 'State ' + (j + 1) + ' must keep shape [' + previous[j].shape + '], received [' + s.shape + '].');
         }
-        return keep ? apply(block, { type: 'op_where' }, keep, s, previous[j]) : s;
+        return keep ? at({ type: 'op_where' }, keep, s, previous[j]) : s;
       });
       let y = outputs[0];
       if (outputs.length === 1) y = states[0];
       else if (keep) {
-        const fallback = last ?? apply(block, { type: 'op_scale', factor: 0 }, y);
-        y = apply(block, { type: 'op_where' }, keep, y, fallback);
+        const fallback = last ? (detach ? at({ type: 'op_stop' }, last) : last) : at({ type: 'op_scale', factor: 0 }, y);
+        y = at({ type: 'op_where' }, keep, y, fallback);
       }
       last = y;
       if (mode !== 'last') {
-        const sample = apply(block, { type: 'op_expand', axis: 0 }, y);
-        sequence = sequence ? apply(block, { type: 'merge', op: 'concat', axis: 0 }, sequence, sample) : sample;
+        const sample = at({ type: 'op_expand', axis: 0 }, y);
+        sequence = sequence ? at({ type: 'merge', op: 'concat', axis: 0 }, sequence, sample) : sample;
       }
     }
     if (mode === 'all') return [sequence!, ...states];

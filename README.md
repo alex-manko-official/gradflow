@@ -91,6 +91,20 @@ In **Shape & slice**, create `arange 0 to 6 step 1` and reshape it to `2, 3`. Th
 
 Elementwise operations align shapes from the right. Adding a vector of length 3 to the matrix adds the vector to each row. Use **concat** to extend an existing axis or **stack** to introduce a new one. Reshape accepts a single `-1` to infer a missing dimension.
 
+### Use the same blocks inside a network
+
+Connect an **Input** or a layer output directly to a **Tensor math** or **Shape & slice** block. The result is a graph connection that supports training. For example, multiply a two-feature input by a **Parameter** with shape `in, 1` using **matmul**, then use **elementwise +** to add a bias parameter of shape `1`. Connect the result to the output of **Model from inputs**.
+
+Graph axes count from zero within each sample. A reduction over `all` keeps one value per sample with shape `[1]`. The same convention applies to dot products and individual elements. Use **dimensions** to read the sample shape during construction.
+
+| Blocks | Supported on graph connections |
+| --- | --- |
+| Arithmetic | Elementwise `+`, `−`, `×`, `÷` between two nodes or a node and a number, dot and matmul between nodes |
+| Shapes and indexing | Reshape, flatten, transpose, squeeze, unsqueeze, value at indices, select, slice with step 1, concat and stack |
+| Reductions | Sum, mean, min and max on a single axis or all sample axes |
+
+For two branches, connect two graph nodes. To feed a data tensor into a network, declare an input and supply the tensor at training or prediction time. Use **Graph math → Gather** for nonconsecutive indices. Powers, argmax, standard deviation and conversion to lists operate on data outside the graph.
+
 ## Use your own data
 
 1. Click **Files** in the top toolbar. In the drawer on the left, click **Add files** or drop a UTF-8 CSV, JSON or TXT file into the panel. Click the filename to open its preview. A CSV needs a header with distinct column names.

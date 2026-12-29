@@ -25,6 +25,23 @@ const imageDefs = [
     tooltip: 'Name classes and choose PNG or JPEG files. Each image becomes a resized RGB sample scaled to 0–1.',
   },
   {
+    type: 'gradflow_image_pairs', message0: 'paired %1 images and %2 masks width %3 height %4',
+    args0: [
+      { type: 'field_dropdown', name: 'CHANNELS', options: [['grayscale', 'gray'], ['RGB', 'rgb']] },
+      { type: 'field_dropdown', name: 'MASK', options: [['binary', 'binary'], ['class ID', 'ids']] },
+      number('WIDTH'), number('HEIGHT'),
+    ], output: 'Dictionary',
+    tooltip: 'Choose photos and matching PNG masks. Save the pairs in a variable. Both use the same nearest-neighbor resize.',
+  },
+  {
+    type: 'gradflow_image_pair_data', message0: '%1 of image pairs %2',
+    args0: [
+      { type: 'field_dropdown', name: 'MODE', options: [['images', 'images'], ['masks', 'masks']] },
+      { type: 'input_value', name: 'PAIRS', check: 'Dictionary' },
+    ], output: 'Tensor',
+    tooltip: 'Get normalized image inputs or one class ID per pixel. Transparent pixels are marked −1 to ignore.',
+  },
+  {
     type: 'gradflow_image_resize', message0: 'resize %1 width %2 height %3',
     args0: [image(), number('WIDTH'), number('HEIGHT')], output: 'Tensor',
     tooltip: 'Use bilinear interpolation to resize each image to this width and height.',

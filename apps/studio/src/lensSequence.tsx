@@ -8,13 +8,15 @@ export function AttentionLens({ p }: { p: LensProps }) {
   const [query, setQuery] = useIndex(queries);
   const [key, setKey] = useIndex(keys);
   const layer = p.layer;
-  const causal = layer.type === 'masked_attention' && layer.causal;
+  const causal = layer.type === 'masked_attention' ? layer.causal : p.attentionCausal;
   const mask = layer.type === 'masked_attention' ? p.inputs.at(-1) : undefined;
   const sample = useMemo(() => {
     if (!attention) return;
     const start = head * queries * keys;
     const values = new Float32Array(attention.data.subarray(start, start + queries * keys));
-    if (mask) {
+    if (p.attentionMask) {
+      for (let i = 0; i < values.length; i++) if (!p.attentionMask.data[start + i]) values[i] = NaN;
+    } else if (mask) {
       const byQuery = mask.shape.length === 3;
       for (let i = 0; i < values.length; i++) {
         const q = Math.floor(i / keys), k = i % keys;
@@ -23,7 +25,7 @@ export function AttentionLens({ p }: { p: LensProps }) {
       }
     }
     return values;
-  }, [attention, head, queries, keys, causal, mask, p.inputs.length]);
+  }, [attention, head, queries, keys, causal, mask, p.inputs.length, p.attentionMask]);
   if (!sample) return <p className="lens-note">No attention scores were captured for this sample.</p>;
   let best = -1, sum = 0, visible = 0;
   for (let k = 0; k < keys; k++) {
@@ -35,6 +37,7 @@ export function AttentionLens({ p }: { p: LensProps }) {
   }
   const score = sample[query * keys + key];
   const width = p.output?.shape.at(-1);
+  const outputRow = p.output?.shape.length === 4 ? head * queries + query : query;
   return <>
     <div className="lens-summary"><b>Attention distribution</b><span>{heads} {heads === 1 ? 'head' : 'heads'}{causal && ' · causal'}</span></div>
     <div className="lens-controls">
@@ -57,9 +60,10 @@ export function AttentionLens({ p }: { p: LensProps }) {
           data={sample.subarray(query * keys, (query + 1) * keys)} selected={key} probability onPick={setKey} unavailable="Masked" />
       </div>
     </div>
-    <p className="lens-note">Darker cells carry more attention for this head.{mask && ' Grey cells are masked.'}</p>
-    {width && p.output && <Heat short label={'Output at query ' + (query + 1) + ' · all heads'} rows={1} cols={width}
-      data={p.output.data.subarray(query * width, (query + 1) * width)} />}
+    <p className="lens-note">Darker cells carry more attention for this head.{(mask || p.attentionMask) && ' Grey cells are masked.'}</p>
+    {width && p.output && <Heat short label={'Output at query ' + (query + 1) +
+      (p.output.shape.length === 4 ? ' · head ' + (head + 1) : ' · all heads')} rows={1} cols={width}
+      data={p.output.data.subarray(outputRow * width, (outputRow + 1) * width)} />}
   </>;
 }
 

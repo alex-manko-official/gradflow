@@ -3,7 +3,7 @@ import '@tensorflow/tfjs-backend-cpu';
 import * as tf from '@tensorflow/tfjs-core';
 import type * as tfl from '@tensorflow/tfjs-layers';
 import {
-  compileModel, disposeModel, installModelWeights, newModel, predictHeads, readModelWeights, trainModel,
+  compileModel, disposeModel, evaluateLoss, installModelWeights, newModel, predictHeads, readModelWeights, trainModel,
 } from '../src/engine';
 import { type Model, type Tensor } from '../src/ir';
 import { advancedPython, advancedShape, advancedValue, createAdvancedLayer, parseAdvancedLayer } from '../src/advancedLayers';
@@ -69,6 +69,7 @@ describe('trainable tensor operations', () => {
         const map = probe.layers.find(l => l.attention)?.attention;
         expect(map?.shape).toEqual([1, 1, 3, 3]);
         close(map!.data, [1,0,0, 1,0,0, 1,0,0]);
+        close(probe.layers.find(l => l.attentionMask)!.attentionMask!.data, [1,0,0, 1,0,0, 1,0,0]);
       }
       const file = await serializeModel(model);
       restored = await restoreModel(file);
@@ -164,6 +165,57 @@ describe('trainable tensor operations', () => {
       });
     });
   });
+
+  it('uses graph Softmax exactly once in classification, loss and gradient inspection', () => {
+    const baseline = tf.memory().numTensors;
+    const model = newModel();
+    model.layers.push({ type: 'linear', units: 2 }, { type: 'op_softmax', axis: 0 });
+    model.graph = { inputs: [[2]], parents: [[-1], [0]], outputs: [1] };
+    model.inputShape = [2];
+    model.inputDim = 2;
+    compileModel(model, 'sgd', 0.02, 'crossentropy');
+    model.classNames = ['left', 'right'];
+    const x = fromNested([[1, 0]]);
+    const y = fromNested([0]);
+    try {
+      installModelWeights(model, [
+        { layer: 0, name: 'kernel', shape: [2, 2], values: Float32Array.of(3, 0, 0, 3) },
+        { layer: 0, name: 'bias', shape: [2], values: Float32Array.of(0, 0) },
+      ]);
+      const p = 1 / (1 + Math.exp(-3));
+      close(predictHeads(model, x)[0].data, [p, 1 - p]);
+      expect(evaluateLoss(model, x, y)).toBeCloseTo(-Math.log(p), 5);
+      const probe = probeModel(model, x, { targets: y });
+      close(probe.outputs[0].data, [p, 1 - p]);
+      close(probe.layers[0].weights[1].gradient!.data, [p - 1, 1 - p]);
+    } finally { disposeModel(model); }
+    expect(tf.memory().numTensors).toBe(baseline);
+  });
+
+  it('provides seeded initializers, identical rows and zero anchor gradients', () => {
+    const baseline = tf.memory().numTensors;
+    for (const init of ['uniform', 'normal', 'he', 'xavier', 'ones', 'zeros', 'constant'] as const) {
+      const read = () => {
+        const layer = createAdvancedLayer({ type: 'op_parameter', shape: 'in, 2', name: 'W', init,
+          seed: 42, trainable: true, value: -7 });
+        try {
+          return tf.tidy(() => {
+            const anchor = tf.ones([2, 3]);
+            const apply = (a: tf.Tensor) => layer.apply(a) as tf.Tensor;
+            const output = values(apply(anchor));
+            const grad = tf.grad(a => tf.sum(apply(a)))(anchor);
+            close(values(grad), Array(6).fill(0));
+            expect(output.every(Number.isFinite)).toBe(true);
+            expect(output.slice(0, 6)).toEqual(output.slice(6));
+            if (init === 'constant') expect(output[0]).toBe(-7);
+            return output;
+          });
+        } finally { layer.dispose(); }
+      };
+      expect(read()).toEqual(read());
+    }
+    expect(tf.memory().numTensors).toBe(baseline);
+  });
 });
 
 describe('graph math shapes and gradients', () => {
@@ -171,7 +223,8 @@ describe('graph math shapes and gradients', () => {
     for (const type of Object.keys(mathLabels)) {
       const block = { type: 'gradflow_' + type, id: 'value' };
       const spec = advancedValue(block, (_, fallback) => fallback);
-      expect(parseAdvancedLayer({ ...Object(spec), injected: 'ignored' })).toEqual(spec);
+      expect(parseAdvancedLayer(spec)).toEqual(spec);
+      expect(() => parseAdvancedLayer({ ...Object(spec), injected: 'ignored' })).toThrow(/Unexpected fields/);
       expect(advancedPython(block, () => '')).toBeTruthy();
     }
     const p = { type: 'op_parameter', shape: 'in/2, in*2', name: 'W', init: 'he', seed: 1, value: 0, trainable: true } as const;

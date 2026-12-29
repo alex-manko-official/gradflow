@@ -64,6 +64,10 @@
   font-size: 13px;
 }
 
+.image-drop.image-pair { position: relative; padding: 12px; }
+.image-pair:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.image-pair input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+
 .image-drop canvas {
   display: block;
   max-height: 38vh;

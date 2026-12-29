@@ -7,19 +7,24 @@ function residual() {
   const apply = (LAYER: AstBlock, SOURCE: AstBlock) => op('graph_apply', { LAYER, SOURCE });
   const input = () => op('module_port', {}, { INDEX: 1 });
   const project = (x: AstBlock) => apply(op('linear', { UNITS: op('module_width') }), x);
+  const branch=set('correction',apply(op('tanh'),project(input())));
+  const gate=set('gate',apply(op('sigmoid'),project(input())));
+  branch.next={block:gate};
+  const blend=op('graph_merge',{A:get('correction'),B:get('gate')},{OP:'multiply'});
+  const strength=op('module_setting',{DEFAULT:number(1)},{KEY:'strength'});
   const definition = {
     ...op('module_define', {
-      BODY: set('branch', apply(op('tanh'), project(input()))),
-      RESULT: op('graph_merge', { A: input(), B: project(get('branch')) }, { OP: 'add' }),
+      BODY: branch,
+      RESULT: op('graph_merge', { A: input(), B: apply(op('op_scale',{FACTOR:strength}),blend) }, { OP: 'add' }),
     }, {
       NAME: 'Residual', INPUTS: 1, OUTPUTS: 1, DEFAULT_WIDTH: 0, LABELS: 'x', RETURNS: 'features',
-      DESCRIPTION: 'Add the transformed branch back to the input.',
+      DESCRIPTION: 'Gate the correction with Sigmoid. Set strength to 0 to pass the input through unchanged.',
     }),
     x: 780, y: 40,
   };
   const use = (SOURCE: AstBlock) => op('module_call', { SOURCE, WIDTH: number(0) }, { NAME: 'Residual', WEIGHTS: 'own' });
   const state = workspace(
-    print(text('Learn XOR with two residual blocks. Each block adds its input to a learned branch.')),
+    print(text('Learn XOR with two residual blocks. Each block learns how much correction to add to its input.')),
     set('data', op('dataset', {}, { DATASET: 'XOR' })),
     set('samples', op('features', { DATASET: get('data') })),
     set('targets', op('labels', { DATASET: get('data') })),

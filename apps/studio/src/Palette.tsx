@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import * as Blockly from 'blockly';
 import { CATEGORIES, type CategoryDef } from './blocks';
+import { mathLabels, spatialLabels } from '@gradflow/core';
 import { spawnBlock } from './spawn';
 
 interface Props {
@@ -209,6 +210,18 @@ function blockLabel(type: string): string {
     gradflow_fit_checkpoint: 'checkpoint · save best model',
     gradflow_fit_step: 'StepLR · learning rate schedule',
     gradflow_fit_cosine: 'CosineAnnealingLR · learning rate',
+    gradflow_module_call: 'Use module · reusable graph',
+    gradflow_module_define: 'Define module · inputs and outputs',
+    gradflow_module_setting: 'Module setting · named number',
+    gradflow_module_scan: 'Scan recurrent cell · state and mask',
+    gradflow_module_repeat: 'Repeat module · own or shared weights',
+    gradflow_generate_text: 'Generate text · top k, top p and temperature',
+    gradflow_language_batch: 'Next-character tokens, targets or mask',
+    gradflow_shape_pairs: 'Shape images and segmentation masks',
+    gradflow_move_pixels: 'Rotate and shift images or masks',
+    gradflow_fit_gradient: 'Clip gradients and accumulate batches',
+    gradflow_fit_group: 'Learning rate for group of layers',
+    gradflow_fit_weight: 'Weight loss per output',
     gradflow_fit_plateau: 'ReduceLROnPlateau · learning rate',
     gradflow_fit_exponential: 'ExponentialLR · learning rate',
     gradflow_image_camera: 'take a photo · webcam',
@@ -234,5 +247,8 @@ function blockLabel(type: string): string {
     logic_negate: 'not',
     text_join: 'join text …',
   };
+  const key=type.replace(/^gradflow_/,'');
+  if(Object.hasOwn(mathLabels,key))return mathLabels[key as keyof typeof mathLabels];
+  if(Object.hasOwn(spatialLabels,key))return spatialLabels[key as keyof typeof spatialLabels];
   return map[type] ?? type.replace(/^gradflow_/, '').replaceAll('_', ' ');
 }

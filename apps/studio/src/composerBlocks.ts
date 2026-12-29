@@ -27,7 +27,7 @@ const graphDefs = [
     'Use a dataset, tensor or connection. The batch axis is omitted.', 'Array', graph),
   def('auto_size', 'Auto · %1 from %2', [dropdown('MODE', [
     ['output units', 'output'], ['classes', 'classes'], ['binary output', 'binary'], ['regression output', 'regression'],
-    ['feature width', 'features'], ['hidden width', 'hidden'], ['attention heads', 'heads'], ['vocabulary size', 'vocab'],
+    ['feature width', 'features'], ['half width', 'half'], ['double width', 'double'], ['hidden width', 'hidden'], ['attention heads', 'heads'], ['vocabulary size', 'vocab'],
   ]), input('DATA', ['Dataset', 'Tensor', 'Node', 'Dictionary'])],
     'Output units uses the class count of a dataset or the width of numeric targets. Choose classes for integer IDs. Hidden width suggests 8–256 units. Attention heads divide the feature width.', 'Number', graph),
   branch('input', 'Input · sample shape %1', [input('SHAPE', ['Array','Shape','String','Number'])],

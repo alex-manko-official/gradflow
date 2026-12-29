@@ -38,6 +38,20 @@ function shapeOnly(model:Model):Model {
   return {...meta,layers:meta.layers.slice(),frozen:model.frozen && structuredClone(model.frozen)};
 }
 
+/** Match the same operation across unrolled cell applications. Layer order alone
+ * is insufficient because graph traversal may visit the last time step first. */
+export function sequenceLayer(model: Model, current: number, step: number): number {
+  const steps = model.layerSteps;
+  if (!steps || !step || steps[current] === step) return current;
+  const candidates = steps.flatMap((s, i) => s === step ? [i] : []);
+  const group = model.weightGroups?.[current];
+  const source = model.layerIds?.[current];
+  const match = candidates.find(i => group && model.weightGroups?.[i] === group) ??
+    candidates.find(i => source && model.layerIds?.[i] === source && model.layers[i].type === model.layers[current].type);
+  if (match !== undefined) return match;
+  return candidates.find(i => model.weightGroups?.[i]) ?? candidates[0] ?? current;
+}
+
 function take(weights: ReturnType<typeof weightSlots>):ModelWeight[] {
   return weights.map(({layer,name,variable})=>{
     const value=variable.read();

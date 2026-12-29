@@ -69,7 +69,8 @@ export function workshopValue(block:AstBlock,input:Input):Value {
       let best=0;
       for(let k=1;k<c;k++)if(x.data[p+k]>x.data[p+best])best=k;
       const v=c===1?x.data[p]:best;
-      result[i]=isTensor(labels)?Number(Math.round(v)!==labels.data[idx*h*w+i]):v;
+      const expected=isTensor(labels)?labels.data[idx*h*w+i]:undefined;
+      result[i]=expected===undefined?v:Number(expected!==-1&&Math.round(v)!==expected);
     }
     return createTensor(result,[h,w]);
   }

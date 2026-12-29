@@ -3,8 +3,11 @@ import type { AstBlock } from './interpreter';
 import { GradflowError, isDataset, isTensor, type Dataset, type Tensor, type Value } from './ir';
 import { checkedSize } from './tensor';
 import { dimension, imageOp, type ImageInput } from './imageOps';
+import { checkPairSize, pairedTensor, type PairRequest } from './imagePairs';
+export { loadImagePairs, matchImagePairs, type PairRequest, type PixelFrame } from './imagePairs';
 
 export type ImageRequest =
+  | PairRequest
   | { kind: 'image' | 'camera'; blockId: string }
   | { kind: 'dataset'; blockId: string; width: number; height: number };
 
@@ -14,7 +17,7 @@ export interface ImageHost {
 
 const operations = new Set([
   'load', 'camera', 'dataset', 'digits', 'resize', 'grayscale', 'to_tensor', 'from_tensor',
-  'normalize', 'rotate', 'flip', 'crop', 'brightness', 'noise',
+  'normalize', 'rotate', 'flip', 'crop', 'brightness', 'noise', 'pairs', 'pair_data',
 ]);
 
 export function isImageBlock(type: string): boolean {
@@ -75,7 +78,9 @@ async function requestImages(request: ImageRequest, host: ImageHost): Promise<Va
   const { blockId } = request;
   if (!host.onImages) throw new GradflowError('Open this program in Studio to choose images.', { blockId });
   const value = await host.onImages(request);
-  if (request.kind === 'dataset') {
+  if (request.kind === 'pairs') {
+    pairedTensor(value, 'images', blockId, request);
+  } else if (request.kind === 'dataset') {
     if (!isDataset(value) || !value.sampleShape) throw new GradflowError('Choose a labeled set of images.', { blockId });
   } else if (!isTensor(value) || value.shape.length !== 3) {
     throw new GradflowError('Choose a single image.', { blockId });
@@ -88,6 +93,18 @@ export function evalImageBlock(block: AstBlock, input: ImageInput, host: ImageHo
   const op = type.slice('gradflow_image_'.length);
   if (!isImageBlock(type)) throw new GradflowError('Unknown image operation.', { blockId: id });
   if (op === 'digits') return loadDigits();
+  if (op === 'pair_data') return pairedTensor(input('PAIRS'), block.fields?.MODE === 'masks' ? 'masks' : 'images', id);
+  if (op === 'pairs') {
+    const request: PairRequest = {
+      kind: 'pairs', blockId: id,
+      width: dimension(input('WIDTH', 32), 'width', id),
+      height: dimension(input('HEIGHT', 32), 'height', id),
+      channels: block.fields?.CHANNELS === 'rgb' ? 'rgb' : 'gray',
+      mask: block.fields?.MASK === 'ids' ? 'ids' : 'binary',
+    };
+    checkPairSize(request, 1);
+    return requestImages(request, host);
+  }
   if (op === 'load' || op === 'camera') {
     return requestImages({ kind: op === 'load' ? 'image' : 'camera', blockId: id }, host);
   }
@@ -113,6 +130,9 @@ export function imagePython(block: AstBlock, expr: (b: AstBlock | null) => strin
     case 'digits': return 'load_dataset("Digits")';
     case 'load': return 'choose_image(mode="RGB")';
     case 'camera': return 'capture_frame()';
+    case 'pairs': return `choose_image_pairs(width=${arg('WIDTH', '32')}, height=${arg('HEIGHT', '32')}, ` +
+      `channels="${block.fields?.CHANNELS === 'rgb' ? 'rgb' : 'gray'}", mask="${block.fields?.MASK === 'ids' ? 'ids' : 'binary'}", resize="nearest")`;
+    case 'pair_data': return arg('PAIRS') + (block.fields?.MODE === 'masks' ? '["masks"]' : '["images"]');
     case 'dataset': return `choose_labeled_images(width=${arg('WIDTH', '16')}, height=${arg('HEIGHT', '16')})`;
     case 'resize': return `resize_image(${x}, width=${arg('WIDTH', '32')}, height=${arg('HEIGHT', '32')})`;
     case 'grayscale': return `grayscale(${x})`;

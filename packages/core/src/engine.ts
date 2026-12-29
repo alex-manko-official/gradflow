@@ -253,7 +253,7 @@ export function validateTrainingInputs(
 export function validateOutput(layers: LayerSpec[], loss: LossName, classes?: number, blockId?: string): void {
   if (!layers.some(l => l.type === 'linear' || l.type === 'dense' ||
     (l.type === 'op_parameter' && l.trainable) || (l.type === 'formula_activation' && l.formula.includes('weight')))) {
-    throw new GradflowError('The model needs at least one Dense layer or a trainable activation.', { blockId });
+    throw new GradflowError('The model needs at least one Dense layer, trainable parameter or trainable activation.', { blockId });
   }
   const last = layers.at(-1)!;
   const activation = outputActivation(last);

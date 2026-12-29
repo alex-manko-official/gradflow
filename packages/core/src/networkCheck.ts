@@ -1,5 +1,9 @@
 import type { AstBlock as Block, ChartSpec, WorkspaceState } from './interpreter';
-import { child, safeFacts, literal, basePlan, shapeBlock, type NetworkNode, type NetworkPlan, type NetworkCheck, type NodeInfo } from './blueprint';
+import { blockScalar, setArg, child, safeFacts, literal, basePlan, shapeBlock, type NetworkNode, type NetworkPlan, type NetworkCheck, type NodeInfo } from './blueprint';
+import { autoSize } from './auto';
+import { modulePlan } from './modulePlan';
+import { mathLabels } from './mathLayers';
+import { spatialLabels } from './spatialLayers';
 import { inferLayer, inputSize } from './graph';
 import { advancedValue, isAdvancedBlock } from './advancedLayers';
 import { newNetworkValue, isNetworkBlock } from './network';
@@ -12,6 +16,10 @@ export function nodeName(node: NetworkNode) {
   const b = node.op;
   const type = opKey(node);
   if (node.observed) return node.observed.title;
+  if (Object.hasOwn(mathLabels,type)) return mathLabels[type as keyof typeof mathLabels];
+  if (Object.hasOwn(spatialLabels,type)) return spatialLabels[type as keyof typeof spatialLabels];
+  if (type==='module_output') return 'Output '+String(b.fields?.INDEX??1);
+  if (type.startsWith('module_')) return (type==='module_scan'?'Scan · ':type==='module_repeat'?'Repeat · ':'')+String(b.fields?.NAME??'Module');
   if (type === 'component') return String(b.fields?.NAME ?? 'Component');
   if (type === 'graph_merge') return String(b.fields?.OP ?? 'add');
   const label: Record<string,string> = {
@@ -24,6 +32,7 @@ export function nodeName(node: NetworkNode) {
 }
 export function ports(node: NetworkNode): string[] {
   if (inputNode(node)) return [];
+  if (node.portNames) return node.portNames;
   const type = opKey(node);
   if (type === 'graph_merge' || type === 'graph_concat') return ['A','B'];
   if (['op_binary','op_stack','op_matmul'].includes(type)) return ['A','B'];
@@ -145,7 +154,81 @@ function sequence(b: Block|null): (Block|null)[] {
   return [b];
 }
 
-export function checkNetwork(plan: NetworkPlan): NetworkCheck {
+function inspectModule(n:NetworkNode,parents:NodeInfo[],plan:NetworkPlan,path:string[],budget:{visits:number},inspection:Inspection):
+  Summary & {results?:(number[]|null)[]} {
+  const key=opKey(n);
+  if(key==='module_output'){
+    const i=Number(n.op.fields?.INDEX??1)-1;
+    const outs=parents[0].results??[parents[0].shape];
+    if(i<0||i>=outs.length)throw new Error('Choose an existing module output.');
+    return {shape:outs[i],params:0};
+  }
+  const name=String(n.op.fields?.NAME??'').trim(),def=plan.modules?.get(name);
+  if(!def)throw new Error('Define '+name+' in Modules.');
+  if(path.includes(name)||path.length>=24)throw new Error('A module cannot call itself or exceed 24 levels of nesting.');
+  const shapes=parents.map(p=>p.shape);
+  if(!shapes.every((s):s is number[]=>!!s))throw new RuntimeValue();
+  const scan=key==='module_scan', steps=shapes[0][0];
+  const size=child(n.op,'WIDTH');
+  const w=size?literal(size,plan):Number(def.fields?.DEFAULT_WIDTH??8);
+  const times=key==='module_repeat'?literal(child(n.op,'TIMES'),plan):1;
+  if(w===undefined||times===undefined)throw new RuntimeValue();
+  const width=Number(w)||shapes[0].at(-1)!;
+  if(!Number.isInteger(width)||width<1||width>4096||!Number.isInteger(times)||Number(times)<1||Number(times)>256)
+    throw new Error('Use a width from 0 to 4096 and 1 to 256 repeats.');
+  const count=Number(def.fields?.INPUTS??1);
+  if(count<1||count>64||!Number.isInteger(count))throw new Error('Choose 1–64 inputs.');
+  if(scan&&(count<2||shapes[0].length<2||steps>256))throw new Error('Scan needs [time, features] and a cell with at least two inputs.');
+  if(scan&&child(n.op,'MASK')&&String(shapes.at(-1))!==String(steps))throw new Error('Connect a mask with one flag per step.');
+  let sources=scan?[shapes[0].slice(1),...Array.from({length:count-1},()=>child(n.op,'STATE')?shapes[1]:[width])]:shapes;
+  const defs=[...plan.modules!.values(),...plan.components.values()];
+  let params:number|null=0, results:(number[]|null)[]=[];
+  const shared=n.op.fields?.WEIGHTS==='shared';
+  const group='module:'+name;
+  for(let i=0;i<Number(times);i++){
+    if(sources.length!==count)throw new Error('Check the number of inputs and outputs for '+name+'.');
+    const signature=JSON.stringify(sources);
+    const previous=shared?inspection.groups.get(group):undefined;
+    if(previous&&(previous.width!==width||previous.shape!==signature))
+      throw new Error('Shared calls to '+name+' need matching input shapes and width.');
+    let inner:NetworkPlan;
+    try{inner=modulePlan({blocks:{languageVersion:0,blocks:defs}},name,sources,width);}
+    catch(e){if((e as Error).message.includes('in Blocks'))throw new RuntimeValue();throw e;}
+    const config=child(n.op,'SETTINGS');
+    if(config){
+      if(config.type!=='gradflow_dict')throw new RuntimeValue();
+      inner.settings=new Map();
+      for(const field of Object.keys(config.inputs??{}).filter(k=>k.startsWith('KEY'))){
+        const key=literal(child(config,field),plan),value=literal(child(config,'VALUE'+field.slice(3)),plan);
+        if(typeof key!=='string'||typeof value!=='number')throw new RuntimeValue();
+        inner.settings.set(key.trim(),value);
+      }
+    }
+    const report=inspectPlan(inner,[...path,name],budget);
+    if(report.problems.length)throw new Error(name+' · '+report.problems[0].message);
+    results=inner.outputs.map(o=>report.details.get(o)?.shape??null);
+    if(!previous)params=report.params===null||params===null?null:params+report.params;
+    if(shared)inspection.groups.set(group,{width,shape:signature});
+    if(scan){
+      const states=results.length===1?results:results.slice(1);
+      if(states.length!==count-1||states.some((s,j)=>s&&String(s)!==String(sources[j+1])))
+        throw new Error('The next state must match the shape of the previous state.');
+      const sequence=results[0]?[steps,...results[0]]:null;
+      results=n.op.fields?.RETURN==='all'?[sequence,...states]:n.op.fields?.RETURN==='sequence'?[sequence]:[results[0]];
+    }
+    if(i+1<Number(times)){
+      if(!results.every((s):s is number[]=>!!s))throw new RuntimeValue();
+      sources=results;
+    }
+  }
+  return {shape:results.length===1?results[0]:null,params,results};
+}
+
+export function checkNetwork(plan:NetworkPlan):NetworkCheck{
+  return inspectPlan(plan);
+}
+
+function inspectPlan(plan: NetworkPlan, path:string[]=[], budget={visits:0}): NetworkCheck {
   const details = new Map<string,NodeInfo>(), order: NetworkNode[] = [];
   const problems: NetworkCheck['problems'] = [];
   const map = new Map(plan.nodes.map(n => [n.id,n]));
@@ -167,13 +250,25 @@ export function checkNetwork(plan: NetworkPlan): NetworkCheck {
       return details.get(id);
     });
     const data: NodeInfo = { name:nodeName(n), shape:null, params:null, depth: parentInfo.reduce((v,p) => Math.max(v,(p?.depth ?? 0)+1),0) };
-    if (n.observed) {
+    if (++budget.visits>8192) {
+      problem(n.id,'Reduce module nesting or use fewer layers.');
+    } else if (n.observed) {
       data.shape = n.observed.shape; data.params = n.observed.params;
     } else if (n.parents.length !== ports(n).length || parentInfo.some(p => !p)) {
       problem(n.id,'Connect every input on ' + data.name + '.','Choose a layer output, then the empty input.');
     } else {
       try {
-        const info = inspectOp(n.op,parentInfo.map(p => p?.shape ?? null),plan,inspection);
+        const key=opKey(n);
+        let op=n.op;
+        if(n.relative){
+          const mode=String(child(op,n.relative)?.fields?.MODE);
+          const size=autoSize(mode,{shape:parentInfo[0]?.shape??undefined});
+          if(typeof size!=='number')throw new RuntimeValue();
+          op=setArg(op,n.relative,blockScalar(size,op.id+'_auto'));
+        }
+        const info = key.startsWith('module_') ? inspectModule(n,parentInfo as NodeInfo[],plan,path,budget,inspection)
+          : inspectOp(op,parentInfo.map(p => p?.shape ?? null),plan,inspection);
+        if('results' in info)data.results=info.results as NodeInfo['results'];
         data.shape = info.shape;
         data.params = info.params;
         data.name = info.label ?? data.name;

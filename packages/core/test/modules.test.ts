@@ -5,7 +5,7 @@ import { WorkspaceRunner, type AstBlock, type WorkspaceState } from '../src/inte
 import { GradflowError, type GraphNode, type Model, type Value } from '../src/ir';
 import { MODULE_EXAMPLES } from '../src/moduleExamples';
 import { exportModule, importModule, listModuleNames } from '../src/moduleFile';
-import { testModule } from '../src/moduleTest';
+import { moduleSettings, testModule } from '../src/moduleTest';
 import { program } from '../src/advancedExamples';
 import { disposeModel, predictHeads } from '../src/engine';
 import { restoreModel, serializeModel } from '../src/modelFile';
@@ -84,15 +84,63 @@ describe('visual modules', () => {
     expect(tf.memory().numTensors).toBe(before);
   });
 
+  it('backpropagates through time to one shared weight, or stops at the preceding state', async () => {
+    const before = tf.memory().numTensors;
+    const gain = apply(op('op_parameter', { SHAPE: text('1') }, { NAME: 'gain', INIT: 'ones', TRAINABLE: true }), port());
+    const cell = define('Accumulator', add(apply(op('op_binary', {}, { OP: 'multiply' }), pair(port(), gain)), port(2)), 2);
+    for (const detached of [false, true]) {
+      const scan = define('Scan', op('module_scan', { SOURCE: port(), WIDTH: number(1) },
+        { NAME: 'Accumulator', RETURN: 'last', DETACH: detached }));
+      const result = await testModule(state(cell, scan), 'Scan', [[3, 1]], 1, [[2, 3, 4]]);
+      expect(result.values).toEqual([[9]]);
+      expect(result.params).toBe(1);
+      expect(result.gradient.count).toBe(1);
+      expect(result.gradient.norm).toBe(detached ? 4 : 9);
+    }
+    expect(tf.memory().numTensors).toBe(before);
+  });
+
+  it('keeps distinct hidden and carry states when a cell returns three outputs', async () => {
+    const tuple = (values: AstBlock[]): AstBlock => ({
+      id: 'tuple', type: 'lists_create_with', extraState: { itemCount: values.length },
+      inputs: Object.fromEntries(values.map((block, i) => ['ADD' + i, { block }])),
+    });
+    const cell = define('Cell', tuple([add(port(2), port(3)), add(port(), port(2)), add(port(2), port(3))]), 3, 3);
+    const scan = define('Scan', op('module_scan', {
+      SOURCE: port(), STATE: pair(port(2), port(3)), WIDTH: number(1),
+    }, { NAME: 'Cell', RETURN: 'all' }), 3, 3);
+    const result = await testModule(state(cell, scan), 'Scan', [[3, 1], [1], [1]], 1, [[2, 3, 4], [1], [2]]);
+    expect(result.values).toEqual([[3, 6, 12], [10], [12]]);
+  });
+
   it('tests a module with a separate forward pass and checks the sample sizes', async () => {
     const before = tf.memory().numTensors;
     const s = MODULE_EXAMPLES[0].workspace();
     const original = JSON.stringify(s);
     const result = await testModule(s, 'Residual', [[3]], 0);
-    expect(result).toMatchObject({ outputs: [[3]], layers: 4, params: 24, values: [[0, 0, 0]] });
+    expect(result).toMatchObject({ outputs: [[3]], layers: 7, params: 24, values: [[0, 0, 0]] });
     await expect(testModule(s, 'Residual', [[3]], 0, [[0]])).rejects.toThrow(/3 finite numbers/);
     expect(JSON.stringify(s)).toBe(original);
     expect(tf.memory().numTensors).toBe(before);
+  });
+
+  it('supports passthrough branches and duplicate outputs in an isolated test', async () => {
+    const def = define('Fan out', pair(port(), port()), 1, 2);
+    const result = await testModule(state(def), 'Fan out', [[2]], 0, [[-1, 3]]);
+    expect(result).toMatchObject({ values: [[-1, 3], [-1, 3]], layers: 0, params: 0, outputs: [[2], [2]] });
+    expect(result.gradient.count).toBe(0);
+  });
+
+  it('overrides named numeric settings and differentiates the first output with respect to each weight', async () => {
+    const setting = op('module_setting', { DEFAULT: number(2) }, { KEY: 'units' });
+    const def = define('Configurable', apply(op('linear', { UNITS: setting }), port()));
+    expect(moduleSettings(def)).toEqual(new Map([['units', 2]]));
+    const defaults = await testModule(state(def), 'Configurable', [[2]], 0, [[3, 4]]);
+    expect(defaults.outputs).toEqual([[2]]);
+    const result = await testModule(state(def), 'Configurable', [[2]], 0, [[3, 4]], { units: 3 });
+    expect(result.outputs).toEqual([[3]]);
+    expect(result.gradient).toEqual({ count: 9, nonzero: 3, maximum: 4, norm: Math.sqrt(26) });
+    expect(() => interpreter(def).evalBlock(setting)).toThrow(/inside a module/);
   });
 
   it.each(MODULE_EXAMPLES)('trains, serializes and reloads $id with working weights', async example => {
@@ -112,6 +160,8 @@ describe('visual modules', () => {
       const recurrent = example.id === 'custom-rnn';
       if (recurrent) {
         expect(inspectModel(model).params).toBe(61);
+        expect(model.layerSteps?.filter((_, i) => model.layers[i].type === 'op_slice').sort()).toEqual([1, 2, 3]);
+        expect(model.layerSteps?.filter((_, i) => model.layers[i].type === 'linear').sort()).toEqual([1, 1, 2, 2, 3, 3, null]);
         expect(weightLinks(model)?.some((first, i) => first != null && first !== i)).toBe(true);
       } else expect(weightLinks(model)).toBeUndefined();
       const saved = await serializeModel(model);

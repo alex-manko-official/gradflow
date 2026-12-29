@@ -86,6 +86,7 @@ export function graphModel(inputs: GraphNode[], outputs: GraphNode[], id: string
   const refs = new Map<GraphNode, number>();
   const parents: number[][] = [];
   const weights: (string | null)[] = [];
+  const steps: (number | null)[] = [];
   model.layerIds = [];
   for (const [i, node] of inputs.entries()) {
     if (node.layer || refs.has(node)) throw new GradflowError('Use each original Input once in the inputs slot.', { blockId: id });
@@ -101,6 +102,7 @@ export function graphModel(inputs: GraphNode[], outputs: GraphNode[], id: string
     const index = model.layers.push(node.layer) - 1;
     model.layerIds!.push(node.blockId);
     weights.push(node.weightGroup ?? null);
+    steps.push(node.step ?? null);
     refs.set(node, index);
     parents.push(incoming);
     return index;
@@ -108,6 +110,7 @@ export function graphModel(inputs: GraphNode[], outputs: GraphNode[], id: string
   const graph = { inputs: inputs.map(n => n.shape.slice()), parents, outputs: outputs.map(n => visit(n)) };
   model.graph = validateGraph(graph, model.layers, id);
   if (weights.some(Boolean)) model.weightGroups = weights;
+  if (steps.some(Boolean)) model.layerSteps = steps;
   const links = weightLinks(model);
   if (links) {
     const sources: number[][][] = Array.from({ length: parents.length });

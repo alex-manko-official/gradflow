@@ -174,4 +174,23 @@ describe('weighted branches and update controls', () => {
     expect(() => options(m, 'weight', { INDEX: 2 })).toThrow(/output/);
     expect(() => options(m, 'group', { FIRST: 0 })).toThrow(/range/);
   });
+
+  it('flushes a short final accumulation window and keeps the update count after a checkpoint', async () => {
+    const m = track(newModel());
+    addLayer(m, { type: 'linear', units: 1 });
+    compileModel(m, 'sgd', 0.1, 'mse');
+    const x = fromNested([[1], [1], [1], [1], [1]]), y = fromNested([1, 1, 1, 1, 1]);
+    options(m, 'gradient', { CLIP: 0, ACCUMULATE: 3 });
+    await trainModel(m, x, y, { epochs: 1, batchSize: 1, beforeEpochReport: (model, epoch) => {
+      if (!epoch) tf.tidy(() => {
+        for (const w of native(model).trainableWeights) w.write(tf.zerosLike(w.read()));
+      });
+    } });
+    expect(iterations(m)).toBe(2);
+    for (const w of await readModelWeights(m)) expect(w.values[0]).toBeCloseTo(0.32, 6);
+    const copy = track(await restoreModel(await serializeModel(m)));
+    await trainModel(copy, x, y, { resume: true, epochs: 1, batchSize: 1 });
+    expect(iterations(copy)).toBe(4);
+    for (const w of await readModelWeights(copy)) expect(w.values[0]).toBeCloseTo(0.4352, 6);
+  });
 });

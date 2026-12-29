@@ -63,6 +63,8 @@ export type ActivationName = keyof typeof ACTIVATIONS;
 
 export interface GraphNode {
   readonly kind: 'node';
+  /** One-based recurrent step for the live network inspector. */
+  readonly step?: number;
   readonly weightGroup?: string;
   readonly layer?: LayerSpec;
   readonly parents: GraphNode[];
@@ -123,6 +125,8 @@ export interface Model {
   inputShape?: number[];
   graph?: ModelGraph;
   layerIds?: (string | undefined)[];
+  /** Parallel to layerIds. Null entries belong to the graph outside a scan. */
+  layerSteps?: (number | null)[];
   /** Equal keys bind layers to one set of variables inside this model. */
   weightGroups?: (string | null)[];
   /** Zero-based readModelWeights slot -> flat row-major positions that training leaves unchanged. */

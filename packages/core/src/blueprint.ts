@@ -23,6 +23,9 @@ export type NetworkNode = {
   source?: string;
   variable?: string;
   caption?: string;
+  portNames?: string[];
+  relative?: string;
+  position?: {x:number;y:number};
   observed?: { shape: number[] | null; params: number | null; title: string };
 };
 export type NetworkPlan = {
@@ -42,6 +45,9 @@ export type NetworkPlan = {
   facts: Map<string, SampleInfo>;
   literals: Map<string, Value>;
   components: Map<string, Block>;
+  modules?: Map<string, Block>;
+  moduleWidth?: number;
+  settings?: Map<string,number>;
   preset?: string;
 };
 export interface NodeInfo {
@@ -49,6 +55,7 @@ export interface NodeInfo {
   shape: number[] | null;
   params: number | null;
   depth: number;
+  results?: (number[]|null)[];
   error?: string;
   hint?: string;
 }
@@ -69,6 +76,11 @@ function list(b?: Block | null): (Block | null)[] {
 export function literal(b: Block | null, plan: NetworkPlan, depth = 0): Value | undefined {
   if (!b || depth > 12) return;
   if (get(b)) return plan.literals.get(get(b));
+  if (b.type === 'gradflow_module_setting') {
+    const k=String(b.fields?.KEY??'').trim();
+    return plan.settings?.get(k)??(child(b,'DEFAULT')?literal(child(b,'DEFAULT'),plan,depth+1):1);
+  }
+  if (b.type === 'gradflow_module_width') return plan.moduleWidth;
   if (b.type === 'math_number' || b.type === 'math_integer') return Number(b.fields?.NUM ?? 0);
   if (b.type === 'text') return String(b.fields?.TEXT ?? '');
   if (b.type === 'gradflow_auto_shape' || b.type === 'gradflow_auto_size') {
@@ -78,6 +90,7 @@ export function literal(b: Block | null, plan: NetworkPlan, depth = 0): Value | 
   if (b.type === 'lists_create_with') {
     const values = list(b).map(v => literal(v, plan, depth + 1));
     if (values.every((v): v is number => typeof v === 'number')) return values;
+    if (values.every((v): v is string => typeof v === 'string')) return values;
   }
   if (b.type === 'gradflow_list_length' && child(b, 'LIST')?.type === 'gradflow_classes') {
     return facts(child(child(b, 'LIST'), 'DATASET'), plan, depth + 1)?.classes;
@@ -93,9 +106,35 @@ export function facts(b: Block | null, plan: NetworkPlan, depth = 0): SampleInfo
   const trace = (k: string) => facts(child(b,k), plan, depth + 1);
   const number = (k: string) => Number(literal(child(b,k),plan,depth + 1));
   switch (key(b)) {
+    case 'shape_pairs': {
+      const size=number('SIZE');
+      if(!Number.isInteger(size))return;
+      return b.fields?.MODE==='labels'?{shape:[size,size],target:[size,size],classes:2}:{shape:[size,size,1]};
+    }
+    case 'language_batch': {
+      const width=number('LENGTH');
+      if(Number.isInteger(width))return {shape:[width],target:[width],classes:trace('VOCABULARY')?.tokens};
+      return;
+    }
+    case 'text_dictionary': {
+      const v=literal(child(b,'TEXTS'),plan,depth+1);
+      const text=typeof v==='string'?v:Array.isArray(v)&&v.every(s=>typeof s==='string')?v.join(''):'';
+      if(text&&text.length<=500000)return {tokens:4+new Set(text).size};
+      return;
+    }
     case 'dataset': {
       const ds = b.fields?.DATASET ?? 'Iris';
       return {shape: [ds === 'Iris' ? 4 : 2], classes: ds === 'XOR' ? 2 : 3, target:[1]};
+    }
+    case 'image_pairs': {
+      const height=number('HEIGHT'),width=number('WIDTH');
+      if(!Number.isInteger(height)||!Number.isInteger(width))return;
+      return {shape:[height,width,b.fields?.CHANNELS==='rgb'?3:1],target:[height,width],classes:b.fields?.MASK==='ids'?undefined:2};
+    }
+    case 'image_pair_data': {
+      const pairs=trace('PAIRS');
+      if(pairs)return b.fields?.MODE==='masks'?{...pairs,shape:pairs.target}:{shape:pairs.shape};
+      return;
     }
     case 'image_digits': return {shape:[8,8,1],classes:10,target:[1]};
     case 'image_dataset': {
@@ -144,6 +183,7 @@ export function facts(b: Block | null, plan: NetworkPlan, depth = 0): SampleInfo
 
 export function basePlan(state: WorkspaceState, id: string, name: string): NetworkPlan {
   return { id, name, kind:'chain', nodes:[], outputs:[], statements:[], facts:new Map(), literals:new Map(),
+    modules:new Map((state.blocks?.blocks ?? []).filter(b => b.type === 'gradflow_module_define').map(b=>[String(b.fields?.NAME ?? '').trim(),b])),
     components:new Map((state.blocks?.blocks ?? []).filter(b => b.type === 'gradflow_component_define').map(b => [String(b.fields?.NAME ?? '').trim(), b])) };
 }
 
@@ -204,7 +244,7 @@ export function safeFacts(block: Block | null, plan: NetworkPlan) {
   try { return facts(block, plan); } catch { return undefined; }
 }
 const dynamicReason = 'Built by a function, loop or changing expression. Edit its blocks or run to inspect the resulting network.';
-const graphTypes = ['graph_input','graph_apply','graph_attention','graph_merge','graph_concat'];
+const graphTypes = ['graph_input','graph_apply','graph_attention','graph_merge','graph_concat','module_call','module_output','module_repeat','module_scan'];
 export function readNetworks(state: WorkspaceState): NetworkPlan[] {
   const entry = state.blocks?.blocks?.find(b => b?.type === 'gradflow_when_clicked');
   const scan = scanProgram(state, entry);
@@ -229,10 +269,21 @@ export function readNetworks(state: WorkspaceState): NetworkPlan[] {
     if (!graphTypes.includes(key(block))) return '';
     if (nodes.has(block.id)) return block.id;
     const type = key(block);
-    const parents = type === 'graph_input' ? [] : type === 'graph_apply' ? list(child(block,'SOURCE')).map(resolve) :
+    const parents = type === 'graph_input' ? [] : type==='module_scan' ?
+      ['SOURCE','STATE','MASK'].flatMap(k => k==='SOURCE'||child(block,k)?[resolve(child(block,k))]:[]) :
+      (type === 'graph_apply' || type.startsWith('module_')) ? list(child(block,'SOURCE')).map(resolve) :
       (type === 'graph_attention' ? ['Q','K','V'] : ['A','B']).map(k => resolve(child(block,k)));
     const op = type === 'graph_apply' || type === 'graph_attention' ? child(block,'LAYER') : block;
-    nodes.set(block.id, {id:block.id, parents, op: op ?? {type:'missing',id:block.id}, source:block.id});
+    const def=env.modules?.get(String(block.fields?.NAME??'').trim());
+    const names=String(def?.fields?.LABELS??'').split(',');
+    const portNames=type==='module_scan'?['Steps',...(child(block,'STATE')?['State']:[]),...(child(block,'MASK')?['Mask']:[])]:
+      type==='module_call'||type==='module_repeat'?Array.from({length:Math.min(64,Number(def?.fields?.INPUTS??parents.length))},(_,i)=>names[i]?.trim()||'In '+(i+1)):undefined;
+    const relative=['UNITS','FILTERS','DIM'].find(k=>{
+      const arg=child(op,k),source=get(child(arg,'DATA'));
+      return arg?.type==='gradflow_auto_size'&&source&&variableNodes.get(source)===parents[0]&&
+        ['features','double','half'].includes(String(arg.fields?.MODE));
+    });
+    nodes.set(block.id, {id:block.id, parents, portNames, relative, op: op ?? {type:'missing',id:block.id}, source:block.id});
     return block.id;
   };
   for (const s of code) {
@@ -308,6 +359,17 @@ export function readNetworks(state: WorkspaceState): NetworkPlan[] {
             plan.nodes.push({id:op.id, op, parents:[plan.nodes.at(-1)!.id],source:op.type === 'missing' ? b.id : op.id});
           }
           plan.outputs = plan.nodes.slice(1).length ? [plan.nodes.at(-1)!.id] : [];
+        }
+        const data=(s as Block&{data?:string}).data;
+        if(typeof data==='string'&&data.startsWith('gf-layout:')&&data.length<32000){
+          try{
+            const positions=JSON.parse(data.slice(10));
+            plan.nodes.forEach((node,i)=>{
+              const p=positions?.[i];
+              if(Array.isArray(p)&&p.length===2&&p.every(n=>Number.isFinite(n)&&n>=0&&n<=100000))
+                node.position={x:p[0],y:p[1]};
+            });
+          }catch { /* Ignore stale layout data. */ }
         }
         plan.statements.push(s.id);
         plans.push(plan); models.set(varId,plan);

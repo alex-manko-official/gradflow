@@ -6,6 +6,7 @@ import { asArray, type Batches } from './graph';
 import { GradflowError, isModel, isTensor, layerName, type LayerSpec, type Model, type Tensor } from './ir';
 import { connections, nativeInput, networkLayers, outputActivation } from './nativeNetwork';
 import { createTensor } from './tensor';
+import { graphMask } from './mathLayers';
 
 export interface ProbeOptions {
   /** Zero-based row within the batch. All returned examples keep a leading size of one. */
@@ -32,6 +33,8 @@ export interface ProbeLayer {
   activation: Tensor;
   /** [1, heads, queries, keys], after applying padding and causal masks. */
   attention?: Tensor;
+  attentionMask?: Tensor;
+  attentionCausal?: boolean;
   weights: ProbeWeight[];
 }
 
@@ -214,13 +217,19 @@ export function probeModel(model: Model, inputs: Batches, options: ProbeOptions 
         if (attention) layer.attention = attention;
         // A custom attention block already exposes its exact probabilities as the
         // left operand of its value product. Preserve masks and head dimensions.
-        if (model.layers[i].type === 'op_matmul') {
+        if (model.layers[i].type === 'op_matmul' && layer.activation.shape.length === args[0].shape.length) {
           const scores = model.layers[graph.parents[i][0]];
           const a = args[0];
           if (scores?.type === 'op_masked_softmax' || (scores?.type === 'op_softmax' &&
               (scores.axis === -1 || scores.axis === a.shape.length - 2))) {
             if (a.shape.length === 3) layer.attention = { ...a, shape: [1, 1, ...a.shape.slice(1)] };
             if (a.shape.length === 4) layer.attention = a;
+            if (layer.attention && scores.type === 'op_masked_softmax') {
+              const parent = graph.parents[graph.parents[i][0]][1];
+              const mask = parent < 0 ? xs[-parent - 1] : result.layers[parent].activation;
+              layer.attentionMask = snapshot(graphMask(nativeInput(mask), layer.attention.shape.slice(1), scores.causal));
+              layer.attentionCausal = scores.causal;
+            }
           }
         }
       });

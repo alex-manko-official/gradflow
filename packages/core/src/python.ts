@@ -62,9 +62,10 @@ class PyEmitter {
       this.imports.add('helpers');
       const width = Number(def.fields?.DEFAULT_WIDTH ?? 8);
       this.line('@graph_module');
-      this.line('def ' + this.moduleName(def) + '(*_ports, _width=' + width + '):');
+      this.line('def ' + this.moduleName(def) + '(*_ports, width=' + width + ', settings=None):');
       this.indent++;
-      this.line('_width = _width or _ports[0].shape[-1]');
+      this.line('_width = width or _ports[0].shape[-1]');
+      this.line('_settings = settings or {}');
       for (let local = pickBlock(def.inputs?.BODY); local; local = local.next?.block ?? null) {
         const target = this.varField(local.fields?.[local.type === 'gradflow_set' ? 'NAME' : 'VAR'], 'x');
         this.line(target + ' = ' + this.expr(pickBlock(local.inputs?.VALUE)));
@@ -569,12 +570,16 @@ class PyEmitter {
     const inp = (n: string) => pickBlock(b.inputs?.[n]);
     const expr = (child: AstBlock | null) => this.expr(child);
     if (b.type === 'gradflow_module_width') return '_width';
+    if (b.type === 'gradflow_module_setting') {
+      return '_settings.get(' + JSON.stringify(field('KEY').trim()) + ', ' + (inp('DEFAULT') ? expr(inp('DEFAULT')) : '1') + ')';
+    }
     if (b.type === 'gradflow_module_port') return '_ports[' + (Number(field('INDEX', '1')) - 1) + ']';
     if (b.type === 'gradflow_module_output') return expr(inp('SOURCE')) + '[' + (Number(field('INDEX', '1')) - 1) + ']';
     if (b.type.startsWith('gradflow_module_')) {
       this.imports.add('helpers');
       const source = expr(inp('SOURCE'));
       const options = (inp('WIDTH') ? ', width=' + expr(inp('WIDTH')) : '') +
+        (inp('SETTINGS') ? ', settings=' + expr(inp('SETTINGS')) : '') +
         ', shared=' + (field('WEIGHTS') === 'shared' ? 'True' : 'False');
       const name = this.moduleName(b);
       if (b.type === 'gradflow_module_scan') {

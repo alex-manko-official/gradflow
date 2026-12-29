@@ -4,6 +4,7 @@ import { defineGradflowBlocks } from './blocks';
 import { buildPaletteToolbox, registerProjectToolbox } from './toolbox';
 import { defineTheme } from './theme';
 import { moduleMenu } from './moduleBlocks';
+import { branchMenu, type ModuleBranchRequest } from './moduleBranch';
 import { componentMenu } from './componentBlocks';
 import ComponentDialog from './ComponentDialog';
 
@@ -26,17 +27,18 @@ interface Props {
   onWorkspaceReady: (ws: Blockly.WorkspaceSvg) => void;
   onHandle: (handle: WorkspaceHandle) => void;
   onChanged: () => void;
+  onModuleBranch: (request: ModuleBranchRequest) => void;
 }
 
 let blocksDefined = false;
 
-export default function Workspace({ onWorkspaceReady, onHandle, onChanged }: Props) {
+export default function Workspace({ onWorkspaceReady, onHandle, onChanged, onModuleBranch }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const wsRef = useRef<Blockly.WorkspaceSvg | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [componentSource, setComponentSource] = useState<Blockly.BlockSvg | null>(null);
-  const callbacksRef = useRef({ onWorkspaceReady, onHandle, onChanged });
-  callbacksRef.current = { onWorkspaceReady, onHandle, onChanged };
+  const callbacksRef = useRef({ onWorkspaceReady, onHandle, onChanged, onModuleBranch });
+  callbacksRef.current = { onWorkspaceReady, onHandle, onChanged, onModuleBranch };
 
   useEffect(() => {
     if (!hostRef.current) return;
@@ -72,6 +74,7 @@ export default function Workspace({ onWorkspaceReady, onHandle, onChanged }: Pro
       wsRef.current = ws;
       registerProjectToolbox(ws);
       const unregisterModules = moduleMenu(ws);
+      const unregisterBranch = branchMenu(ws, request => callbacksRef.current.onModuleBranch(request));
       const unregisterComponents = componentMenu(ws, setComponentSource);
 
       // Palette flyout shows real Blockly blocks like Scratch's palette. Two
@@ -224,6 +227,7 @@ export default function Workspace({ onWorkspaceReady, onHandle, onChanged }: Pro
       return () => {
         unregisterComponents();
         unregisterModules();
+        unregisterBranch();
         ws.removeChangeListener(onChange);
         ws.dispose();
         wsRef.current = null;

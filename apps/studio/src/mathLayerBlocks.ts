@@ -3,7 +3,8 @@ import type { CategoryDef } from './blocks';
 
 const colour = '#566E9B';
 const number = (name: string) => ({ type: 'input_value', name, check: 'Number' });
-const shape = (name: string) => ({ type: 'input_value', name, check: ['String', 'Array'] });
+const shape = (name: string) => ({ type: 'input_value', name,
+  check: name === 'SHAPE' ? ['String', 'Array', 'Number', 'Shape'] : ['String', 'Array'] });
 const check = (name: string, checked = false) => ({ type: 'field_checkbox', name, checked });
 const choice = (name: string, options: string[][]) => ({ type: 'field_dropdown', name, options });
 const axis = ' Count axes from 0, excluding batch. −1 is the last axis.';
@@ -29,7 +30,7 @@ const defs = [
   layer('masked_softmax', 'Masked softmax causal %1', [check('CAUSAL')],
     'Apply to a pair of scores and a binary mask. Normalize visible keys on the last axis. Causal mode hides future keys. Fully masked rows give zeros.'),
   layer('reduce', 'Reduce %1 axis %2 keep axis %3', [
-    choice('OP', [['mean', 'mean'], ['sum', 'sum'], ['max', 'max']]), number('AXIS'), check('KEEP'),
+    choice('OP', [['mean', 'mean'], ['sum', 'sum'], ['min', 'min'], ['max', 'max']]), number('AXIS'), check('KEEP'),
   ], 'Reduce across one dimension. Keep axis replaces the dimension with size 1.' + axis),
   layer('permute', 'Permute axes %1', [shape('ORDER')],
     'Reorder sample axes. Use “1, 0” to transpose a matrix or “0, 2, 1” for a stack of matrices.'),

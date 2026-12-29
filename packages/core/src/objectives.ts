@@ -43,13 +43,14 @@ export function objective(model: Model, targets: tf.Tensor[], predictions: tf.Te
   })) as tf.Scalar;
 }
 
-function forward(seq: LayersModel, xs: tf.Tensor[], training: boolean) {
-  return asArray(seq.apply(xs.length === 1 ? xs[0] : xs, { training }) as tf.Tensor | tf.Tensor[]);
+function forward(seq: LayersModel, xs: tf.Tensor[]) {
+  return asArray(seq.apply(xs.length === 1 ? xs[0] : xs, { training: true }) as tf.Tensor | tf.Tensor[]);
 }
 
-export function scoreBatch(model: Model, net: LayersModel, xs: tf.Tensor[], ys: tf.Tensor[]) {
+export function scoreBatch(model: Model, net: LayersModel, xs: tf.Tensor[], ys: tf.Tensor[], batchSize = 32) {
   return tf.tidy(() => {
-    const predictions = forward(net, xs, false);
+    // Keep intermediate activations bounded even for a long validation split.
+    const predictions = asArray(net.predict(xs, { batchSize }));
     const loss = objective(model, ys, predictions).dataSync()[0];
     const kind = lossAt(model, 0);
     if (ys.length !== 1 || !classification(kind)) return { loss, acc: NaN };
@@ -105,7 +106,7 @@ export function controlledEpoch(model: Model, net: LayersModel, xs: tf.Tensor[],
           const index = tf.tensor1d(Int32Array.from(order.subarray(i, Math.min(end, i + batchSize))), 'int32');
           const inputs = xs.map(x => tf.gather(x, index));
           const labels = ys.map(y => tf.gather(y, index));
-          const { grads } = tf.variableGrads(() => objective(model, labels, forward(net, inputs, true), counts), params);
+          const { grads } = tf.variableGrads(() => objective(model, labels, forward(net, inputs), counts), params);
           return params.map((p, k) => {
             const g = grads[p.name];
             if (!g) throw new GradflowError('A parameter has no gradient. Check its path to the output.', { blockId: id });
@@ -119,5 +120,5 @@ export function controlledEpoch(model: Model, net: LayersModel, xs: tf.Tensor[],
     } finally { if (sums) tf.dispose(sums); }
   }
   if (!updated) throw new GradflowError('Training needs at least one enabled output with an unmasked target.', { blockId: id });
-  return scoreBatch(model, net, xs, ys);
+  return scoreBatch(model, net, xs, ys, batchSize);
 }

@@ -9,6 +9,7 @@ const call = 'gradflow_module_call';
 const repeat = 'gradflow_module_repeat';
 const scan = 'gradflow_module_scan';
 const width = 'gradflow_module_width';
+const setting = 'gradflow_module_setting';
 const port = 'gradflow_module_port';
 const output = 'gradflow_module_output';
 const uses = [call, repeat, scan];
@@ -16,7 +17,7 @@ const connections = ['Node', 'Array'];
 
 export const MODULE_CATEGORY: CategoryDef = {
   id: 'modules', label: 'Modules', hint: 'Reusable branches, shared weights and recurrent cells',
-  colour, blocks: [definition, call, port, output, width, repeat, scan],
+  colour, blocks: [definition, call, port, output, width, setting, repeat, scan],
 };
 
 export function moduleDefs(ws: Blockly.Workspace) {
@@ -42,6 +43,7 @@ export function moduleCallState(name: string, units: number, type = call): State
 }
 
 export function newModuleBlock(type: string, ws?: Blockly.Workspace): State | undefined {
+  if (type === setting) return { type, inputs: { DEFAULT: num(8) } };
   if (uses.includes(type)) {
     const defs = ws ? moduleDefs(ws) : [];
     const match = type === scan ? defs.find(d => Number(d.getFieldValue('INPUTS')) > 1) : defs[0];
@@ -140,6 +142,7 @@ export function defineModuleBlocks() {
         .appendField(type === scan ? 'sequence' : 'inputs');
       if (type === repeat) this.appendValueInput('TIMES').setCheck('Number').appendField('times');
       this.appendValueInput('WIDTH').setCheck('Number').appendField('width · 0 auto');
+      this.appendValueInput('SETTINGS').setCheck('Dictionary').appendField('settings · optional');
       if (type === scan) {
         this.appendValueInput('STATE').setCheck(connections).appendField('initial state · optional');
         this.appendValueInput('MASK').setCheck('Node').appendField('keep mask · optional');
@@ -161,7 +164,8 @@ export function defineModuleBlocks() {
           ? 'The same cell runs at every time step. Use [step, state] → state or [step, h, …] → [output, next h, …]. Empty states start at zero. Mask zeros preserve state.'
           : type === repeat ? 'Feed each result back into the same module. Choose shared weights to tie all copies.'
           : 'Use a pair or list for multiple inputs. Shared calls reuse weights in one model. Width 0 follows the first input.';
-        return def ? labels(def) + '\n' + tip : tip;
+        const help = tip + ' Supply named numbers in a dictionary to override module settings.';
+        return def ? labels(def) + '\n' + help : help;
       });
     },
   };
@@ -182,6 +186,17 @@ export function defineModuleBlocks() {
       this.setOutput(true, 'Number');
       this.setColour(colour);
       this.setTooltip('The width supplied by this call. Place it in a number socket inside a module definition.');
+    },
+  };
+  Blockly.Blocks[setting] = {
+    init(this: Blockly.Block) {
+      this.appendDummyInput().appendField('module setting')
+        .appendField(new Blockly.FieldTextInput('units', value => value.trim() || null), 'KEY');
+      this.appendValueInput('DEFAULT').setCheck('Number').appendField('default');
+      this.setInputsInline(true);
+      this.setOutput(true, 'Number');
+      this.setColour(colour);
+      this.setTooltip('Inside a definition, read a number from the settings dictionary on this module call. Use the same key in both places.');
     },
   };
 }

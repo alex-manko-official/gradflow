@@ -8,6 +8,8 @@ export interface LensProps {
   weights: ModelWeight[];
   gradients: (Float32Array | undefined)[];
   attention?: Tensor;
+  attentionMask?: Tensor;
+  attentionCausal?: boolean;
   selectedWeight?: { slot: number; index: number };
   onWeight: (slot: number, index: number) => void;
   mode: 'neurons' | 'activations' | 'gradients';

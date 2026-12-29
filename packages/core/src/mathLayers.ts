@@ -1,13 +1,13 @@
 /** Differentiable graph operations. Shapes and axes in the editor always exclude batch. */
 import * as tf from '@tensorflow/tfjs-core';
 import * as tfl from '@tensorflow/tfjs-layers';
-import { GradflowError, toNumber, type Value } from './ir';
+import { GradflowError, isShapeInfo, toNumber, type Value } from './ir';
 import { checkedSize } from './tensor';
 import type { AstBlock } from './interpreter';
 
 const initializers = ['xavier', 'he', 'zeros', 'ones', 'constant', 'uniform', 'normal'] as const;
 const arithmetic = ['add', 'subtract', 'multiply', 'divide'] as const;
-const reductions = ['mean', 'sum', 'max'] as const;
+const reductions = ['mean', 'sum', 'min', 'max'] as const;
 
 export type MathLayer =
   | { type: 'op_parameter'; name: string; shape: string; init: typeof initializers[number];
@@ -59,6 +59,13 @@ function resolveShape(spec: string, input: number[]): number[] {
 /** Rebuild only supported options, both for blocks and for serialized models. */
 export function parseMathLayer(raw: unknown): MathLayer {
   ensure(isMathLayer(raw) && !Array.isArray(raw), 'Unknown tensor operation.');
+  const parsed = readMathLayer(raw);
+  ensure(Object.keys(raw).length === Object.keys(parsed).length && Object.keys(parsed).every(key => Object.hasOwn(raw, key)),
+    'Unexpected fields for ' + mathLabels[raw.type] + '.');
+  return parsed;
+}
+
+function readMathLayer(raw: MathLayer): MathLayer {
   const source: Record<string, unknown> = raw;
   const type = raw.type;
   const number = (key: string, min?: number, max = 65536) => {
@@ -78,6 +85,7 @@ export function parseMathLayer(raw: unknown): MathLayer {
     case 'op_parameter':
       ensure(typeof raw.name === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,47}$/.test(raw.name),
         'Choose a parameter name with 1 to 48 letters, digits or underscores, starting with a letter or underscore.');
+      ensure(raw.name !== 'moving_variance', 'The name moving_variance is reserved for BatchNorm statistics.');
       ensure(initializers.includes(raw.init), 'Unknown parameter initializer.');
       return { type, name: raw.name, shape: dimensions(raw.shape).join(', '), init: raw.init,
         value: number('value'), seed: number('seed', 0, 2147483647), trainable: boolean('trainable') };
@@ -85,7 +93,7 @@ export function parseMathLayer(raw: unknown): MathLayer {
       ensure(arithmetic.includes(raw.op), 'Choose add, subtract, multiply or divide.');
       return { type, op: raw.op };
     case 'op_reduce':
-      ensure(reductions.includes(raw.op), 'Choose mean, sum or max.');
+      ensure(reductions.includes(raw.op), 'Choose mean, sum, min or max.');
       return { type, op: raw.op, axis: axis(), keep: boolean('keep') };
     case 'op_scale': return { type, factor: number('factor') };
     case 'op_permute': {
@@ -246,7 +254,7 @@ function gather(x: tf.Tensor, indices: tf.Tensor, axis: number) {
   return swap(tf.reshape(result, [batch, size, ...rest]), 1, axis);
 }
 
-function binaryMask(mask: tf.Tensor, shape: number[], causal = false) {
+export function graphMask(mask: tf.Tensor, shape: number[], causal = false) {
   // The mask is a discrete selector. Build it outside the value tape.
   const flags = mask.dataSync();
   ensure(flags.every(v => v === 0 || v === 1), 'Use a binary mask. 1 keeps a value and 0 hides it.');
@@ -264,6 +272,17 @@ const stopGradient = tf.customGrad(x => ({
   value: tf.clone(x as tf.Tensor),
   gradFunc: (dy: tf.Tensor) => tf.zerosLike(dy),
 }));
+
+// The anchor provides shape information only. Return an explicit zero for it so
+// optimizers can also handle branches connected solely through that anchor.
+const batchedParameter = tf.customGrad((anchor, value) => {
+  const shape = (anchor as tf.Tensor).shape;
+  const weight = value as tf.Tensor;
+  return {
+    value: tf.add(tf.zeros([shape[0], ...weight.shape]), weight),
+    gradFunc: (dy: tf.Tensor) => [tf.zeros(shape), tf.sum(dy, 0)],
+  };
+});
 
 function initialize(spec: Extract<MathLayer, { type: 'op_parameter' }>) {
   const seed = spec.seed || undefined;
@@ -317,19 +336,19 @@ class TensorOperation extends tfl.layers.Layer {
       1 + axisOf(spec.axis, a.rank - 1 + Number(spec.type === 'op_expand' || spec.type === 'op_stack')) : -1;
     return tf.tidy(() => {
       switch (spec.type) {
-        case 'op_parameter': return tf.add(tf.zeros(full), this.parameter!.read());
+        case 'op_parameter': return batchedParameter(a, this.parameter!.read());
         case 'op_binary': {
           const fn = { add: tf.add, subtract: tf.sub, multiply: tf.mul, divide: tf.div }[spec.op];
           return fn(expand(a, shape), expand(b, shape));
         }
         case 'op_matmul': return matmul(a, b);
-        case 'op_where': return tf.where(tf.cast(binaryMask(a, shape), 'bool'), expand(b, shape), expand(c, shape));
+        case 'op_where': return tf.where(tf.cast(graphMask(a, shape), 'bool'), expand(b, shape), expand(c, shape));
         case 'op_scale': return tf.mul(a, spec.factor);
         case 'op_stop': return stopGradient(a);
         case 'op_permute': return tf.transpose(a, [0, ...spec.order.map(i => i + 1)]);
         case 'op_broadcast': return expand(a, shape);
         case 'op_reduce': {
-          const fn = { mean: tf.mean, sum: tf.sum, max: tf.max }[spec.op];
+          const fn = { mean: tf.mean, sum: tf.sum, min: tf.min, max: tf.max }[spec.op];
           return tf.reshape(fn(a, axis, spec.keep), full);
         }
         case 'op_slice': {
@@ -342,7 +361,7 @@ class TensorOperation extends tfl.layers.Layer {
         case 'op_expand': case 'op_squeeze': return tf.reshape(a, full);
         case 'op_softmax': return swap(tf.softmax(swap(a, axis, a.rank - 1)), axis, a.rank - 1);
         case 'op_masked_softmax': {
-          const gate = binaryMask(b, shape, spec.causal);
+          const gate = graphMask(b, shape, spec.causal);
           const logits = tf.where(tf.cast(gate, 'bool'), a, tf.fill(full, -3.4028234663852886e38));
           // Fully masked rows represent no keys, and have zero output and zero derivative.
           return tf.mul(tf.softmax(logits), gate);
@@ -369,6 +388,8 @@ export function mathValue(block: AstBlock, input: Input): MathLayer {
   const axis = () => number('AXIS', type === 'op_softmax' || type === 'op_reduce' ? -1 : 0);
   const shape = (fallback: string) => {
     const value = input('SHAPE', fallback);
+    if (isShapeInfo(value)) return value.text.replace(/^\[|\]$/g, '').split(/[,×x\s]+/).join(', ');
+    if (typeof value === 'number') return String(value);
     return Array.isArray(value) ? value.join(', ') : value;
   };
   let spec: unknown;

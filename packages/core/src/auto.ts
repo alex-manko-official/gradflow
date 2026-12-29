@@ -14,6 +14,8 @@ export function autoSize(key: string, info: SampleInfo, id?: string): number | n
   switch (key) {
     case 'shape': return info.shape?.slice();
     case 'features': return size;
+    case 'half': return size ? Math.max(1,Math.floor(size/2)) : undefined;
+    case 'double': return size ? size*2 : undefined;
     case 'hidden': return size ? Math.max(8, Math.min(256, 2 ** Math.ceil(Math.log2(size * 2)))) : undefined;
     case 'heads': return size ? [8,4,2,1].find(n => size % n === 0) : undefined;
     case 'vocab': return info.tokens;
@@ -44,6 +46,7 @@ export function autoValue(block: AstBlock, source: Value): Value {
     if (mode === 'classes' && !info.classes) {
       let max = -1;
       for (const n of source.data) {
+        if (n===-1) continue;
         if (!Number.isInteger(n) || n < 0 || n >= 4096) throw new GradflowError('Use non-negative integer class IDs from 0 to 4095.', { blockId: id });
         max = Math.max(n, max);
       }
