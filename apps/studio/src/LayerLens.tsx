@@ -92,11 +92,11 @@ function ActivationLens({ p }: { p: LensProps }) {
     <div className="lens-summary"><b>{name}</b><span>Input → activation</span></div>
     <div className="lens-controls"><Slider label="Element" value={index} size={output.data.length} set={setIndex} /></div>
     {curve && <svg viewBox="0 0 506 205" className="lens-curve" role="img" aria-label={name + ' response curve'}>
-      {[0,.25,.5,.75,1].map(t => <path key={t} d={'M50 ' + (20 + 156 * t) + ' h436'} stroke="#ddd4c5" />)}
-      <path d={`M50 ${py(0)} H486 M268 15 V180`} stroke="#a39888" />
-      <path d={curve} stroke="#2f6f4e" strokeWidth="2.4" fill="none" strokeLinejoin="round" />
-      <path d={`M50 ${py(y)} H${px(x)} V176`} stroke="#ac4938" strokeDasharray="3,3" fill="none" />
-      <circle cx={px(x)} cy={py(y)} r="5" fill="#ac4938" stroke="#fbf9f4" strokeWidth="2" />
+      {[0,.25,.5,.75,1].map(t => <path key={t} d={'M50 ' + (20 + 156 * t) + ' h436'} stroke="var(--rule)" />)}
+      <path d={`M50 ${py(0)} H486 M268 15 V180`} stroke="#9cabbd" />
+      <path d={curve} stroke="var(--accent)" strokeWidth="2.4" fill="none" strokeLinejoin="round" />
+      <path d={`M50 ${py(y)} H${px(x)} V176`} stroke="var(--red)" strokeDasharray="3,3" fill="none" />
+      <circle cx={px(x)} cy={py(y)} r="5" fill="var(--red)" stroke="white" strokeWidth="2" />
       <text x="50" y="195">{fmt(-radius)}</text>
       <text x="268" y="195" textAnchor="middle">0</text>
       <text x="486" y="195" textAnchor="end">{fmt(radius)}</text>

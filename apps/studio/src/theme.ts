@@ -1,31 +1,28 @@
-/**
- * Gradflow Blockly theme — "field notebook": warm cream paper, ink, muted
- * category colours. Loaded as a Blockly Theme and applied via themeManager.
- */
 import * as Blockly from 'blockly';
 
+// Shared by Blockly, the canvas charts and the example illustrations.
 export const COLORS = {
-  paper: '#F8F5EF',
-  paperDeep: '#F1ECE2',
-  ink: '#1F1B16',
-  inkSoft: '#5C554A',
-  rule: '#D9D1C2',
-  accent: '#2F6F4E',
-  accentSoft: '#E4EFE7',
-  red: '#A33B2B',
-  events: '#C79A2E',
-  control: '#C8743C',
-  operators: '#5C9A56',
-  data: '#3F8F8C',
-  dataset: '#3E6FA8',
-  model: '#7A5AA6',
-  training: '#B8537E',
-  evaluate: '#2E7EA6',
-  output: '#6B6558',
-  value: '#8A8171',
-  layer: '#8C6BB8',
-  text: '#5E8C61',
-  lists: '#B0603A',
+  paper: '#F6F8FC',
+  paperDeep: '#EEF1F7',
+  ink: '#141C2C',
+  inkSoft: '#49566C',
+  rule: '#DCE1EB',
+  accent: '#2455DC',
+  accentSoft: '#EAF0FF',
+  red: '#B12E46',
+  events: '#AB4C10',
+  control: '#9B451D',
+  operators: '#1C7254',
+  data: '#0A7079',
+  dataset: '#205DA8',
+  model: '#5144B8',
+  training: '#A23165',
+  evaluate: '#076C87',
+  output: '#42516B',
+  value: '#516481',
+  layer: '#644AB5',
+  text: '#286C44',
+  lists: '#9A4935',
 } as const;
 
 /** Returns the Blockly Theme object; pass it to Blockly.inject({ theme }). */
@@ -35,12 +32,12 @@ export function defineTheme(): Blockly.Theme {
     base: Blockly.Themes.Classic,
     componentStyles: {
       workspaceBackgroundColour: COLORS.paper,
-      toolboxBackgroundColour: COLORS.paperDeep,
+      toolboxBackgroundColour: '#FFFFFF',
       toolboxForegroundColour: COLORS.ink,
-      flyoutBackgroundColour: '#FBF9F4',
+      flyoutBackgroundColour: '#FFFFFF',
       flyoutForegroundColour: COLORS.ink,
       flyoutOpacity: 1,
-      scrollbarColour: '#B9AF9C',
+      scrollbarColour: '#A4B1C6',
       scrollbarOpacity: 0.7,
       insertionMarkerColour: COLORS.ink,
       insertionMarkerOpacity: 0.35,
@@ -49,9 +46,9 @@ export function defineTheme(): Blockly.Theme {
       selectedGlowOpacity: 0.25,
     },
     fontStyle: {
-      family: '"Space Grotesk", system-ui, sans-serif',
+      family: '"IBM Plex Sans", system-ui, sans-serif',
       weight: '500',
-      size: 12,
+      size: 13,
     },
   });
 }

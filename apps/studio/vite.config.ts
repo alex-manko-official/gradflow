@@ -15,6 +15,7 @@ export default defineConfig({
   optimizeDeps: {
     include: [
       'blockly',
+      'lucide-react',
       '@tensorflow/tfjs',
       '@tensorflow/tfjs-core',
       '@tensorflow/tfjs-layers',

@@ -167,8 +167,7 @@ function Card({ active, chart: source, onSelectBlock, onRemove }: CardProps) {
     <>
       <header className="plot-head">
         <div>
-          <div className="visual-kind">{kinds[kind]}</div>
-          <h3 className="visual-title">{chart.title}</h3>
+          <h3 className="visual-title" title={kinds[kind]}>{chart.title || kinds[kind]}</h3>
         </div>
         <div className="plot-actions">
           <Tool icon="style" label="Chart settings" pressed={settings} onClick={() => setSettings(!settings)} />
@@ -242,7 +241,7 @@ export default function VisualsTab({ charts, active, onClear, onRemove, onSelect
         <circle cx="102" cy="20" r="2.5" fill={COLORS.accent} />
       </svg>
       <h3>Nothing plotted yet</h3>
-      <p>Add a block from <strong>Visuals</strong> or train a model. Press <kbd>▶ Run</kbd> to see the results here.</p>
+      <p>Add a block from <strong>Visuals</strong> or train a model. Press <strong>Run</strong> to see the results here.</p>
     </div>
   ) : null;
   return (
@@ -251,7 +250,7 @@ export default function VisualsTab({ charts, active, onClear, onRemove, onSelect
         <strong>{charts.length} {charts.length === 1 ? 'figure' : 'figures'}</strong>
         <Tool icon="list" label="List view" pressed={!grid} onClick={() => setGrid(false)} />
         <Tool icon="grid" label="Grid view" pressed={grid} onClick={() => setGrid(true)} />
-        <button type="button" className="link-btn" onClick={onClear}>clear all</button>
+        <button type="button" className="link-btn" onClick={onClear}>Clear all</button>
       </div>
       {running && progress && <div className="visual-progress">{progress}</div>}
       <div className={'plot-gallery' + (grid ? ' is-grid' : '')}>

@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import { type WeightTimeline, type WeightTrace, type ProgramFile, type Tensor, saveFrame, packTimeline, unpackTimeline, HISTORY_FILE_MAX_BYTES } from '@gradflow/core';
 import NetworkEditor from './NetworkEditor';
@@ -15,14 +16,25 @@ interface Props extends ComponentProps<typeof NetworkEditor> {
   put:(file:ProgramFile,source:StudioFile['source'])=>StudioFile;
 }
 
-export default function NetworkWorkbench(props:Props){
+export default function NetworkWorkbench({navigation, ...props}: Props & {navigation: HTMLDivElement | null}){
   const [mode,show]=useState<Mode>('architecture');
-  return <section className="network-hub">
-    <nav aria-label="Network views">
+  const [separate, setSeparate] = useState(true);
+  useEffect(() => {
+    const toolbar = navigation?.parentElement;
+    if (!toolbar) return;
+    const measure = () => setSeparate(toolbar.clientWidth < 830);
+    const observer = new ResizeObserver(measure);
+    observer.observe(toolbar);
+    measure();
+    return () => observer.disconnect();
+  }, [navigation]);
+  const tabs = <nav className="network-views" aria-label="Network views">
       {Object.entries(modes).map(([id,title])=><button type="button" key={id}
         disabled={props.dirty && (mode==='architecture'||id==='architecture') && id!==mode}
         onClick={()=>show(id as Mode)} aria-pressed={mode===id}>{title}</button>)}
-    </nav>
+    </nav>;
+  return <section className="network-hub">
+    {navigation && !separate ? createPortal(tabs, navigation) : tabs}
     {mode==='architecture'?<NetworkEditor {...props}/>:<Browser {...props} mode={mode} show={show}/>}
   </section>;
 }

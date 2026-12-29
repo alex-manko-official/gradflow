@@ -7,17 +7,17 @@
   background: var(--paper);
   border: 1px solid var(--rule);
   border-radius: 10px;
-  box-shadow: 0 12px 45px #24271930;
+  box-shadow: 0 12px 45px #15284230;
 }
 .lab-transfer[open] {display: grid; gap: 12px;}
-.lab-transfer::backdrop {background: #25342b4d;}
-.lab-transfer h2 {margin: 0; font-size: 17px;}
+.lab-transfer::backdrop {background: #1624414d;}
+.lab-transfer h2 {margin: 0; font-size: var(--text-heading);}
 .lab-transfer p {overflow-wrap: anywhere; color: var(--ink-soft);}
 .lab-transfer .lab-error {color: var(--red);}
 .lab-transfer .lab-buttons, .transfer-picker {display: flex; justify-content: flex-end; gap: 6px;}
 .transfer-picker select {flex: 1;}
 .transfer-list {overflow: auto; max-height: 31vh; border: 1px solid var(--rule-soft); border-radius: 6px;}
-.transfer-list table {width: 100%; border-collapse: collapse; font-size: 11px;}
+.transfer-list table {width: 100%; border-collapse: collapse; font-size: var(--text-sm);}
 .transfer-list th, .transfer-list td {text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--rule-soft);}
 .transfer-list th {position: sticky; top: 0; background: var(--paper-deep);}
 .transfer-list td:first-child {font-family: var(--font-mono);}

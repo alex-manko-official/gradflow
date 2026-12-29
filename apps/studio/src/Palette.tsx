@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
 import * as Blockly from 'blockly';
+import { Search } from 'lucide-react';
 import { CATEGORIES, type CategoryDef } from './blocks';
 import { mathLabels, spatialLabels } from '@gradflow/core';
+import CategoryIcons from './CategoryIcons';
 import { spawnBlock } from './spawn';
 
 interface Props {
@@ -44,11 +46,15 @@ export default function Palette({ workspace, onSpawned }: Props) {
 
   return (
     <div className="palette" aria-label="Block palette">
+      {workspace && <CategoryIcons workspace={workspace}/>}
       <div className="palette-search-wrap">
         <div className="palette-search">
+          <Search size={16} aria-hidden />
+          {!query && <kbd>/</kbd>}
           <input
             type="search"
-            placeholder="Search blocks…"
+            placeholder="Search blocks"
+            onFocus={() => workspace?.getToolbox()?.clearSelection()}
             value={query}
             onChange={(e) => {
               const value = e.target.value;
@@ -63,6 +69,10 @@ export default function Palette({ workspace, onSpawned }: Props) {
               }
             }}
             onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing && filtered?.length) {
+                e.preventDefault();
+                spawn(filtered[0].type);
+              }
               if (e.key === 'Escape') {
                 setQuery('');
                 e.stopPropagation();
@@ -86,7 +96,7 @@ export default function Palette({ workspace, onSpawned }: Props) {
               <span className="palette-result-cat">{cat.label}</span>
             </button>
           ))}
-          <p className="palette-hint">Click to add at the centre of the view. Drag a block straight from a category flyout to place it.</p>
+          <p className="palette-hint">Select a block to add it. Enter adds the first match.</p>
         </div>
       )}
     </div>

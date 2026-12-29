@@ -11,17 +11,17 @@
   background: var(--paper-hi);
   color: var(--ink);
   text-align: left;
-  font: 500 12px/1.35 var(--font-ui);
+  font: 500 var(--text-sm)/1.35 var(--font-ui);
   overflow-wrap: anywhere;
 }
 .layer-lens :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .lens-summary, .lens-link-key, .lens-heat figcaption, .lens-cell-detail {
   display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
 }
-.lens-summary b { font-size: 15px; font-weight: 650; }
+.lens-summary b { font-size: var(--text-body); font-weight: 650; }
 .lens-summary b::first-letter { text-transform: uppercase; }
-.lens-summary span, .lens-link-key span { font-size: 11px; color: var(--ink-soft); }
-.lens-note { margin: 0; color: var(--ink-soft); font-size: 11.5px; line-height: 1.48; }
+.lens-summary span, .lens-link-key span { font-size: var(--text-sm); color: var(--ink-soft); }
+.lens-note { margin: 0; color: var(--ink-soft); font-size: var(--text-sm); line-height: 1.48; }
 .lens-controls { display: grid; gap: 8px 18px; grid-template-columns: repeat(auto-fit, minmax(min(223px, 100%), 1fr)); }
 .lens-controls:empty { display: none; }
 .lens-dropout { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -32,18 +32,18 @@
   border-radius: 6px;
   background: var(--paper);
   color: var(--ink);
-  font: 550 11px var(--font-ui);
+  font: 550 var(--text-sm) var(--font-ui);
   cursor: pointer;
 }
 .lens-dropout button:hover { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); }
-.lens-slider { display: flex; align-items: center; gap: 7px; color: var(--ink-soft); font-size: 11px; }
+.lens-slider { display: flex; align-items: center; gap: 7px; color: var(--ink-soft); font-size: var(--text-sm); }
 .lens-slider span { font-weight: 600; white-space: nowrap; }
-.lens-slider output { flex: none; font: 500 10.5px var(--font-mono); color: var(--ink); }
+.lens-slider output { flex: none; font: 500 var(--text-sm) var(--font-mono); color: var(--ink); }
 .lens-slider input[type=range] { width: 100%; margin: 0; min-width: 45px; flex: 1; cursor: pointer; accent-color: var(--accent); }
 .lens-grids, .lens-attention { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 14px; align-items: start; }
 .lens-heat { margin: 0; min-width: 0; }
-.lens-heat figcaption { margin-bottom: 6px; font-size: 11px; font-weight: 650; }
-.lens-heat figcaption small { color: var(--ink-soft); font: 400 10px var(--font-mono); white-space: nowrap; }
+.lens-heat figcaption { margin-bottom: 6px; font-size: var(--text-sm); font-weight: 650; }
+.lens-heat figcaption small { color: var(--ink-soft); font: 400 var(--text-sm) var(--font-mono); white-space: nowrap; }
 .lens-raster { width: 100%; min-height: 43px; max-height: 235px; position: relative; }
 .lens-raster canvas {
   display: block;
@@ -64,12 +64,12 @@
   border-radius: 2px;
 }
 .lens-window {
-  border: 2px solid #d39221;
-  box-shadow: inset 0 0 0 1px #fff3, 0 0 0 1px #61461996;
+  border: 2px solid #ab4c10;
+  box-shadow: inset 0 0 0 1px #fff3, 0 0 0 1px #16244588;
 }
-.lens-cell { outline: 2px solid var(--ink); outline-offset: -1px; box-shadow: 0 0 0 2px #fbf9f4ab; }
+.lens-cell { outline: 2px solid var(--ink); outline-offset: -1px; box-shadow: 0 0 0 2px #ffffffcc; }
 .lens-cell-detail {
-  font: 400 10px var(--font-mono);
+  font: 400 var(--text-sm) var(--font-mono);
   color: var(--ink-soft);
   min-height: 20px;
   margin-top: 4px;
@@ -82,7 +82,7 @@
   border: 1px solid transparent;
   background: transparent;
   border-radius: 5px;
-  font: 500 10px var(--font-mono);
+  font: 500 var(--text-sm) var(--font-mono);
   cursor: pointer;
   color: var(--ink-soft);
 }
@@ -108,13 +108,13 @@
   border-radius: 4px;
   background: var(--paper-hi);
   color: var(--ink);
-  font: 400 11px var(--font-mono);
+  font: 400 var(--text-sm) var(--font-mono);
   text-align: center;
   min-height: 26px;
   padding: 2px 6px;
   cursor: pointer;
 }
-.lens-taps span { float: left; color: var(--ink-faint); font-size: 10px; }
+.lens-taps span { float: left; color: var(--ink-faint); font-size: var(--text-sm); }
 .lens-measures { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(114px, 100%), 1fr)); gap: 6px; }
 .lens-measure {
   background: var(--paper);
@@ -122,20 +122,20 @@
   border-radius: 6px;
   text-align: left;
   padding: 7px 10px;
-  font: 500 11px var(--font-ui);
+  font: 500 var(--text-sm) var(--font-ui);
   color: var(--ink-soft);
 }
 .lens-measure strong {
   display: block;
   margin-top: 2px;
   color: var(--ink);
-  font: 600 12px var(--font-mono);
+  font: 600 var(--text-sm) var(--font-mono);
 }
 button.lens-measure { cursor: pointer; border-color: var(--rule); }
 button.lens-measure span::after { content: ' ↗'; color: var(--accent); }
 .lens-link-body .lens-measure { min-width: 94px; background: var(--paper-hi); text-align: center; border-color: var(--rule); }
 .lens-curve { width: 100%; max-height: 245px; }
-.lens-curve text { font: 500 10px var(--font-mono); fill: var(--ink-soft); }
+.lens-curve text { font: 500 var(--text-sm) var(--font-mono); fill: var(--ink-soft); }
 .lens-attention > div { display: grid; gap: 14px; }
 .lens-attention > figure .lens-raster { max-height: 335px; }
 
@@ -143,15 +143,15 @@ button.lens-measure span::after { content: ' ↗'; color: var(--accent); }
   .lens-grids { gap: 8px; }
   .lens-attention { grid-auto-flow: row; }
   .lens-filmstrip { gap: 3px; }
-  .lens-heat figcaption { flex-direction: column; align-items: flex-start; font-size: 10.5px; }
-  .lens-heat figcaption small { font-size: 9px; }
+  .lens-heat figcaption { flex-direction: column; align-items: flex-start; font-size: var(--text-sm); }
+  .lens-heat figcaption small { font-size: var(--text-sm); }
   .lens-heat figcaption { min-height: 36px; }
-  .lens-taps button { font-size: 10px; padding-inline: 3px; }
+  .lens-taps button { font-size: var(--text-sm); padding-inline: 3px; }
   .lens-link-body .lens-measure { min-width: 76px; padding: 5px; }
 }
 @container lens (max-width: 350px) {
   .lens-filmstrip { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .lens-link-body { grid-template-columns: minmax(116px, 48%) 1fr auto; }
   .lens-raster { min-height: 32px; }
-  .lens-cell-detail { font-size: 9px; }
+  .lens-cell-detail { font-size: var(--text-sm); }
 }

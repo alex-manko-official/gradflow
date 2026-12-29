@@ -67,7 +67,7 @@ function Picture({title,image,grid,cell,pick,values,pixels,lines,peak}:PicturePr
         onPointerMove={pick?e=>point(at(e)):undefined} onPointerLeave={()=>point(undefined)}
         onPointerDown={pick?e=>{const i=at(e);if(i!==undefined)pick(i);}:undefined}>
         {lines&&grid.boxes.length<=1024&&grid.boxes.map((box,i)=>
-          <rect key={i} {...box} fill="none" stroke="#f8f5ef88" strokeWidth="1" vectorEffect="non-scaling-stroke"/>)}
+          <rect key={i} {...box} fill="none" stroke="#ffffff88" strokeWidth="1" vectorEffect="non-scaling-stroke"/>)}
         {current&&<rect {...current} fill="#f3bd4928" stroke="#edb34d" strokeWidth="2.5" vectorEffect="non-scaling-stroke"/>}
       </svg>
     </div>

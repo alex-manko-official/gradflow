@@ -1,7 +1,7 @@
 {
   "name": "gradflow",
   "private": true,
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Gradflow — a block-based visual language for learning machine learning and neural networks.",
   "license": "MIT",
   "workspaces": [

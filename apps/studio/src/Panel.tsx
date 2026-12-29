@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { parseInput, type ChartSpec, type InputRequest, type InputType, type Value } from '@gradflow/core';
 import VisualsTab from './visuals';
-import { COLORS } from './theme';
+import type { NetworkCheck } from '@gradflow/core';
+import NetworkPreview from './NetworkPreview';
+import { Eraser } from 'lucide-react';
 import Variables, { type VariableRow } from './Variables';
 import type { RunState } from './RunControl';
 import './terminal.css';
@@ -34,6 +36,8 @@ interface TerminalProps {
   runState: RunState;
   progress: string;
   mobileOpen: boolean;
+  preview?: NetworkCheck;
+  openNetwork: () => void;
   onClear: () => void;
   onSelectBlock: (blockId: string) => void;
 }
@@ -60,6 +64,17 @@ export default function Panel({
             type="button"
             role="tab"
             aria-selected={tab === id}
+            tabIndex={tab === id ? 0 : -1}
+            onKeyDown={event => {
+              const ids = Object.keys(TAB_LABELS) as PanelTab[];
+              const i = ids.indexOf(tab);
+              const step = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
+              if (!step) return;
+              event.preventDefault();
+              const next = (i + step + ids.length) % ids.length;
+              onTab(ids[next]);
+              (event.currentTarget.parentElement?.children[next] as HTMLButtonElement)?.focus();
+            }}
             className={`panel-tab${tab === id ? ' is-active' : ''}`}
             onClick={() => onTab(id)}
           >
@@ -107,11 +122,10 @@ function PythonTab({ code }: { code: string }) {
     <div className="python-tab">
       <div className="python-head">
         <p>
-          <strong>The same program as PyTorch.</strong> Blocks on the left, the library code they stand for on the
-          right — updated as you build.
+          <strong>PyTorch preview</strong><br/>Updated as you edit the blocks.
         </p>
         <button type="button" className="small-btn" onClick={copy}>
-          {copied ? 'copied ✓' : 'copy'}
+          {copied ? 'Copied' : 'Copy'}
         </button>
       </div>
       <pre className="python-code" tabIndex={0}>
@@ -170,7 +184,7 @@ const TERMINAL_STATUS: Record<RunState, string> = {
 };
 
 function TerminalTab({
-  active, lines, input, mobileOpen, runState, progress, onClear, onSelectBlock,
+  active, lines, input, mobileOpen, preview, openNetwork, runState, progress, onClear, onSelectBlock,
 }: TerminalProps & { active: boolean }) {
   const log = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -179,26 +193,21 @@ function TerminalTab({
 
   return (
     <div className="console-tab terminal" hidden={!active}>
-      <div className="console-head">
+      {(lines.length > 0 || runState !== 'idle') && <div className="console-head">
         <span className="terminal-state" role="status">
           <span className={`status-dot is-${runState}`} />
           {runState === 'waiting' && !input ? 'Waiting for a file' : TERMINAL_STATUS[runState]}
         </span>
         <button type="button" className="link-btn" onClick={onClear} disabled={!lines.length}>
-          clear
+          <Eraser size={15}/> Clear
         </button>
-      </div>
+      </div>}
       <div className="console-lines" ref={log} role="log" aria-live="polite">
         {!lines.length && !input && runState === 'idle' && (
           <div className="empty-visuals terminal-empty">
-            <svg viewBox="0 0 84 54" width="84" height="54" fill="none" strokeLinecap="round" aria-hidden="true">
-              <rect x="1" y="1" width="82" height="52" rx="6" stroke={COLORS.rule} strokeWidth="1.5" />
-              <path d="M1 14h82" stroke={COLORS.rule} />
-              <path d="M9 8h1m5 0h1m5 0h1" stroke={COLORS.rule} strokeWidth="3" />
-              <path d="m14 26 7 6-7 6m14 0h11" stroke={COLORS.accent} strokeWidth="3" />
-            </svg>
+            <NetworkPreview model={preview} open={openNetwork}/>
             <h3>Ready to run</h3>
-            <p>Press <kbd>▶ Run</kbd> to start. Your program can print values and ask for input here.</p>
+            <p>Press <strong>Run</strong> or <kbd>Ctrl + Enter</kbd> to see output and answer prompts here.</p>
           </div>
         )}
         {lines.map((l) => (

@@ -1,3 +1,4 @@
+import { cellPaint } from './valueColors';
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import type { ModelWeight } from '@gradflow/core';
 import './parameterGrid.css';
@@ -41,14 +42,6 @@ function raster(data: Float32Array, origin: number, dy: number, dx: number, view
     }
   }
   return { rows, cols, skipX, skipY, indices, peak };
-}
-
-function shade(value: number, peak: number) {
-  const t = peak ? Math.abs(value) / peak : 0;
-  const channel = (a: number, b: number) => Math.round(a + (b - a) * t);
-  return value >= 0
-    ? `rgb(${channel(248, 28)},${channel(245, 100)},${channel(238, 79)})`
-    : `rgb(${channel(248, 172)},${channel(245, 66)},${channel(238, 51)})`;
 }
 
 function Position({ name, value, size, change }: {
@@ -154,9 +147,9 @@ function Grid({ weight, data, showGradient, index, onSelect, frozen }: Props & {
     ctx.scale(ratio, ratio);
     const w = canvasWidth / canvas.cols, h = canvasHeight / canvas.rows;
     const gutter = Math.min(w, h) > 8 ? 1 : 0;
-    ctx.fillStyle = '#e7e0d2';
+    ctx.fillStyle = '#dce1eb';
     ctx.fillRect(0, 0, canvasWidth, canvasHeight);
-    ctx.font = '11px "IBM Plex Mono", monospace';
+    ctx.font = '13px "IBM Plex Sans", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const frozenTiles = new Set<number>();
@@ -167,12 +160,12 @@ function Grid({ weight, data, showGradient, index, onSelect, frozen }: Props & {
     indices.forEach((offset, i) => {
       const px = i % canvas.cols * w, py = Math.floor(i / canvas.cols) * h;
       const value = data[offset];
-      ctx.fillStyle = shade(value, peak);
+      ctx.fillStyle = cellPaint(value, peak).fill;
       ctx.fillRect(px, py, w - gutter, h - gutter);
       if (w >= 49 && h >= 21) {
         const label = fmt(value, w < 62 ? 3 : 4);
         if (ctx.measureText(label).width + 6 < w) {
-          ctx.fillStyle = Math.abs(value) > peak * 0.62 ? '#fff' : '#1f1b16';
+          ctx.fillStyle = cellPaint(value, peak).text;
           ctx.fillText(label, px + w / 2, py + h / 2);
         }
       }

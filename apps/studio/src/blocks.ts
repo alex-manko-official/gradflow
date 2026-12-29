@@ -596,7 +596,7 @@ export const CATEGORIES: CategoryDef[] = [
   { id: 'events', label: 'Events', hint: 'Start the program', colour: COLORS.events, blocks: ['gradflow_when_clicked'] },
   {
     id: 'io',
-    label: 'Input / Output',
+    label: 'Input / output',
     hint: 'Print values and ask for input in Terminal',
     colour: COLORS.output,
     blocks: ['gradflow_show', 'gradflow_ask', 'gradflow_clear_terminal'],

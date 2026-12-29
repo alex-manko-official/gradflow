@@ -86,7 +86,7 @@ export function architectureLayout(network: Network, viewport: number) {
       const y0 = parent.y + boxH;
       const y1 = node.y;
       const skip = node.level > parent.level + 1;
-      ctx.strokeStyle = skip ? COLORS.training : '#948979';
+      ctx.strokeStyle = skip ? COLORS.training : '#8091aa';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
       ctx.moveTo(x0, y0);
@@ -122,14 +122,14 @@ export function architectureLayout(network: Network, viewport: number) {
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = color;
-      ctx.font = '600 13px "Space Grotesk", sans-serif';
+      ctx.font = '600 13px "IBM Plex Sans", sans-serif';
       ctx.fillText(node.title, center, y + (node.params ? 15 : 21), boxW - 12);
-      ctx.font = '500 11px "IBM Plex Mono", monospace';
+      ctx.font = '500 13px "IBM Plex Sans", sans-serif';
       ctx.fillStyle = COLORS.ink;
       ctx.fillText(node.detail, center, y + (node.params ? 32 : 41), boxW - 12);
       if (node.params) {
         ctx.fillStyle = COLORS.inkSoft;
-        ctx.font = '400 10px "IBM Plex Mono", monospace';
+        ctx.font = '400 13px "IBM Plex Sans", sans-serif';
         ctx.fillText(node.params, center, y + 48, boxW - 12);
       }
     }

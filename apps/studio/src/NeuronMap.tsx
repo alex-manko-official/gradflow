@@ -1,3 +1,4 @@
+import { signRGB as rgb } from './valueColors';
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { type Model, type ModelProbe, type ModelWeight, layerName, connections, weightLinks } from '@gradflow/core';
 import { edgeRenderer, type Stroke } from './edgeRenderer';
@@ -9,7 +10,6 @@ type Line={from:Dot;to:Dot;value?:number;weight?:number;grad?:number;index?:numb
 type Filter='all'|'positive'|'negative';
 type Highlight='network'|'adjacent'|'paths';
 type Column={layer:number;name:string;dots:Dot[];x:number;y:number;size:number;level:number;full:boolean;dense:boolean};
-const rgb=(n:number):[number,number,number]=>n>0?[37,124,82]:n<0?[193,72,54]:[158,146,127];
 const color=(n:number)=>'rgb('+rgb(n).join(',')+')';
 const pretty=(n?:number)=>n===undefined?'—':Number(n.toPrecision(4)).toString();
 const unit=(d:Dot)=>d.end-d.start===1?String(d.start+1):(d.start+1)+'–'+d.end;
@@ -233,8 +233,8 @@ export default function NeuronMap({model,weights,probe,gradient,layer,slot,cell,
                   onClick={e=>{e.stopPropagation();click();}} aria-label={label} role="button" tabIndex={0}
                   onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();click();}}}
                   onMouseEnter={()=>{hover(undefined);hint(label);}} onMouseLeave={()=>hint('')}>
-                  {selected===d&&<circle r={r+5} stroke="#b48523" fill="none" strokeWidth="1.8"/>}
-                  <circle r={r} fill="var(--paper-hi)" stroke={d.bias==null?'#928675':color(d.bias)} strokeWidth={d.bias===undefined?1:1+3*Math.tanh(Math.abs(d.bias)*2)}/>
+                  {selected===d&&<circle r={r+5} stroke="var(--amber)" fill="none" strokeWidth="1.8"/>}
+                  <circle r={r} fill="var(--paper-hi)" stroke={d.bias==null?'#71829c':color(d.bias)} strokeWidth={d.bias===undefined?1:1+3*Math.tanh(Math.abs(d.bias)*2)}/>
                   <circle r={r-2} fill={color(num)} opacity={0.1+intensity*0.88}/>
                   <text className="nm-number" textAnchor="middle" dy="3" fill={intensity>0.64?'white':'var(--ink)'}>{d.group?'…':r>=10&&d.start<99?d.start+1:''}</text>
                   {(d.group||zoom>=1.25)&&<text x={r+5} dy="3" className="nm-val">{d.group?unit(d):pretty(num)}</text>}

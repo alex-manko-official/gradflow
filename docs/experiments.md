@@ -15,6 +15,6 @@ The split seed controls dataset shuffle and split blocks and the validation spli
 
 ## Save a result
 
-Open **Details & export** to rename a run, export its project or copy the checkpoint to **Files**. The project includes that run’s blocks, a trained `.gradflow.model.json` and an `experiment.json` summary. Use **Import** in Studio to open the project. Its model file can be used with **Load model** or **Resume**. Keep external data files separately. Editing a configuration and pressing **Run** builds a fresh model.
+Open **Details & export** to rename a run, export its project or copy the checkpoint to **Files**. The project includes that run’s blocks, a trained `.gradflow.model.json` and an `experiment.json` summary. Click the project name in Studio and choose **Import project** to open the project. Its model file can be used with **Load model** or **Resume**. Keep external data files separately. Editing a configuration and pressing **Run** builds a fresh model.
 
 The comparison list belongs to the current tab and clears on reload. It keeps up to 48 recent snapshots subject to a combined text budget. Export results you want to keep. A sweep accepts up to 32 combinations. Use named inputs from Files. Sweeps run without interactive prompts, image pickers or the camera. Writes made by a candidate remain private to that candidate.

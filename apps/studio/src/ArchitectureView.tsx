@@ -7,6 +7,7 @@ export function ArchitectureView({state,plan,close,apply}:{state:WorkspaceState;
   const preview=useMemo(()=>{
     try{
       if(level==='Simple')return collapseGroups(plan,checkNetwork(plan));
+      if(level==='Detailed'&&!plan.nodes.some(n=>/module_(call|repeat)$/.test(n.op.type)))return {plan,check:checkNetwork(plan)};
       const next=expandedNetwork(state,plan,level==='Mathematical');
       return {plan:next,check:checkNetwork(next)};
     }catch(e){return {error:(e as Error).message}}
@@ -25,7 +26,7 @@ export function ArchitectureView({state,plan,close,apply}:{state:WorkspaceState;
         preview.plan&&<b>{preview.plan.nodes.length} nodes · {tens(preview.check.params)} parameters</b>}
       {level==='Simple'?'Saved groups are collapsed. The network stays editable in the main view.':
         'Independent calls expand with their current dimensions. Editing a copy uses fresh weights.'}</span>
-      {level!=='Simple'&&<button className="net-apply" disabled={!preview.plan} onClick={()=>apply(preview.plan!)}>Edit as draft</button>}
+      {level!=='Simple'&&plan!==preview.plan&&<button className="net-apply" disabled={!preview.plan} onClick={()=>apply(preview.plan!)}>Edit as draft</button>}
     </footer>
   </dialog>
 }

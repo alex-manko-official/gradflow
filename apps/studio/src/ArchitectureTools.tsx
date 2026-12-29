@@ -1,5 +1,5 @@
-import {useState, type ReactNode} from 'react';
-import {axisNames,adjustAxes,insertAxis,renameAxes,estimateNetwork,linkedSizes,updateSize,
+import {useMemo,useState, type ReactNode} from 'react';
+import {expandedNetwork,axisNames,adjustAxes,insertAxis,renameAxes,estimateNetwork,linkedSizes,updateSize,
   dimensionModes,sizeTerm,sizeExpression,calculateSize,child,blockScalar,diagramId,setArg,literal,
   checkNetwork,nodeName,replaceLayer, type AxisOp,type NetworkPlan,type NetworkNode,type NetworkCheck,type DimensionMode} from '@gradflow/core';
 import './architecture.css';
@@ -22,8 +22,8 @@ export function AxisEditor({plan,node,shape,done,close}:{plan:NetworkPlan;node:N
     if(!Number.isInteger(index)||!Number.isInteger(count)||count<=0)throw new Error('Use whole numbers and a positive count.');
     next=adjustAxes(shape,names,spec);
   }catch(e){warning=(e as Error).message;}
-  const number=({split:'Inner size',merge:'Adjacent axes',tile:'Copies',repeat:'Copies per item',part:'Parts'} as Record<string,string>)[action];
-  const target=({move:'Destination',roll:'Shift',part:'Part index',unstack:'Slice index'} as Record<string,string>)[action];
+  const number=({slice:'Length',split:'Inner size',merge:'Adjacent axes',tile:'Copies',repeat:'Copies per item',part:'Parts'} as Record<string,string>)[action];
+  const target=({slice:'From index',move:'Destination',roll:'Shift',part:'Part index',unstack:'Slice index'} as Record<string,string>)[action];
   return <ToolDialog title="Edit axes" close={close}>
     <p>Rename an axis or drag its handle onto another row to move it. Batch stays separate.</p>
     <div className="axis-list">
@@ -38,7 +38,7 @@ export function AxisEditor({plan,node,shape,done,close}:{plan:NetworkPlan;node:N
     </div>
     <div className="arch-controls">
       <label>Operation<select aria-label="Axis operation" value={action} onChange={e=>mode(e.target.value as AxisOp['action'])}>
-        {['split','merge','move','reverse','repeat','tile','roll','part','unstack'].map(k=><option key={k}>{k}</option>)}
+        {['split','merge','move','insert','squeeze','slice','reverse','repeat','tile','roll','part','unstack'].map(k=><option key={k}>{k}</option>)}
       </select></label>
       {number&&<label>{number}<input type="number" min={1} value={count} onChange={e=>setCount(Number(e.target.value))}/></label>}
       {target&&<label>{target}<input type="number" value={index} onChange={e=>pos(Number(e.target.value))}/></label>}
@@ -115,11 +115,24 @@ export function Budget({plan,check,choose}:{plan:NetworkPlan;check:NetworkCheck;
   let initial=1;
   try{initial=Number(literal(child(plan.train,'BATCH'),plan))||1}catch{ /* Unknown until run */ }
   const b=batch||initial;
-  let info;
-  try{info=estimateNetwork(plan,check,b)}catch{return null}
-  return <details className="net-estimate"><summary>Resources · {bytes(info.weights)} weights</summary>
+  const [open,toggle]=useState(false);
+  const info=useMemo(()=>{
+    try{
+      const base=estimateNetwork(plan,check,b);
+      if(!open||!base.partial||check.problems.length||!plan.modules?.size)return base;
+      try{
+        const state={blocks:{languageVersion:0,blocks:[...plan.modules.values(),...plan.components.values()]}};
+        const expanded=expandedNetwork(state,plan,false);
+        const estimate=estimateNetwork(expanded,checkNetwork(expanded),b);
+        if(!check.details.has(estimate.peakId))estimate.peakId=base.peakId;
+        return estimate;
+      }catch{return base}
+    }catch{return null}
+  },[plan,check,b,open]);
+  if(!info)return null;
+  return <details className="net-estimate" onToggle={e=>toggle(e.currentTarget.open)}><summary>Resources · {bytes(info.weights)} weights</summary>
     <label>Batch <input type="number" min="1" max="65536" value={b} onChange={e=>size(Math.max(1,Math.min(65536,Number(e.target.value))))}/></label>
-    <dl>{Object.entries({'Parameters':check.params?.toLocaleString()??'…','Scores / sample':info.scores.toLocaleString(),'Approx. MACs':info.macs.toLocaleString(),
+    <dl>{Object.entries({'Parameters':check.params?.toLocaleString()??'…','Scores / sample':info.scores.toLocaleString(),'MACs / sample ≈':info.macs.toLocaleString(),
       'Activations':bytes(info.activations),'Adam state':bytes(2*info.weights),'Training estimate':bytes(info.training)}).map(([label,v])=>
         <div key={label}><dt>{label}</dt><dd>{v}</dd></div>)}</dl>
     <p>{info.partial?'Partial estimate. Expand modules to include internal operations. ':''}Float32 estimate excluding backend buffers.</p>

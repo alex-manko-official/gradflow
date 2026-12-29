@@ -16,7 +16,7 @@ const {
   value: muted,
   events: gold,
 } = COLORS;
-const paper = '#fbf9f4';
+const paper = '#fff';
 const range = (n: number) => Array.from({ length: n }, (_, i) => i);
 let irisData: ReturnType<typeof loadIris> | undefined;
 let digits: number[][] | undefined;
@@ -35,7 +35,7 @@ function text(x: number, y: number, value: string | number, color: string = ink,
       y={y}
       textAnchor="middle"
       dominantBaseline="central"
-      style={{ fill: color, fontSize: size, fontWeight: weight }}
+      style={{ fill: color, fontSize: size > 15 ? 18 : size > 13 ? 14 : 13, fontWeight: weight }}
     >
       {value}
     </text>
@@ -63,7 +63,7 @@ function Axes({ xs, ys, children }: { xs: (number | string)[]; ys: (number | str
         const x = 36 + (i * 238) / (xs.length - 1);
         return (
           <g key={i}>
-            <path d={'M' + x + ' 30V120'} stroke={i === 0 ? rule : '#e8e1d5'} />
+            <path d={'M' + x + ' 30V120'} stroke={i === 0 ? rule : '#dce2ed'} />
             {text(x, 133, v, muted, 10)}
           </g>
         );
@@ -72,7 +72,7 @@ function Axes({ xs, ys, children }: { xs: (number | string)[]; ys: (number | str
         const y = 120 - (i * 90) / (ys.length - 1);
         return (
           <g key={i}>
-            <path d={'M36 ' + y + 'h238'} stroke={i === 0 ? rule : '#e8e1d5'} />
+            <path d={'M36 ' + y + 'h238'} stroke={i === 0 ? rule : '#dce2ed'} />
             {text(21, y, v, muted, 10)}
           </g>
         );

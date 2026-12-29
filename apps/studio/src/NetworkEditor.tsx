@@ -1,3 +1,4 @@
+import { Boxes, Plus, ScanLine, Split, ListPlus, Undo2 } from 'lucide-react';
 import { FormulaStudio } from './FormulaStudio';
 import { ArchitectureView } from './ArchitectureView';
 import { canExpand,expandOperation,groupLayers,unfoldModule,axisNames } from '@gradflow/core';
@@ -187,7 +188,7 @@ export default function NetworkEditor({state,timeline,put,plans,snapshots,busy,o
       <p>Start with a connected model and its training blocks, or wire your own layers from a blank input.</p>
       <div>{['XOR','Iris','Spiral','Blobs','None'].map(k=><button key={k} disabled={busy} onClick={()=>create(k)}>{k==='None'?'Blank graph':k}</button>)}</div>
       <p>Models built by loops, functions or loaded files appear here after you run the program.</p>
-      <button disabled={busy} onClick={()=>showLibrary(true)}>Modules</button> {dialog}
+      <button disabled={busy} onClick={()=>showLibrary(true)}><Boxes size={16}/>Modules</button> {dialog}
       <button onClick={()=>goTo()}>Back to Blocks</button>
     </div>
   </div>;
@@ -329,8 +330,8 @@ export default function NetworkEditor({state,timeline,put,plans,snapshots,busy,o
         </select>}
       <span className="net-totals">{plan.requiresRun?'Dynamic model':(plan.nodes.length-inputs.length)+(grouped?' layer blocks':' layers')+' · '+tens(check.params)+' params'}</span>
       <div className="net-actions">
-        {!inner&&<button disabled={busy||dirty} onClick={()=>showLibrary(true)}>Modules</button>}
-        <button disabled={disabled||!dirty} onClick={()=>{if(edits.length===1)reset();else {record(edits.slice(0,-1));setLink('');notify('');}}}>Undo</button>
+        {!inner&&<button disabled={busy||dirty} onClick={()=>showLibrary(true)}><Boxes size={16}/>Modules</button>}
+        <button disabled={disabled||!dirty} onClick={()=>{if(edits.length===1)reset();else {record(edits.slice(0,-1));setLink('');notify('');}}}><Undo2 size={16}/>Undo</button>
         {dirty && <button onClick={reset}>Discard</button>}
         <button className="net-apply" disabled={disabled||!dirty||!!issue} onClick={save}>{inner?'Update module':'Apply to blocks'}</button>
       </div>
@@ -356,7 +357,8 @@ export default function NetworkEditor({state,timeline,put,plans,snapshots,busy,o
         <button disabled={busy} onClick={maybeCopy}>Create editable copy</button>
         <p>Copy the executed architecture into a new model. The original program stays intact.</p>
       </div>}
-      {!disabled&&!inner&&<button className="net-new" disabled={!!issue} onClick={()=>setTool('view')}>Architecture view</button>}
+      <Budget plan={plan} check={check} choose={choose}/>
+      {!disabled&&!inner&&<button className="net-new" disabled={!!issue} onClick={()=>setTool('view')}><ScanLine size={16}/>Architecture view</button>}
       {!disabled&&<LinkedSizes plan={plan} change={change}/>}
       {node && detail && <div className="net-form">
         <div className="net-heading"><b>{nodeName(node)}</b><button title="Close properties" onClick={()=>select('')}>×</button></div>
@@ -447,13 +449,13 @@ export default function NetworkEditor({state,timeline,put,plans,snapshots,busy,o
         <div className="net-tools">
           <div className="net-heading"><b>Add layer</b></div>
           <div className="net-toggle">
-            <button aria-pressed={!branch} onClick={()=>toggleBranch(false)}>Insert</button>
-            <button aria-pressed={branch} onClick={()=>toggleBranch(true)}>Branch</button>
+            <button aria-pressed={!branch} onClick={()=>toggleBranch(false)}><ListPlus size={16}/>Insert</button>
+            <button aria-pressed={branch} onClick={()=>toggleBranch(true)}><Split size={16}/>Branch</button>
           </div>
           <p>{branch?'Start a path at the selected node.':'Add after selection or drop onto a node.'}</p>
           <input placeholder="Find a layer…" aria-label="Find a layer" type="search" value={search} onChange={e=>query(e.target.value)}/>
         </div>
-        {(!search||/activation|formula|custom|silu/i.test(search))&&<button className="net-new" onClick={()=>setTool('formula')}>+ Custom activation</button>}
+        {(!search||/activation|formula|custom|silu/i.test(search))&&<button className="net-new" onClick={()=>setTool('formula')}><Plus size={16}/>Custom activation</button>}
         {plan.modules&&[...plan.modules.keys()].some(k=>!path.some(p=>p.name===k))&&<div className="net-group"><h4>Modules</h4>
           {[...plan.modules.keys()].filter(k=>!path.some(p=>p.name===k)).map(k=>libraryButton('module_call',k,k))}</div>}
         {plan.components.size>0 && <div className="net-group"><h4>Components</h4>
@@ -465,7 +467,7 @@ export default function NetworkEditor({state,timeline,put,plans,snapshots,busy,o
           </div>;
         })}
       </>}
-      <Budget plan={plan} check={check} choose={choose}/>
+
       {!disabled&&<button className="net-new" disabled={!!issue} onClick={()=>{
         try{inspectSample(sampleDefinition(state,plan));}catch(e){notify((e as Error).message);}
       }}>Test one sample</button>}

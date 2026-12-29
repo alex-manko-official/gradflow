@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, ArrowUpRight, ChevronDown, Search, X, SlidersHorizontal, ArrowDownWideNarrow } from 'lucide-react';
 import Brand from './Brand';
 import { buildCatalog, topics, type Topic } from './exampleCatalog';
 import ExampleFigure from './ExampleFigure';
@@ -43,33 +44,6 @@ export function useExamplesPage() {
 }
 
 const filters = ['All examples', ...(Object.keys(topics) as Topic[])] as const;
-const iconPaths = {
-  back: 'M17 10H3m6-6-6 6 6 6',
-  open: 'M4 10h12m-5-5 5 5-5 5',
-  search: 'M14 8.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0ZM12.5 12.5 17 17',
-  clear: 'm5 5 10 10M15 5 5 15',
-  sort: 'M3 5h10M3 10h7M3 15h4M15 8v9l-3-3m3 3 3-3',
-  down: 'm5 8 5 5 5-5',
-  blocks: 'M3 3h6v6H3zm9 2h5v5h-5zM5 12h6v5H5z',
-};
-function Icon({ name, size = 18 }: { name: keyof typeof iconPaths; size?: number }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 20 20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <path d={iconPaths[name]} />
-    </svg>
-  );
-}
-
 type Props = { current: string; dirty: boolean; choose: (id: string) => void; back: () => void };
 export default function ExamplesPage({ current, dirty, choose, back }: Props) {
   const [query, search] = useState('');
@@ -122,22 +96,22 @@ export default function ExamplesPage({ current, dirty, choose, back }: Props) {
       <header className="examples-header">
         <Brand />
         <button className="gallery-back" type="button" onClick={back}>
-          <Icon name="back" size={16} />
+          <ArrowLeft size={17} />
           Back to Studio
         </button>
       </header>
       <main className="example-library" aria-labelledby="gallery-title">
         <div className="gallery-toolbar">
           <h1 id="gallery-title">
-            Examples <span aria-live="polite">{visible.length}</span>
+            Examples
           </h1>
           <div className="gallery-search">
-            <Icon name="search" />
+            <Search size={18} />
             <input
               ref={input}
               type="search"
               aria-label="Search examples"
-              placeholder="Search examples…"
+              placeholder={`Search ${catalog.length} examples`}
               autoComplete="off"
               spellCheck={false}
               value={query}
@@ -158,7 +132,7 @@ export default function ExamplesPage({ current, dirty, choose, back }: Props) {
                   input.current?.focus();
                 }}
               >
-                <Icon name="clear" size={16} />
+                <X size={16} />
               </button>
             ) : (
               <kbd>/</kbd>
@@ -173,22 +147,33 @@ export default function ExamplesPage({ current, dirty, choose, back }: Props) {
               </button>
             ))}
           </div>
+          <label className="gallery-sort gallery-topics">
+            <SlidersHorizontal size={16}/>
+            <select aria-label="Filter by topic" value={filter}
+              onChange={e => select(e.target.value as typeof filter)}>
+              {filters.map(topic => <option key={topic}>{topic}</option>)}
+            </select>
+            <ChevronDown size={16}/>
+          </label>
+          <div className="gallery-options">
+          <span className="gallery-count" aria-live="polite">{visible.length} {visible.length === 1 ? 'example' : 'examples'}</span>
           <label className="gallery-sort">
-            <Icon name="sort" size={16} />
+            <ArrowDownWideNarrow size={16} />
             <select aria-label="Sort examples" value={sort} onChange={(e) => order(e.target.value)}>
               <option value="recommended">Recommended</option>
               <option value="title">Name A–Z</option>
               <option value="size">Fewest blocks</option>
             </select>
-            <Icon name="down" size={14} />
+            <ChevronDown size={16} />
           </label>
+          </div>
         </div>
         {dirty && (
           <p role="status">Apply or discard your network edits in Studio before opening another example.</p>
         )}
         {!visible.length ? (
           <div className="gallery-empty">
-            <Icon name="search" size={32} />
+            <Search size={32} />
             <h2>No matching examples</h2>
             <p>Try a different search or choose another topic.</p>
             <button type="button" className="gallery-back" onClick={reset}>
@@ -233,17 +218,13 @@ export default function ExamplesPage({ current, dirty, choose, back }: Props) {
                 <span className="example-info">
                   <span className="example-title">
                     {title}
-                    <Icon name="open" />
+                    <ArrowUpRight size={18} />
                   </span>
                   <span className="example-summary">{summary}</span>
                   <span className="example-meta">
-                    <span>
-                      <i style={{ background: topics[topic] }} />
-                      {topic}
-                    </span>
+                    <span>{topic}</span>
                     {current === id && <span className="example-current">In studio</span>}
                     <span className="example-count">
-                      <Icon name="blocks" size={14} />
                       {blocks} {blocks === 1 ? 'block' : 'blocks'}
                     </span>
                   </span>

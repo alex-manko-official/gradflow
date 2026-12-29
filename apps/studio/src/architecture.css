@@ -1,13 +1,13 @@
 .arch-dialog {
   color:var(--ink); background:var(--paper-hi); border:1px solid var(--rule);
-  border-radius:12px; box-shadow:0 12px 64px #49352530; padding:20px;
-  width:min(480px,94vw); max-height:88vh; overflow:auto; font:13px/1.5 var(--font-ui);
+  border-radius:12px; box-shadow:0 12px 64px #101d3824; padding:20px;
+  width:min(480px,94vw); max-height:88vh; overflow:auto; font:var(--text-sm)/1.5 var(--font-ui);
 }
-.arch-dialog::backdrop {background:#302b224f;}
+.arch-dialog::backdrop {background:rgb(15 26 49 / 35%);}
 .arch-dialog header,.arch-dialog footer,.arch-controls,.axis-list>div,.net-estimate dl div {
   display:flex; gap:8px; align-items:center; justify-content:space-between;
 }
-.arch-dialog header {font-size:17px;}
+.arch-dialog header {font-size:var(--text-heading);}
 .arch-dialog p,.arch-controls label {color:var(--ink-soft);}
 .arch-dialog footer {justify-content:flex-end; margin-top:14px;flex-wrap:wrap;}
 .arch-controls {align-items:stretch;margin:14px 0;flex-wrap:wrap;}
@@ -15,15 +15,15 @@
 .arch-controls input,.arch-controls select,.axis-list input {width:100%;min-width:0;}
 .axis-list {display:grid; gap:5px;}
 .axis-list>div {border:1px solid var(--rule);border-radius:7px; padding:6px 12px 6px 6px;}
-.axis-list>div.active {border-color:var(--accent);background:var(--green-soft,#ebf3e8);}
+.axis-list>div.active {border-color:var(--accent);background:var(--accent-soft);}
 .axis-list button {cursor:grab;}
-.axis-list strong {font:13px var(--font-mono);}
-.arch-preview {display:flex;flex-wrap:wrap;gap:8px;padding:12px;border-radius:7px;background:var(--paper-deep);font:12px/1.5 var(--font-mono);}
+.axis-list strong {font:var(--text-sm) var(--font-mono);}
+.arch-preview {display:flex;flex-wrap:wrap;gap:8px;padding:12px;border-radius:7px;background:var(--paper-deep);font:var(--text-sm)/1.5 var(--font-mono);}
 .arch-preview span {background:var(--paper-hi);padding:3px 6px;border-radius:4px;}
 .arch-preview b {color:var(--accent);}
 .net-estimate summary {cursor:pointer;color:var(--accent);}
 .net-estimate input {width:70px;margin:6px;}
-.net-estimate dd {margin:0;font:11px var(--font-mono);}
+.net-estimate dd {margin:0;font:var(--text-sm) var(--font-mono);}
 .net-estimate dl div {padding:4px 0;border-bottom:1px solid var(--rule-soft);}
 .net-estimate [role=alert] {color:var(--red);}
 .net-row {flex-wrap:wrap;}
@@ -31,14 +31,14 @@
 .formula-tree {max-height:160px;overflow:auto;background:var(--paper);padding:8px;border:1px solid var(--rule);border-radius:8px;}
 .formula-tree button {display:block;margin:4px 0;}
 .formula-tree button[aria-pressed=true] {border-color:var(--accent);color:var(--accent);}
-.formula-plot {background:var(--paper);padding:10px;font:12px/1.6 var(--font-mono);}
+.formula-plot {background:var(--paper);padding:10px;font:var(--text-sm)/1.6 var(--font-mono);}
 .formula-plot input {width:100%;accent-color:var(--accent);}
 .formula-plot small {color:var(--ink-soft);}
 .arch-dialog [role=alert] {color:var(--red);}
 
 .network-breakdown {width:min(1120px,96vw);height:89dvh;padding:0;border:1px solid var(--rule);border-radius:11px;color:var(--ink);background:var(--paper-hi);margin:auto;}
 .network-breakdown[open] {display:grid;grid-template-rows:auto minmax(0,1fr) auto;}
-.network-breakdown::backdrop {background:#241e1988;}
+.network-breakdown::backdrop {background:rgb(15 26 49 / 35%);}
 .network-breakdown header,.network-breakdown footer {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:12px 15px;}
 .network-breakdown .network-canvas {grid-area:2/1/3/2;border-block:1px solid var(--rule);}
 .network-breakdown p {align-self:center;text-align:center;padding:24px;}

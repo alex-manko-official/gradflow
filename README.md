@@ -1,4 +1,4 @@
-# Gradflow 0.7.0
+# Gradflow 0.8.0
 
 Gradflow is a visual programming environment for exploring machine learning. Connect blocks, run a program one statement at a time and inspect the values it computes. TensorFlow.js trains models in the browser using hardware WebGL when available, with a CPU fallback for browsers without GPU acceleration. No API key or separate training service is required.
 
@@ -13,7 +13,7 @@ npm run dev
 
 Open [the studio](http://localhost:5173). Vite requires port 5173 to be free.
 
-**Export your current project before loading an example.** Gradflow autosaves one workspace in browser storage. Loading another project replaces it. Use **Export** and **Import** to move a `.gradflow.json` project between browsers. Export includes the program, variable definitions and **all files in the current tab**, including training snapshots. Review **Files** in the top toolbar before sharing a project. Remove any private data, including files left by earlier examples.
+**Export your current project before loading an example.** Gradflow autosaves one workspace in browser storage. Loading another project replaces it. Click the project name beside the Gradflow logo and choose **Export project** or **Import project** to move a `.gradflow.json` project between browsers. Export includes the program, variable definitions and **all files in the current tab**, including training snapshots. Review **Files** in the top toolbar before sharing a project. Remove any private data, including files left by earlier examples.
 
 ### Choose an example
 
@@ -58,16 +58,18 @@ Select a card to load its program, then press **Run**. Use **Step** to follow a 
 
 ## Write and run a program
 
-Attach statements below `when ▶ clicked`. Drop value blocks into their input slots. Search above the toolbox or expand either group and drag blocks from a category.
+Attach statements below `when ▶ clicked`. Drop value blocks into their input slots. Drag blocks from a category or press **/** to search the block library. Press **Enter** to insert the first match.
 
-- **Programming** includes Events, Input / Output, Variables, Control, Operators, Math, Text, Lists, Dictionaries, Functions and Files. The Variables and Functions categories also show blocks from the current project.
-- **Machine Learning** groups datasets, preprocessing, images, tensors, model construction, layers, training, inspection, evaluation and plots. Search for a block such as `Conv2D` to jump directly to it.
+- **Programming** includes Events, Input / output, Variables, Control, Operators, Math, Text, Lists, Dictionaries, Functions and Files. The Variables and Functions categories also show blocks from the current project.
+- **Machine learning** groups datasets, preprocessing, images, tensors, model construction, layers, training, inspection, evaluation and plots. Search for a block such as `Conv2D` to jump directly to it.
 
 Use **Run** (Ctrl+Enter), **Pause**, **Resume** and **Stop** (Esc). **Step** highlights the first statement. **Next block** executes the highlighted statement. Training counts as one statement, and an input statement waits for a valid reply before stepping onward.
 
+For a wider canvas, hide the block library or the output panel. On desktop, drag the divider beside the output panel or focus it and use the left and right arrow keys. Double-click the divider or press Enter to restore the default width. Use the zoom controls at the bottom of the workspace to fit all blocks on screen. Click the percentage to reset the zoom to 100%.
+
 ### Terminal and inspection
 
-- **Terminal** opens by default. Use `print` for output and `ask` to store a reply in a variable. The input field appears only when the program requests a value. Press Enter or **Send**. Invalid replies leave the prompt open. Switching tabs preserves your draft. Stop cancels a pending question. Click an output or error line to find its block.
+- **Run** (Ctrl+Enter) opens **Terminal** even if the output panel is hidden. You can switch tabs during a run. A prompt or an error brings Terminal back into view. Use `print` for output and `ask` to store a reply in a variable. The input field appears only when the program requests a value. Press Enter or **Send**. Invalid replies leave the prompt open. Switching tabs preserves your draft. Stop cancels a pending question. Click an output or error line to find its block.
 - **Visuals** keeps a gallery of up to 24 figures per run, with list and grid views.
 - **Python** shows a live PyTorch-style translation. It is an educational preview. Some operations use Gradflow helpers, so copied snippets may require additional code. The interpreter executes the blocks directly.
 - **Variables** shows globals and the current function's locals. Changed values briefly highlight. Expand collections, tensors and models to inspect their contents, shapes, trainable parameter counts, optimizer and loss. A `?` marks a size that depends on the training input. Large or deeply nested values have bounded previews.
@@ -168,7 +170,7 @@ Run **XOR** and open **Network → Neurons**. Choose a sample or enter a new one
 | View | What to try |
 | --- | --- |
 | **Architecture** | Edit layer blocks and connections. Apply a draft before opening other views. |
-| **Neurons** | Choose a Dense connection for its weight, gradient, input and contribution. Select a Dense neuron for its bias. Green means positive, red means negative and thickness follows absolute magnitude. Rings indicate bias and fills encode activations. Gray connections indicate data flow. |
+| **Neurons** | Choose a Dense connection for its weight, gradient, input and contribution. Select a Dense neuron for its bias. Blue means positive, red means negative and thickness follows absolute magnitude. Rings indicate bias and fills encode activations. Gray connections indicate data flow. |
 | **Weights** | Select a layer and tensor, inspect a heatmap and choose an element. Change slice axes for filters and larger tensors. Use the arrow keys to move between elements. |
 | **Activations** | Follow one example through the network. Explore a convolution window, pooling, activation functions, recurrent states, embeddings or a head of attention. |
 | **Gradients** | See parameter derivatives for the selected sample loss. Select a specific output and unit to differentiate its prediction instead. Independent output branches can have zero gradients. |
@@ -273,13 +275,13 @@ Before **train**, add blocks from **Training controls** for the same model.
 
 ### Plot and inspect
 
-In **Visuals**, draw line charts, scatter plots, histograms, bars, heatmaps, matrices and images. Give lines the same chart name and different series names to compare them. Use **add point** inside a loop. Chart settings cover titles, axis labels, colors, grids and legends where applicable. Open a chart full screen or download it as a PNG. The training chart can show loss, accuracy and the learning rate.
+In **Visuals**, draw line charts, scatter plots, histograms, bars, heatmaps, matrices and images. Give lines the same chart name and different series names to compare them. Use **add point** inside a loop. Chart settings cover titles, axis labels, colors, grids and legends where applicable. Open a chart full screen or download it as a PNG. The training chart can show loss, accuracy and the learning rate. Loss and accuracy use separate vertical scales aligned by epoch.
 
 Use **show architecture** to trace connections, sample shapes and parameter counts. Select a layer to find its block. After training, **Inside the network** exposes weights, biases and layer outputs. Try a histogram of weights or a heatmap of activations for a small input batch.
 
 ### Reuse a trained network
 
-After a run, **Files → Snapshots** contains trained models, available global dictionaries and tables, and reports stored in variables. Look under **Results** for files already saved explicitly by the program. Snapshots with the same name are replaced on later runs. Click **Export** to bundle these files with the blocks. Terminal history and original images from the picker stay outside this bundle.
+After a run, **Files → Snapshots** contains trained models, available global dictionaries and tables, and reports stored in variables. Look under **Results** for files already saved explicitly by the program. Snapshots with the same name are replaced on later runs. Click the project name and choose **Export project** to bundle these files with the blocks. Terminal history and original images from the picker stay outside this bundle.
 
 To keep a named copy during a run, add **save model** or **save weights**. Select **Download** to keep an individual file. You can import the project or add a downloaded file to **Files** in another tab.
 

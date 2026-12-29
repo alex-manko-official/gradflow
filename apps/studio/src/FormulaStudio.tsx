@@ -82,13 +82,13 @@ export function FormulaStudio({initial,done,close}:{initial?:AstBlock;done:(form
       <svg viewBox="0 0 420 184" aria-label="Output and derivative">
         <path d="M12 85H408 M210 8V162" stroke="var(--rule)" fill="none"/>
         <polyline points={preview.curve} fill="none" stroke="var(--accent)" strokeWidth="2"/>
-        <polyline points={preview.derivative} fill="none" stroke="#ad4972" strokeWidth="1.7" strokeDasharray="4 3"/>
-        <path d={'M'+(12+3.3*index)+' 8V162'} stroke="#477cb7"/>
+        <polyline points={preview.derivative} fill="none" stroke="#a23165" strokeWidth="1.7" strokeDasharray="4 3"/>
+        <path d={'M'+(12+3.3*index)+' 8V162'} stroke="var(--ink-faint)"/>
         {preview.hist.map((v,i)=><rect key={i} x={12+i*24.75} width={22} height={v*15/Math.max(...preview.hist)}
-          y={183-v*15/Math.max(...preview.hist)} fill="#6784a5"/>)}
+          y={183-v*15/Math.max(...preview.hist)} fill="#8191ad"/>)}
       </svg>
       <input type="range" min={0} max={120} value={index} aria-label="Sample x" onChange={e=>probe(Number(e.target.value))}/>
-      <div>x {((index-60)*range/60).toFixed(2)} · <b style={{color:'var(--accent)'}}>f {preview.y[index].toPrecision(4)}</b> · <b style={{color:'#ad4972'}}>f′ {preview.dy[index].toPrecision(4)}</b></div>
+      <div>x {((index-60)*range/60).toFixed(2)} · <b style={{color:'var(--accent)'}}>f {preview.y[index].toPrecision(4)}</b> · <b style={{color:'#a23165'}}>f′ {preview.dy[index].toPrecision(4)}</b></div>
       <small>Vertical range ±{preview.peak.toPrecision(3)} · bars show output distribution</small>
     </div>:<p role="alert">{preview.error}</p>}
     <footer><button disabled={history.length===1} onClick={()=>{push(history.slice(0,-1));select(history.at(-2)!.id)}}>Undo</button>

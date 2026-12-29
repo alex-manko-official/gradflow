@@ -26,10 +26,19 @@ export function axisNames(n:NetworkNode,shape:number[]){
 export function renameAxes(node:NetworkNode,names:string[]){
   return {...node,op:{...node.op,data:'gf-axes:'+JSON.stringify(names.map((s,i)=>s.trim().slice(0,36)||'Axis '+i))}};
 }
-export type AxisOp=Extract<MathLayer,{type:'op_axis'}>;
+type AxisLayer=Extract<MathLayer,{type:'op_axis'}>;
+export type AxisOp=Omit<AxisLayer,'action'>&{action:AxisLayer['action']|'insert'|'squeeze'|'slice'};
+function axisSpec(spec:AxisOp):MathLayer{
+  const {action,axis,index,count}=spec;
+  if(action==='insert'||action==='squeeze')return {type:action==='insert'?'op_expand':'op_squeeze',axis};
+  if(action==='slice')return {type:'op_slice',axis,start:index,size:count};
+  return {...spec,action};
+}
 export function adjustAxes(shape:number[],labels:string[],spec:AxisOp){
-  const next=mathLayout(spec,[shape]).shape, names=labels.slice(), i=spec.axis;
+  const next=mathLayout(axisSpec(spec),[shape]).shape, names=labels.slice(), i=spec.axis;
   switch(spec.action){
+    case 'insert':names.splice(i,0,'New axis');break;
+    case 'squeeze':names.splice(i,1);break;
     case 'move':names.splice(spec.index,0,names.splice(i,1)[0]);break;
     case 'split':names.splice(i,1,labels[i]+' groups',labels[i]+' within');break;
     case 'merge':names.splice(i,spec.count,labels.slice(i,i+spec.count).join(' × '));break;
@@ -38,9 +47,13 @@ export function adjustAxes(shape:number[],labels:string[],spec:AxisOp){
   return {shape:next,names};
 }
 export function insertAxis(plan:NetworkPlan,source:NetworkNode,spec:AxisOp,labels:string[],next:string[]){
-  const layer=makeNode('op_axis',source.id);
-  layer.op=makeOp('op_axis',layer.id,{ACTION:spec.action},{AXIS:blockScalar(spec.axis,diagramId()),
-    COUNT:blockScalar(spec.count,diagramId()),INDEX:blockScalar(spec.index,diagramId())});
+  const op=axisSpec(spec);
+  const layer=makeNode(op.type,source.id);
+  if(op.type==='op_axis')layer.op.fields={ACTION:op.action};
+  for(const key of Object.keys(layer.op.inputs??{})){
+    const value=(op as Record<string,unknown>)[key.toLowerCase()];
+    layer.op=setArg(layer.op,key,blockScalar(Number(value),diagramId()));
+  }
   const named={...plan,nodes:plan.nodes.map(n=>n.id===source.id?renameAxes(n,labels):n)};
   return {plan:insertNode(named,renameAxes(layer,next)),id:layer.id};
 }
@@ -93,6 +106,7 @@ export function replaceLayer(plan:NetworkPlan,source:NetworkNode,key:string,comp
 export function estimateNetwork(plan:NetworkPlan,report:NetworkCheck,batch:number){
   let activations=0, scores=0, macs=0, peak=0,peakId='',partial=false;
   const product=(a:number[])=>a.reduce((n,k)=>n*k,1);
+  const operators=new Map(plan.nodes.map(n=>[n.id,opKey(n)]));
   for(const node of report.order){
     const info=report.details.get(node.id);
     const out=info?.shape;
@@ -110,7 +124,10 @@ export function estimateNetwork(plan:NetworkPlan,report:NetworkCheck,batch:numbe
       matrix=input[0]*input[1]*arg('PH')*arg('PW')*arg('HEADS');
       macs+=2*matrix*input[2]/arg('HEADS')+(info?.params??0)*input[0]*input[1];
     }else if(key==='op_similarity'){matrix=size;macs+=size*(input?.at(-1)??1);}
-    else if(key==='linear'||key==='dense'||key==='op_matmul')macs+=size*(input?.at(-1)??1);
+    else if(key==='linear'||key==='dense'||key==='op_matmul'){
+      if(key==='op_matmul'&&operators.get(node.parents[1])==='op_permute')scores+=size;
+      macs+=size*(input?.at(-1)??1);
+    }
     else if(key==='conv2d')macs+=size*arg('KERNEL')**2*(input?.at(-1)??1);
     else if(key.startsWith('module_')||key==='component'||node.observed)partial=true;
     activations+=size;

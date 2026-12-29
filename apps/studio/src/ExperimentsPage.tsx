@@ -1,3 +1,4 @@
+import { ArrowLeft, Plus, Play, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getBackend } from '@tensorflow/tfjs';
 import {
@@ -10,7 +11,7 @@ import { COLORS } from './theme';
 import type { FileLibrary, StudioFile } from './fileLibrary';
 import './experiments.css';
 
-const palette = [COLORS.accent, COLORS.dataset, COLORS.training, COLORS.model, COLORS.control, COLORS.data];
+const palette = [COLORS.accent, COLORS.training, COLORS.data, COLORS.control, COLORS.model, COLORS.output];
 const charts = {
   losses: 'Training loss', accs: 'Training accuracy', validationLosses: 'Validation loss',
   validationAccs: 'Validation accuracy', learningRates: 'Learning rate',
@@ -198,7 +199,7 @@ function Sweep({ state, title, sourceName, files, disabled, experiments, onFinis
   };
   return <section className="exp-panel exp-sweep">
     <h2>Parameter sweep</h2>
-    <p>Train copies of <strong>{sourceName}</strong> in sequence. Studio keeps the current program unchanged.</p>
+    <p>Train copies of <strong>{sourceName}</strong> with different settings, one at a time.</p>
     <fieldset disabled={disabled || running}>
       <div className="exp-config">
         <label>Experiment name<input maxLength={70} value={name} onChange={e=>rename(e.target.value)}/></label>
@@ -213,17 +214,17 @@ function Sweep({ state, title, sourceName, files, disabled, experiments, onFinis
           {params.map(p=><option key={p.id} value={p.id} disabled={p.id!==f.id && !free.includes(p)}>{p.label}</option>)}
         </select>
         <input aria-label={'Values ' + (i+1)} value={f.values} placeholder="2, 4, 8" onChange={e=>edit(i,{...f,values:e.target.value})}/>
-        <button aria-label={'Remove setting ' + (i+1)} onClick={()=>setFields(fields.filter((_,k)=>k!==i))}>×</button>
+        <button aria-label={'Remove setting ' + (i+1)} onClick={()=>setFields(fields.filter((_,k)=>k!==i))}><X size={15}/></button>
       </div>)}
-      <button disabled={!free.length} onClick={add}>+ Add setting</button>
+      <button disabled={!free.length} onClick={add}><Plus size={16}/>Add setting</button>
       <p>Enter comma-separated values. Each combination runs once, up to {sweepLimit} runs. With no settings, the program runs once.</p>
-      <p>Split and shuffle blocks use the same seed across runs. Initial weights, augmentation and backend arithmetic can still vary. Use named files and avoid interactive input.</p>
+      <p>The seed keeps splits and shuffles consistent. Weights and augmentation may vary. Use named files instead of interactive input.</p>
     </fieldset>
     {parsed.error && <p className="exp-warning">{parsed.error}</p>}
     <div className="exp-bar">
       {running ? <button onClick={()=>stop.current?.abort()}>Stop sweep</button> :
         <button className="exp-primary" disabled={disabled || !name.trim() || !parsed.points} onClick={run}>
-          Run {parsed.points?.length ?? 0} experiment{parsed.points?.length === 1 ? '' : 's'}
+          <Play size={14} fill="currentColor"/>Run {parsed.points?.length ?? 0} experiment{parsed.points?.length === 1 ? '' : 's'}
         </button>}
       <span role="status">{status || getBackend()?.toUpperCase()}</span>
     </div>
@@ -286,13 +287,13 @@ export default function ExperimentsPage(props: Props) {
     onCancel={e=>{ e.preventDefault(); leave(); }}>
     <header className="experiments-header">
       <Brand/>
-      <button onClick={leave} disabled={running}><span aria-hidden>← </span>Back to Studio</button>
+      <button onClick={leave} disabled={running}><ArrowLeft size={17}/>Back to Studio</button>
     </header>
     <main>
       <div className="exp-bar exp-top">
-        <h1 id="experiments-heading">Experiments <span>{runs.length}</span></h1>
-        {basis ? <button disabled={running} onClick={()=>setBasis(undefined)}>Back to comparison</button> :
-          <button className="exp-primary" disabled={disabled} onClick={()=>openSweep('studio')}><span aria-hidden>+ </span>New experiment</button>}
+        <h1 id="experiments-heading">Experiments</h1>
+        {basis ? <button disabled={running} onClick={()=>setBasis(undefined)}><ArrowLeft size={16}/>Back to comparison</button> :
+          runs.length > 0 && <button className="exp-primary" disabled={disabled} onClick={()=>openSweep('studio')}><Plus size={16}/>New experiment</button>}
       </div>
       {status && <p role="status">{status}</p>}
       {basis ? <Sweep {...props} title={source?.title ?? title} state={source?.state ?? state}
@@ -300,23 +301,28 @@ export default function ExperimentsPage(props: Props) {
         <>
           {chosen.length>0 && <Comparison runs={chosen}/>}
           {!runs.length ? <section className="exp-panel exp-empty">
-            <svg viewBox="0 0 174 72" width="174" height="72" aria-hidden>
-              <path d="M5 10V67H170M5 37H170" fill="none" stroke="var(--rule)"/>
-              <path d="M5 7C48 9 23 62 165 59" stroke={palette[0]} fill="none" strokeWidth="2"/>
-              <path d="M5 20C40 22 48 69 165 28" stroke={palette[2]} fill="none" strokeWidth="2" strokeDasharray="5 3"/>
+            <svg viewBox="0 0 240 112" width="240" height="112" fill="none" stroke="var(--accent)" aria-hidden>
+              {[22,56,90].map((y,i) => <g key={y}>
+                <path d={`M18 56 C68 56 48 ${y} 92 ${y} H148 C192 ${y} 172 56 222 56`} strokeWidth="1.5"/>
+                <rect x={80} y={y-10} width={80} height={20} rx={5} fill="white"/>
+                <path d={`M90 ${y} h60`} strokeWidth="2" opacity=".3"/>
+                <circle cx={104+i*16} cy={y} r={4} fill="var(--accent)"/>
+              </g>)}
+              <circle cx="18" cy="56" r="6" fill="white" strokeWidth="2"/>
+              <circle cx="222" cy="56" r="6" fill="var(--accent)"/>
             </svg>
-            <h2>Compare your first runs</h2>
-            <p>Train a model in Studio or start a new experiment to compare settings on this page.</p>
-            <button disabled={disabled} onClick={()=>openSweep('studio')}>Use current program</button>
+            <h2>Compare training runs</h2>
+            <p>Try different settings for <strong>{title || 'Untitled'}</strong> and compare the results. Your blocks stay unchanged.</p>
+            <button className="exp-primary" disabled={disabled} onClick={()=>openSweep('studio')}><Plus size={16}/>New experiment</button>
           </section> : <>
             <div className="exp-bar">
-              <h2>Runs</h2>
+              <h2>Runs <span>({runs.length})</span></h2>
               <select aria-label="Sort experiments" value={order} onChange={e=>sort(e.target.value)}>
                 <option value="newest">Newest first</option><option value="loss">Lowest loss</option>
                 <option value="accuracy">Highest accuracy</option><option value="time">Shortest training</option>
               </select>
             </div>
-            <p>Compare up to six runs. This tab keeps recent snapshots within a memory limit. Export the blocks, metrics and model before leaving. External input files stay separate.</p>
+            <p>Select up to six runs. Export results before reloading this tab. Save external input files separately.</p>
             <section className="exp-panel exp-rows">
               <div className="exp-row exp-labels"><span>Experiment</span><span>Epochs</span><span>Parameters</span>
                 <span>Loss</span><span>Accuracy</span><span>Time</span><span/></div>

@@ -2,18 +2,18 @@ import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 
 import { inputNode, opKey, ports, type NetworkCheck, type NetworkPlan, type NetworkNode } from '@gradflow/core';
 
 type Point = {x:number; y:number};
-const W=198, H=74, stride=122, left=44;
+const W=206, H=78, stride=118, left=44;
 export const shapeText=(shape:number[]|null|undefined)=> shape ? '[' + shape.join(' × ') + ']' : '?';
 export const tens=(p:number|null)=>p===null?'?':p.toLocaleString('en-US');
 
 export function networkColor(type:string) {
-  if (type==='graph_input') return '#416d96';
+  if (type==='graph_input') return '#205da8';
   if (/^graph_|component/.test(type)) return '#a24870';
-  if (/^(relu|leaky_relu|softmax|gelu|elu|sigmoid|tanh|formula_activation)$/.test(type)) return '#8d507c';
+  if (/^(relu|leaky_relu|softmax|gelu|elu|sigmoid|tanh|formula_activation)$/.test(type)) return '#854397';
   if (/patch|grid|window/.test(type))return '#367593';
   if (/token|rope|attention|encoding|lstm|gru|rnn|embedding/.test(type)) return '#40736f';
   if (/pool|conv|reshape|flatten/.test(type)) return '#3b768c';
-  return '#715591';
+  return '#5144b8';
 }
 
 interface Props {
@@ -145,10 +145,10 @@ export function NetworkCanvas({plan,check,selected,marked,mark,layout,suggest,se
               const active=id===selected || n.id===selected;
               const skip=check.details.get(n.id)!.depth-check.details.get(id)!.depth>1;
               return <path key={n.id+i} d={edge(a,b,inlet(n.parents.length,i),skip)}
-                stroke={check.details.get(n.id)?.error?'#a33b2b':active?'#317957':skip?'#a24870':'#988e7e'}
+                stroke={check.details.get(n.id)?.error?'var(--red)':active?'var(--accent)':skip?'#a23165':'#71829c'}
                 strokeWidth={active?2.3:1.55} fill="none"/>;
             }))}
-            {link && cursor && loc.has(link) && <path d={edge(loc.get(link)!,cursor,0,false)} stroke="#2f6f4e" strokeWidth="2" fill="none" strokeDasharray="5 3"/>}
+            {link && cursor && loc.has(link) && <path d={edge(loc.get(link)!,cursor,0,false)} stroke="var(--accent)" strokeWidth="2" fill="none" strokeDasharray="5 3"/>}
           </svg>
           {plan.nodes.map((n,i)=>{
             const p=loc.get(n.id)!, info=check.details.get(n.id)!;

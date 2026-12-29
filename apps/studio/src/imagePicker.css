@@ -6,7 +6,7 @@
   min-width: 0;
   padding: 14px;
   color: var(--ink-soft);
-  font-size: 12px;
+  font-size: var(--text-sm);
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
@@ -17,7 +17,7 @@
 
 .image-picker h3 {
   flex: 1;
-  font-size: 16px;
+  font-size: var(--text-body);
   color: var(--ink);
 }
 
@@ -54,14 +54,14 @@
   border: 1px dashed var(--accent);
   border-radius: 8px;
   background: var(--accent-soft);
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--ink-soft);
   cursor: pointer;
 }
 
 .image-drop strong {
   color: var(--accent);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .image-drop.image-pair { position: relative; padding: 12px; }
@@ -101,7 +101,7 @@
   border-radius: 5px;
   background: #fff;
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .image-picker .link-btn {
@@ -146,5 +146,5 @@
   border-top: 1px solid var(--rule-soft);
   padding-top: 8px;
   width: 100%;
-  font-size: 11px;
+  font-size: var(--text-sm);
 }

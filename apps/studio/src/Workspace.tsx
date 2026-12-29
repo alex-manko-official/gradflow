@@ -10,7 +10,7 @@ import { componentMenu } from './componentBlocks';
 import ComponentDialog from './ComponentDialog';
 
 /** Preview scale for the palette flyout: readable cards, independent of workspace zoom. */
-const FLYOUT_PREVIEW_SCALE = 0.82;
+const FLYOUT_PREVIEW_SCALE = 0.9;
 
 export interface WorkspaceHandle {
   workspace: Blockly.WorkspaceSvg | null;
@@ -56,12 +56,22 @@ export default function Workspace({ onWorkspaceReady, onHandle, onChanged, onMod
     try {
       const ws = Blockly.inject(hostRef.current, {
         renderer: 'zelos',
+        // Trim vertical padding while keeping the text and connection geometry legible.
+        rendererOverrides: {
+          MIN_BLOCK_HEIGHT: 40,
+          FIELD_BORDER_RECT_HEIGHT: 28,
+          FIELD_BORDER_RECT_Y_PADDING: 4.5,
+          FIELD_DROPDOWN_BORDER_RECT_HEIGHT: 28,
+          DUMMY_INPUT_MIN_HEIGHT: 28,
+          EMPTY_INLINE_INPUT_HEIGHT: 28,
+          MEDIUM_PADDING: 6,
+        },
         theme,
         trashcan: true,
         sounds: false,
         maxTrashcanContents: 10,
         zoom: {
-          controls: true,
+          controls: false,
           wheel: true,
           startScale: 0.9,
           maxScale: 2,
@@ -69,7 +79,7 @@ export default function Workspace({ onWorkspaceReady, onHandle, onChanged, onMod
           scaleSpeed: 1.1,
         },
         move: { scrollbars: true, drag: true, wheel: true },
-        grid: { spacing: 24, length: 2, colour: '#D9D1C2', snap: false },
+        grid: { spacing: 24, length: 2, colour: '#C3CDDF', snap: false },
         toolbox,
         media: './blockly-media/',
       });
@@ -90,7 +100,7 @@ export default function Workspace({ onWorkspaceReady, onHandle, onChanged, onMod
       // getFlyoutScale exists on Blockly's flyout classes but not on IFlyout.
       const scaleable = flyout as unknown as { getFlyoutScale?: () => number } | null;
       if (scaleable) {
-        scaleable.getFlyoutScale = () => FLYOUT_PREVIEW_SCALE;
+        scaleable.getFlyoutScale = () => matchMedia('(max-width: 680px)').matches ? .77 : FLYOUT_PREVIEW_SCALE;
       }
       // Flyout reflows whenever blocks change or the window resizes; re-run
       // it once after injection so the preview scale applies from the start.
@@ -159,23 +169,29 @@ export default function Workspace({ onWorkspaceReady, onHandle, onChanged, onMod
           }
           ws.clearUndo();
           ws.getToolbox()?.clearSelection();
-          ws.zoomToFit();
-          if (ws.scale > 1) {
-            ws.setScale(1);
-            ws.scrollCenter();
-          }
-          const start = ws.getTopBlocks(false).find(b => b.type === 'gradflow_when_clicked');
-          const view = ws.getMetricsManager().getViewMetrics();
-          if (start && (ws.scale < 0.68 || (view.width < 450 && ws.getTopBlocks(false).length > 1))) {
-            // A tall stack should open at its first statement at a readable scale.
-            // Leave room to pan to other stacks or to the right of a wide expression.
+          // Show short programs in full. Keep tall stacks at a legible scale and
+          // open on their first statement, with room for shape annotations.
+          const stacks = ws.getTopBlocks(false);
+          const start = stacks.find(b => b.type === 'gradflow_when_clicked');
+          if (start && stacks.length === 1) {
+            const view = ws.getMetricsManager().getViewMetrics();
             const bounds = start.getBoundingRectangle();
-            const width = bounds.right - bounds.left;
-            const fitWidth = (view.width - 40) / Math.max(1, width);
-            const scale = Math.min(0.85, Math.max(view.width < 450 ? 0.60 : 0.72, fitWidth));
+            const width = Math.max(1, bounds.right - bounds.left);
+            const height = Math.max(1, bounds.bottom - bounds.top);
+            const scale = Math.max(.76, Math.min(1, (view.width - 42) / width, (view.height - 56) / height));
             ws.setScale(scale);
-            const left = Math.max(12, Math.min(48, (view.width - width * scale) / 2));
-            ws.scroll(left - bounds.left * scale, 22 - bounds.top * scale);
+            const left = Math.max(16, (view.width - width * scale - 42) / 2);
+            ws.scroll(left - bounds.left * scale, 26 - bounds.top * scale);
+          } else {
+            ws.zoomToFit();
+            if (start && ws.scale < .76) {
+              const bounds = start.getBoundingRectangle();
+              ws.setScale(.76);
+              ws.scroll(24 - bounds.left * ws.scale, 24 - bounds.top * ws.scale);
+            } else if (ws.scale > 1) {
+              ws.setScale(1);
+              ws.scrollCenter();
+            }
           }
         },
         clearMarks: unhighlight,
@@ -187,7 +203,7 @@ export default function Workspace({ onWorkspaceReady, onHandle, onChanged, onMod
           if (!blockId) return;
           const block = ws.getBlockById(blockId);
           if (block) {
-            block.setWarningText('Error — see Terminal', 'gradflow');
+            block.setWarningText('Error. See Terminal', 'gradflow');
             ws.centerOnBlock(blockId, true);
             block.select();
           }

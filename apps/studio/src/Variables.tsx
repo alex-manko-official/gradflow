@@ -1,3 +1,4 @@
+import { Variable as VariableIcon } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   describeValue, formatShape, inspectModel, isDataset, isDictionary, isModel,
@@ -164,6 +165,7 @@ export default function Variables({ rows }: { rows: VariableRow[] }) {
     </div>
   ) : (
     <div className="empty-visuals">
+      <VariableIcon className="empty-glyph" size={40} strokeWidth={1.6} aria-hidden/>
       <h3>No variables yet</h3>
       <p>Run a program with a <strong>set</strong> block. Use <strong>Step</strong> to watch values change one block at a time.</p>
     </div>

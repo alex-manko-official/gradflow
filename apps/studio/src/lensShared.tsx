@@ -1,3 +1,5 @@
+import { cellPaint, signColor } from './valueColors';
+export { signColor };
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import type { LayerSpec, ModelWeight, Tensor } from '@gradflow/core';
 
@@ -21,7 +23,6 @@ export const fmt = (n?: number, digits = 4) => n === undefined || !Number.isFini
   (Math.abs(n) > 0 && Math.abs(n) < 0.0001 || Math.abs(n) >= 1e5) ? n.toExponential(2) : String(+n.toPrecision(digits));
 export const percentage = (n: number) => (n * 100).toFixed(2) + '%';
 export const slot = (p: LensProps, name: string) => p.weights.findIndex(w => w.name.split('/').at(-1) === name);
-export const signColor = (value: number) => value < 0 ? '#ac4938' : '#23674f';
 
 export function useIndex(size: number, initial = 0): [number, (n: number) => void] {
   const [chosen, setChosen] = useState(initial);
@@ -66,14 +67,7 @@ export function bounds(data: Values) {
   return lo > hi ? { lo: 0, hi: 0, max: 1 } : { lo, hi, max: Math.max(Math.abs(lo), Math.abs(hi)) || 1 };
 }
 
-function shade(value: number, max: number) {
-  if (!Number.isFinite(value)) return '#d9d2c8';
-  const k = Math.min(1, Math.abs(value) / max);
-  const channel = (from: number, to: number) => Math.round(from + k * (to - from));
-  return value >= 0
-    ? 'rgb(' + channel(248, 28) + ',' + channel(245, 100) + ',' + channel(238, 79) + ')'
-    : 'rgb(' + channel(248, 172) + ',' + channel(245, 66) + ',' + channel(238, 51) + ')';
-}
+const shade = (value: number, peak: number) => cellPaint(value, peak).fill;
 
 interface HeatProps {
   label: string;
@@ -104,7 +98,7 @@ export function Heat({ label, data, rows, cols, selected, region, onPick, onPrev
   const scale = useMemo(() => bounds(data), [data]);
   const peak = max || scale.max;
   const ramp = scale.lo < 0 && scale.hi > 0
-    ? 'linear-gradient(90deg, ' + shade(scale.lo, peak) + ', #f8f5ee ' +
+    ? 'linear-gradient(90deg, ' + shade(scale.lo, peak) + ', #fff ' +
       (-scale.lo * 100 / (scale.hi - scale.lo)) + '%, ' + shade(scale.hi, peak) + ')'
     : 'linear-gradient(90deg, ' + shade(scale.lo, peak) + ', ' + shade(scale.hi, peak) + ')';
   useEffect(() => {
@@ -123,11 +117,11 @@ export function Heat({ label, data, rows, cols, selected, region, onPick, onPrev
       const dx = w / nx, dy = h / ny;
       const gap = Math.min(dx, dy) >= 9 && !compact ? 1 : 0;
       const numbers = !compact && dx > 34 && dy > 19;
-      ctx.fillStyle = '#e6ded1';
+      ctx.fillStyle = '#dce1eb';
       ctx.fillRect(0, 0, w, h);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.font = '500 ' + Math.min(12, Math.max(9, dx / 5)) + 'px "IBM Plex Mono", monospace';
+      ctx.font = '500 13px "IBM Plex Sans", sans-serif';
       for (let r = 0; r < ny; r++) {
         const row = Math.floor(r * rows / ny) * cols;
         for (let c = 0; c < nx; c++) {
@@ -135,7 +129,7 @@ export function Heat({ label, data, rows, cols, selected, region, onPick, onPrev
           ctx.fillStyle = shade(v, peak);
           ctx.fillRect(c * dx, r * dy, dx - gap + (gap ? 0 : .35), dy - gap + (gap ? 0 : .35));
           if (numbers) {
-            ctx.fillStyle = Math.abs(v) / peak > .62 ? '#fffdf8' : '#332e26';
+            ctx.fillStyle = cellPaint(v, peak).text;
             const token = !Number.isFinite(v) ? '×' : probability ? Math.round(v * 100) + '%' : fmt(v, 3);
             ctx.fillText(token, (c + .5) * dx, (r + .5) * dy, dx - 5);
           }

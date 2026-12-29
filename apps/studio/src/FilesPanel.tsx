@@ -1,3 +1,4 @@
+import { Images, ChevronRight } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { acceptsFile, extensions, formatNumber, isTable, parseDataFile } from '@gradflow/core';
 import { bytes, downloadFile, uploadFile, type FileLibrary, type PendingFile, type StudioFile } from './fileLibrary';
@@ -170,7 +171,7 @@ export default function FilesPanel(props: FilePanelProps) {
         <strong>{busy ? 'Reading…' : pending ? 'Choose file' : 'Add files'}</strong>
         <span>{pending ? expected : 'Drop CSV, JSON, TXT, models or weights here'}</span>
       </button>
-      {!pending && <button className="tool-btn loader-open" type="button" disabled={busy} onClick={()=>browse(true)}>Image datasets</button>}
+      {!pending && <button className="tool-btn loader-open" type="button" disabled={busy} onClick={()=>browse(true)}><Images size={18}/>Image datasets<ChevronRight size={17}/></button>}
       {error && <p className="file-error" role="alert">{error}</p>}
       {groups.map(({ title, items }) => items.length > 0 && (
         <section key={title}>
@@ -178,7 +179,7 @@ export default function FilesPanel(props: FilePanelProps) {
           <ul>{items.map(file => <FileRow key={file.name} file={file} {...props} />)}</ul>
         </section>
       ))}
-      <p className="file-note">Files stay in this tab until you refresh or close it. Export bundles the program and every file listed here. Remove private data before sharing.</p>
+      <p className="file-note">Files stay in this tab until you reload or close it. Export includes every file here. Remove private data before sharing.</p>
       {files.some(f => f.source === 'snapshot') && <p className="file-note">Runs save trained models, dictionaries and tables as snapshots. New snapshots with the same name replace older ones.</p>}
       {!files.length && <p className="file-note">Use blocks from <strong>Programming → Files</strong> to read data, export results or save a trained model.</p>}
     </div>

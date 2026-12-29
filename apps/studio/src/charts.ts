@@ -3,11 +3,10 @@ import type { ChartSpec } from '@gradflow/core';
 import { COLORS } from './theme';
 import { architectureLayout } from './visualsArchitecture';
 
-const MONO = '"IBM Plex Mono", ui-monospace, monospace';
-const SANS = '"Space Grotesk", system-ui, sans-serif';
-const PAPER = '#FBF9F4';
+const SANS = '"IBM Plex Sans", system-ui, sans-serif';
+const PAPER = '#FFFFFF';
 const palette = [
-  COLORS.accent, COLORS.dataset, COLORS.training, COLORS.control, COLORS.model, COLORS.data,
+  COLORS.accent, COLORS.training, COLORS.data, COLORS.control, COLORS.model, COLORS.output,
   COLORS.red, '#9F812B', '#525A80', '#608948', '#487E94', '#9B6747',
 ];
 
@@ -29,7 +28,6 @@ export interface Figure {
 interface Curve extends Legend {
   x: number[];
   y: number[];
-  right?: boolean;
   blockId?: string;
 }
 
@@ -83,11 +81,11 @@ function axisRange(values: Iterable<number>, width: number, zero = false, paddin
 }
 
 function axes(ctx: Context, chart: ChartSpec, w: number, h: number, xRange: Bounds, yRange: Bounds,
-  options: { right?: boolean; bars?: boolean; accuracy?: boolean; epoch?: boolean } = {}) {
+  options: { bars?: boolean; accuracy?: boolean; epoch?: boolean } = {}) {
   const { grid = true, xLabel, yLabel } = chart.style ?? {};
   const tiny = w < 220;
-  const left = (tiny ? 30 : 51) + (yLabel && !tiny ? 15 : 0);
-  const right = w - (options.right && !tiny ? 41 : 13);
+  const left = (tiny ? 38 : 57) + (yLabel && !tiny ? 15 : 0);
+  const right = w - 13;
   const bottom = h - (xLabel || options.epoch ? 42 : 27);
   const top = 14;
   const width = Math.max(1, right - left);
@@ -95,7 +93,7 @@ function axes(ctx: Context, chart: ChartSpec, w: number, h: number, xRange: Boun
   const x = (n: number) => left + (n - xRange[0]) / (xRange[1] - xRange[0]) * width;
   const y = (n: number) => bottom - (n - yRange[0]) / (yRange[1] - yRange[0]) * height;
   const count = tiny ? 2 : 4;
-  ctx.font = '500 ' + (tiny ? 9 : 10) + 'px ' + MONO;
+  ctx.font = '400 13px ' + SANS;
   ctx.textBaseline = 'middle';
   ctx.fillStyle = COLORS.inkSoft;
   ctx.lineWidth = 1;
@@ -103,21 +101,16 @@ function axes(ctx: Context, chart: ChartSpec, w: number, h: number, xRange: Boun
     const v = i / count;
     const dy = bottom - v * height;
     if (grid || !i) {
-      ctx.strokeStyle = i ? COLORS.rule : '#AC9E8A';
+      ctx.strokeStyle = i ? COLORS.rule : '#99A8BF';
       ctx.beginPath(); ctx.moveTo(left, dy); ctx.lineTo(right, dy); ctx.stroke();
     }
     const raw = yRange[0] + v * (yRange[1] - yRange[0]);
     const label = Math.abs(raw) < (yRange[1] - yRange[0]) * 1e-10 ? 0 : raw;
     ctx.textAlign = 'right';
-    ctx.fillText(options.accuracy ? Math.round(label * 100) + '%' : number(label), left - 6, dy, tiny ? 24 : 43);
-    if (options.right && !tiny) {
-      ctx.textAlign = 'left';
-      ctx.fillStyle = COLORS.evaluate;
-      ctx.fillText(Math.round(v * 100) + '%', right + 6, dy);
-      ctx.fillStyle = COLORS.inkSoft;
-    }
+    ctx.fillText(options.accuracy ? Math.round(label * 100) + '%' : number(label), left - 6, dy, tiny ? 32 : 50);
+
   }
-  ctx.strokeStyle = '#AC9E8A';
+  ctx.strokeStyle = '#99A8BF';
   ctx.beginPath(); ctx.moveTo(left, top); ctx.lineTo(left, bottom); ctx.stroke();
   if (!options.bars) {
     const ticks = tiny ? 1 : width < 310 ? 2 : 4;
@@ -129,7 +122,7 @@ function axes(ctx: Context, chart: ChartSpec, w: number, h: number, xRange: Boun
       ctx.fillText(number(value), x(value), bottom + 12, Math.max(36, width / ticks - 3));
     }
   }
-  ctx.font = '500 11px ' + SANS;
+  ctx.font = '500 13px ' + SANS;
   ctx.textAlign = 'center';
   if (xLabel || options.epoch) ctx.fillText(xLabel || 'Epoch', left + width / 2, h - 9, width);
   if (yLabel && !tiny) {
@@ -146,30 +139,31 @@ function curves(spec: ChartSpec, metric: Metric): Curve[] {
     }));
   }
   const lines: Curve[] = [];
-  const curve = (y: number[] | undefined, name: string, color: string, dashed = false, right = false) => {
-    if (y && finite(y)) lines.push({ name, color, y, x: y.map((_, i) => i + 1), dashed, right });
+  const curve = (y: number[] | undefined, name: string, color: string, dashed = false) => {
+    if (y && finite(y)) lines.push({ name, color, y, x: y.map((_, i) => i + 1), dashed });
   };
   if (metric === 'rate') curve(spec.learningRates, 'Learning rate', spec.style?.color || COLORS.accent);
   if (metric === 'loss' || metric === 'both') {
-    curve(spec.series, 'Loss', spec.style?.color || COLORS.training);
-    curve(spec.validationSeries, 'Validation loss', COLORS.control, true);
+    curve(spec.series, 'Loss', spec.style?.color || COLORS.accent);
+    curve(spec.validationSeries, 'Validation loss', COLORS.training, true);
   }
   if (metric === 'accuracy' || metric === 'both') {
-    curve(spec.seriesAcc, 'Accuracy', COLORS.evaluate, false, metric === 'both');
-    curve(spec.validationAcc, 'Validation accuracy', COLORS.accent, true, metric === 'both');
+    curve(spec.seriesAcc, 'Accuracy', COLORS.evaluate);
+    curve(spec.validationAcc, 'Validation accuracy', COLORS.control, true);
   }
   return lines;
 }
 
-function drawCurves(ctx: Context, chart: ChartSpec, width: number, height: number, traces: Curve[], metric: Metric): HitTest {
+function drawCurves(ctx: Context, chart: ChartSpec, width: number, height: number, traces: Curve[], metric: Metric,
+  domain = traces): HitTest {
   const training = chart.kind === 'loss';
-  const xRange = range(traces.flatMap(s => s.x), false, 0);
+  const xRange = range(domain.flatMap(s => s.x), false, 0);
   if (training && xRange[0] < 1) { xRange[0] = 1; xRange[1] = 2; }
-  const yRange: Bounds = metric === 'accuracy' ? [0, 1] : axisRange(traces.filter(s => !s.right).flatMap(s => s.y), width, training);
+  const yRange: Bounds = metric === 'accuracy' ? [0, 1] : axisRange(traces.flatMap(s => s.y), width, training);
   const area = axes(ctx, chart, width, height, xRange, yRange, {
-    right: traces.some(s => s.right), accuracy: metric === 'accuracy', epoch: training,
+    accuracy: metric === 'accuracy', epoch: training,
   });
-  const locateY = (s: Curve, i: number) => s.right ? area.bottom - s.y[i] * area.height : area.y(s.y[i]);
+  const locateY = (s: Curve, i: number) => area.y(s.y[i]);
   for (const trace of traces) {
     const count = trace.x.length;
     ctx.save();
@@ -214,7 +208,7 @@ function drawCurves(ctx: Context, chart: ChartSpec, width: number, height: numbe
     }
     if (!trace) return;
     const text = training
-      ? ['Epoch ' + (index + 1), ...traces.filter(s => Number.isFinite(s.y[index])).map(s => s.name + '  ' + s.y[index])].join('\n')
+      ? ['Epoch ' + (index + 1), ...domain.filter(s => Number.isFinite(s.y[index])).map(s => s.name + '  ' + s.y[index])].join('\n')
       : trace.name + '\nx  ' + trace.x[index] + '\ny  ' + trace.y[index];
     return { text, dot: [area.x(trace.x[index]), locateY(trace, index)], blockId: trace.blockId };
   };
@@ -257,7 +251,7 @@ function bars(ctx: Context, chart: ChartSpec, width: number, height: number): Hi
   const spacing = a.width / values.length;
   const barW = Math.min(edges ? Infinity : 88, spacing * (edges ? 0.97 : 0.70));
   const baseline = a.y(0);
-  ctx.strokeStyle = '#AC9E8A';
+  ctx.strokeStyle = '#99A8BF';
   ctx.beginPath(); ctx.moveTo(a.left, baseline); ctx.lineTo(a.right, baseline); ctx.stroke();
   values.forEach((v, i) => {
     const center = a.left + (i + 0.5) * spacing;
@@ -269,11 +263,11 @@ function bars(ctx: Context, chart: ChartSpec, width: number, height: number): Hi
     ctx.textAlign = 'center';
     ctx.fillStyle = COLORS.inkSoft;
     if (spacing >= 26) {
-      ctx.font = '500 10px ' + MONO;
+      ctx.font = '400 13px ' + SANS;
       ctx.fillText(number(v.value), center, end + (v.value >= 0 ? -8 : 9), spacing - 4);
     }
     if (!edges && i % Math.max(1, Math.ceil(30 / spacing)) === 0) {
-      ctx.font = '500 10px ' + SANS;
+      ctx.font = '400 13px ' + SANS;
       ctx.fillText(shorten(ctx, v.label, Math.max(23, spacing - 2)), center, a.bottom + 12);
     }
   });
@@ -299,7 +293,7 @@ function matrix(ctx: Context, chart: ChartSpec, w: number, h: number): HitTest {
   const [lo, hi] = range(grid.flat(), confusion, 0);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = '500 10px ' + SANS;
+  ctx.font = '400 13px ' + SANS;
   ctx.fillStyle = COLORS.inkSoft;
   for (let c = 0; c < m; c += Math.max(1, Math.ceil(27 / cw))) {
     ctx.fillText(shorten(ctx, names?.[c] ?? String(c), Math.max(24, cw - 3)), left + (c + 0.5) * cw, 13);
@@ -310,7 +304,7 @@ function matrix(ctx: Context, chart: ChartSpec, w: number, h: number): HitTest {
   }
   ctx.textAlign = 'center';
   if (confusion) ctx.fillText('Rows: actual  ·  Columns: predicted', w / 2, h - 12, w - 12);
-  ctx.font = '500 ' + Math.min(ch * 0.45, cw * 0.32, 13) + 'px ' + MONO;
+  ctx.font = '500 13px ' + SANS;
   const gap = chart.style?.grid !== false && cw > 8 && ch > 8 ? 1 : 0;
   if (table) {
     ctx.fillStyle = COLORS.rule;
@@ -375,7 +369,7 @@ function probabilities(ctx: Context, spec: ChartSpec, w: number, h: number): Hit
   const left = 31, width = w - left - (w < 230 ? 48 : 113);
   const dy = (h - 12) / probs.length;
   ctx.textBaseline = 'middle';
-  ctx.font = '500 10px ' + MONO;
+  ctx.font = '400 13px ' + SANS;
   probs.forEach((row, i) => {
     const y = 6 + dy * i;
     ctx.fillStyle = COLORS.inkSoft;
@@ -412,14 +406,14 @@ function probabilities(ctx: Context, spec: ChartSpec, w: number, h: number): Hit
 function accuracy(ctx: Context, spec: ChartSpec, w: number): HitTest {
   const value = spec.value ?? 0;
   ctx.fillStyle = COLORS.ink;
-  ctx.font = '600 26px ' + MONO;
+  ctx.font = '600 18px ' + SANS;
   ctx.fillText(percent(value), 14, 43);
   ctx.fillStyle = COLORS.paperDeep;
   ctx.fillRect(14, 59, w - 28, 15);
   ctx.fillStyle = spec.style?.color || COLORS.accent;
   ctx.fillRect(14, 59, (w - 28) * value, 15);
   ctx.fillStyle = COLORS.inkSoft;
-  ctx.font = '500 11px ' + SANS;
+  ctx.font = '500 13px ' + SANS;
   ctx.fillText('Correct predictions ÷ total', 14, 96, w - 28);
   return () => ({ text: 'Accuracy  ' + value });
 }
@@ -432,6 +426,9 @@ export function drawVisual(canvas: HTMLCanvasElement, chart: ChartSpec, viewport
   const w = Math.max(130, Math.floor(viewport));
   let width = w;
   let height = expanded ? Math.min(640, Math.max(280, w * 0.53)) : w < 220 ? 160 : 246;
+  const paired = chart.kind === 'loss' && metric === 'both' &&
+    (finite(chart.seriesAcc) || finite(chart.validationAcc)) && (finite(chart.series) || finite(chart.validationSeries));
+  if (paired) height = expanded ? Math.max(460, height) : w < 220 ? 304 : 390;
   const graph = chart.architecture && architectureLayout(chart.architecture, w);
   const rows = chart.matrix?.length || 1, cols = chart.matrix?.[0]?.length || 1;
   switch (chart.kind) {
@@ -475,7 +472,26 @@ export function drawVisual(canvas: HTMLCanvasElement, chart: ChartSpec, viewport
     case 'loss': {
       const traces = curves(chart, metric);
       legend = traces.map(({ name, color, dashed }) => ({ name, color, dashed }));
-      hit = drawCurves(ctx, chart, width, height, traces, metric);
+      if (!paired) {
+        const onlyAccuracy = chart.kind === 'loss' && metric === 'both' && !(finite(chart.series) || finite(chart.validationSeries));
+        hit = drawCurves(ctx, chart, width, height, traces, onlyAccuracy ? 'accuracy' : metric);
+        break;
+      }
+      // Loss and accuracy share epoch positions, with a separate scale for each.
+      // Keep tooltips in canvas coordinates and include both metrics at the chosen epoch.
+      const offset = Math.floor(height / 2);
+      const loss = drawCurves(ctx, {...chart, style: {...chart.style, yLabel: chart.style?.yLabel || 'Loss'}}, width, offset, curves(chart, 'loss'), 'loss', traces);
+      ctx.save();
+      ctx.translate(0, offset);
+      const accuracy = drawCurves(ctx, {...chart, style: {...chart.style, yLabel: 'Accuracy'}},
+        width, height - offset, curves(chart, 'accuracy'), 'accuracy', traces);
+      ctx.restore();
+      hit = (x, y) => {
+        if (y < offset) return loss(x, y);
+        const point = accuracy(x, y - offset);
+        if (point?.dot) point.dot[1] += offset;
+        return point;
+      };
       break;
     }
     case 'histogram':
@@ -513,7 +529,7 @@ export async function downloadVisual(chart: ChartSpec, metric: Metric): Promise<
   ctx.scale(ratio, ratio);
   ctx.fillStyle = PAPER;
   ctx.fillRect(0, 0, width, fullHeight);
-  ctx.font = '600 19px ' + SANS;
+  ctx.font = '600 18px ' + SANS;
   ctx.fillStyle = COLORS.ink;
   ctx.fillText(chart.title, 20, 29, width - 40);
   ctx.drawImage(canvas, 0, 40, width, height);

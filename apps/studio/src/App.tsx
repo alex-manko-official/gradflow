@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Brand from './Brand';
+import {
+  Blocks, Clock3, FlaskConical, FolderClosed, LayoutGrid, Network, PanelLeft, PanelRight,
+  Pause, Play, Square, StepForward, TerminalSquare, Undo2, X,
+} from 'lucide-react';
+import { CanvasScale, HistoryControls, PanelDivider, ProjectMenu, useCompact } from './StudioTools';
 import ExamplesPage, { useExamplesPage } from './ExamplesPage';
 import ExperimentsPage, { useExperiments } from './ExperimentsPage';
 import * as Blockly from 'blockly';
@@ -80,6 +85,7 @@ function useTerminalHistory() {
 export default function App() {
   const [ws, setWs] = useState<Blockly.WorkspaceSvg | null>(null);
   const [networkOpen,setNetworkOpen]=useState(false);
+  const [networkBar, setNetworkBar] = useState<HTMLDivElement | null>(null);
   const [networkDirty,setNetworkDirty]=useState(false);
   const [workspaceState,setWorkspaceState]=useState<WorkspaceState>({});
   const [snapshots,setSnapshots]=useState<ChartSpec[]>([]);
@@ -113,6 +119,31 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [backendReady, setBackendReady] = useState(false);
   const [mobilePanel, setMobilePanel] = useState(false);
+  const [panelHidden, hidePanel] = useState(false);
+  const narrow = useCompact('(max-width: 960px)');
+  const small = useCompact('(max-width: 680px)');
+  const [libraryClosed, closeLibrary] = useState(small);
+  const showPanel = narrow ? mobilePanel : !panelHidden;
+  useEffect(() => closeLibrary(small), [small]);
+  useEffect(() => {
+    if (!ws) return;
+    if (libraryClosed) ws.getToolbox()?.clearSelection();
+    const updateSize = () => {
+      if (!container?.isConnected) return;
+      ws.getToolbox()?.position();
+      Blockly.svgResize(ws);
+      ws.resizeContents();
+      ws.getFlyout()?.position();
+    };
+    const observer = new ResizeObserver(updateSize);
+    const container = ws.getInjectionDiv().parentElement;
+    if (container) observer.observe(container);
+    // The phone layout contracts the category list when a flyout opens.
+    const toolbox = container?.querySelector('.blocklyToolboxDiv');
+    if (toolbox) observer.observe(toolbox);
+    updateSize();
+    return () => observer.disconnect();
+  }, [ws, libraryClosed, showPanel, networkOpen]);
 
   const requestId = useRef(0);
   const runRef = useRef<RunControl | null>(null);
@@ -250,6 +281,13 @@ export default function App() {
       setProgress('');
       setRunState('running');
 
+      const showTerminal = () => {
+        setTab('terminal');
+        setMobilePanel(true);
+        hidePanel(false);
+      };
+      if (mode === 'run') showTerminal();
+
       // A stopped run may still be unwinding a training promise. Never let it
       // write into the next run or into a newly loaded workspace.
       const events: InterpreterEvents = {
@@ -333,8 +371,7 @@ export default function App() {
           if (run.isStopped()) return run.waitForInput();
           setFilesOpen(false);
           h.highlight(request.blockId);
-          setTab('terminal');
-          setMobilePanel(true);
+          showTerminal();
           setProgress('');
           flushVariables();
           const reply = run.waitForInput();
@@ -367,11 +404,10 @@ export default function App() {
         onError: (err) => {
           if (run.isStopped()) return;
           setFilesOpen(false);
-          pushLine('error', err.hint ? `${err.message} — ${err.hint}` : err.message, err.blockId);
+          pushLine('error', err.hint ? `${err.message} ${err.hint}` : err.message, err.blockId);
           if (err.blockId) h.markError(err.blockId);
           setRunState('error');
-          setTab('terminal');
-          setMobilePanel(true);
+          showTerminal();
         },
         onStop: () => {
           if (!run.isStopped()) setRunState('stopped');
@@ -606,7 +642,16 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       if (gallery.visible || experiments.visible || filesOpen || e.isComposing || e.defaultPrevented || networkDirty) return;
       const target = e.target as HTMLElement;
-      if (target.closest('input, textarea, [contenteditable]') && target.id !== 'terminal-answer') return;
+      // Text fields keep all typing shortcuts, including slashes in replies and paths.
+      if (target.closest('input, textarea, select, [contenteditable]') &&
+          !(target.id === 'terminal-answer' && e.key === 'Escape')) return;
+      if (e.key === '/' && !networkOpen && !e.altKey && !e.ctrlKey && !e.metaKey && !document.querySelector('dialog[open]')) {
+        e.preventDefault();
+        ws?.getToolbox()?.clearSelection();
+        closeLibrary(false);
+        setMobilePanel(false);
+        requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.palette-search input')?.focus());
+      }
       if (e.ctrlKey && e.key === 'Enter') {
         e.preventDefault();
         if (!runRef.current) runProgram();
@@ -617,7 +662,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [gallery.visible, experiments.visible, filesOpen, networkDirty, runProgram, stopProgram]);
+  }, [gallery.visible, experiments.visible, filesOpen, networkDirty, networkOpen, runProgram, stopProgram, ws]);
 
   const openNetwork=useCallback(()=>{
     ws?.getToolbox()?.clearSelection();
@@ -641,54 +686,34 @@ export default function App() {
     refreshPython();persist();setSnapshots([]);setTimeline(new WeightTimeline());setCharts([]);clearVariables();setRunState('idle');
   };
   /* ----------------------------- renders ------------------------------- */
-  const currentExample = useMemo(() => EXAMPLES.find((e) => e.id === exampleId), [exampleId]);
+  const currentExample = useMemo(() => EXAMPLES.find(e => e.id === exampleId), [exampleId]);
+  const togglePanel = () => {
+    if (!showPanel && input) setTab('terminal');
+    if (narrow) setMobilePanel(!mobilePanel);
+    else hidePanel(!panelHidden);
+  };
 
   return <>
-    <div ref={gallery.studio} className={gallery.visible ? 'app browsing-examples' : 'app'}>
+    <div ref={gallery.studio} className={`app${gallery.visible ? ' browsing-examples' : ''}${libraryClosed ? ' library-closed' : ''}`}>
       <header className="topbar">
         <Brand />
 
-        <div className="project-field">
-          <input
-            aria-label="Project name"
-            value={projectName}
-            onChange={(e) => setProjectName(e.target.value)}
-            onBlur={() => persist()}
-            spellCheck={false}
-          />
-        </div>
-
-        <div className="topbar-actions">
+        <ProjectMenu name={projectName} example={exampleId === 'starter' ? undefined : currentExample?.name} rename={setProjectName} save={() => persist()} locked={networkDirty}
+          archiving={archiving} fileCount={files.length} download={exportProject}
+          upload={() => fileInputRef.current?.click()} clear={clearWorkspace}/>
+        <nav className="topbar-actions" aria-label="Studio">
           <button type="button" className={`ghost-btn files-button${library.unseen ? ' has-results' : ''}`}
-            aria-haspopup="dialog" aria-expanded={filesOpen} onClick={() => setFilesOpen(true)}
+            aria-label="Files" aria-haspopup="dialog" aria-expanded={filesOpen} onClick={() => setFilesOpen(true)}
             title={library.unseen ? 'New results in Files' : 'Files and saved snapshots'}>
-            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor"
-              strokeWidth="1.5" strokeLinejoin="round" aria-hidden>
-              <path d="M2 5a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2zM2 8h16" />
-            </svg>
-            Files
+            <FolderClosed/><span>Files</span>
           </button>
           <button type="button" ref={gallery.trigger} className="ghost-btn examples-link"
-            disabled={networkDirty} onClick={() => { setToast(null); gallery.open(); }}>
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden>
-              {[1,9].flatMap(x=>[1,9].map(y=><rect key={x+'-'+y} x={x} y={y} width="5.6" height="5.6" rx="1"/>))}
-            </svg>
-            Examples
+            aria-label="Examples" title="Examples" disabled={networkDirty} onClick={() => { setToast(null); gallery.open(); }}>
+            <LayoutGrid/><span>Examples</span>
           </button>
           <button type="button" className="ghost-btn experiments-link" title="Experiments" aria-label="Experiments"
             disabled={networkDirty || archiving || !!runRef.current} onClick={experiments.open}>
-            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor"
-              strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <path d="M7 2h6m-5 0v5l-5 8a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-8V2M6 11h8" />
-            </svg>
-            <span>Experiments</span>
-          </button>
-          <button type="button" className="ghost-btn" onClick={exportProject} disabled={archiving||networkDirty}
-            title={archiving ? 'Preparing snapshots…' : `Download the program and all ${files.length} files in one .gradflow.json`}>
-            Export
-          </button>
-          <button type="button" className="ghost-btn" disabled={networkDirty} onClick={() => fileInputRef.current?.click()} title="Open a .gradflow.json">
-            Import
+            <FlaskConical/><span>Experiments</span>
           </button>
           <input
             ref={fileInputRef}
@@ -701,79 +726,97 @@ export default function App() {
               e.target.value = '';
             }}
           />
-          <button type="button" className="ghost-btn" disabled={networkDirty} onClick={clearWorkspace} title="Start from a blank workspace">
-            Clear
+        </nav>
+        <div className="run-controls">
+          {runState === 'waiting' ? (
+            <button type="button" className="run-btn" aria-label="Waiting" disabled><Clock3/><span>Waiting…</span></button>
+          ) : runState === 'running' ? (
+            stepMode ? (
+              <button type="button" className="run-btn" disabled aria-label="Running" title="Step mode">
+                <Play/><span>Running</span>
+              </button>
+            ) : (
+              <button type="button" className="run-btn is-pause" aria-label="Pause" onClick={() => runRef.current?.pause()} title="Pause (Esc to stop)">
+                <Pause/><span>Pause</span>
+              </button>
+            )
+          ) : runState === 'paused' ? (
+            stepMode ? (
+              <button type="button" className="run-btn" aria-label="Next block" onClick={stepProgram} title="Run the highlighted block, then pause again">
+                <StepForward/><span>Next block</span>
+              </button>
+            ) : (
+              <button type="button" className="run-btn" aria-label="Resume" onClick={() => runRef.current?.resume(false)} title="Resume">
+                <Play/><span>Resume</span>
+              </button>
+            )
+          ) : (
+            <button
+              type="button"
+              className="run-btn"
+              onClick={() => void runProgram()}
+              disabled={!backendReady||networkDirty}
+              title="Run program (Ctrl+Enter)" aria-label={backendReady ? 'Run' : 'Loading'}
+            >
+              <Play/><span>{backendReady ? 'Run' : 'Loading…'}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="tool-btn" aria-label="Step"
+            onClick={stepProgram}
+            disabled={!backendReady || networkDirty || runState === 'waiting' || (stepMode && runState === 'running')}
+            title="Run one statement at a time"
+          >
+            <StepForward/><span>Step</span>
+          </button>
+          <button
+            type="button"
+            className="tool-btn stop" aria-label="Stop"
+            onClick={() => stopProgram()}
+            disabled={runState !== 'running' && runState !== 'paused' && runState !== 'waiting'}
+            title="Stop (Esc)"
+          >
+            <Square/><span>Stop</span>
           </button>
         </div>
+
       </header>
 
       <div className="body">
         <main className="stage">
           <div className="stage-toolbar">
+            {!networkOpen && <div className="library-title">
+              {!libraryClosed && <strong>Block library</strong>}
+              <button type="button" className="icon-btn" aria-expanded={!libraryClosed}
+                aria-label="Block library" title={libraryClosed ? 'Show block library' : 'Hide block library'}
+                onClick={() => {
+                  if (small && !libraryClosed && ws?.getToolbox()?.getSelectedItem()) ws.getToolbox()?.clearSelection();
+                  else closeLibrary(!libraryClosed);
+                  setMobilePanel(false);
+                }}>
+                <PanelLeft/>
+              </button>
+            </div>}
             <div className="editor-switch" role="group" aria-label="Editor view">
-              <button type="button" aria-pressed={!networkOpen} onClick={()=>focusBlock()}>Blocks</button>
-              <button type="button" aria-pressed={networkOpen} onClick={openNetwork}>Network
+              <button type="button" aria-pressed={!networkOpen} onClick={()=>focusBlock()}><Blocks/>Blocks</button>
+              <button type="button" aria-pressed={networkOpen} onClick={openNetwork}><Network/>Network
                 {!!problems && !networkOpen && <span className="issue-count" title="Check layer connections">{problems}</span>}
               </button>
             </div>
-            <div className="run-controls">
-              {runState === 'waiting' ? (
-                <button type="button" className="run-btn" disabled>Waiting…</button>
-              ) : runState === 'running' ? (
-                stepMode ? (
-                  <button type="button" className="run-btn" disabled title="Step mode — use Step">
-                    ▶ Running
-                  </button>
-                ) : (
-                  <button type="button" className="run-btn is-pause" onClick={() => runRef.current?.pause()} title="Pause (Esc to stop)">
-                    ❚❚ Pause
-                  </button>
-                )
-              ) : runState === 'paused' ? (
-                stepMode ? (
-                  <button type="button" className="run-btn" onClick={stepProgram} title="Run the highlighted block, then pause again">
-                    ▸ Next block
-                  </button>
-                ) : (
-                  <button type="button" className="run-btn" onClick={() => runRef.current?.resume(false)} title="Resume">
-                    ▶ Resume
-                  </button>
-                )
-              ) : (
-                <button
-                  type="button"
-                  className="run-btn"
-                  onClick={() => void runProgram()}
-                  disabled={!backendReady||networkDirty}
-                  title="Run program (Ctrl+Enter)"
-                >
-                  {backendReady ? '▶ Run' : 'loading…'}
-                </button>
-              )}
-              <button
-                type="button"
-                className="tool-btn"
-                onClick={stepProgram}
-                disabled={!backendReady || networkDirty || runState === 'waiting' || (stepMode && runState === 'running')}
-                title="Run one statement at a time"
-              >
-                Step
-              </button>
-              <button
-                type="button"
-                className="tool-btn"
-                onClick={() => stopProgram()}
-                disabled={runState !== 'running' && runState !== 'paused' && runState !== 'waiting'}
-                title="Stop (Esc)"
-              >
-                ■ Stop
-              </button>
-            </div>
-
+            <div className="network-bar" ref={setNetworkBar}/>
             <div className="stage-meta">
-              {beforeEdit && !networkDirty && <button className="tool-btn" disabled={!!runRef.current} onClick={()=>applyGraph(beforeEdit,true)}>Undo network</button>}
-              {!beforeEdit && currentExample && <span className="meta-pill">{currentExample.name}</span>}
-              {!beforeEdit && <span className="meta-hint">Ctrl+Enter run · Esc stop</span>}
+              {beforeEdit && !networkDirty && <button className="tool-btn" title="Undo network"
+                aria-label="Undo network" disabled={!!runRef.current} onClick={()=>applyGraph(beforeEdit,true)}>
+                <Undo2/><span>Undo network</span>
+              </button>}
+              {!networkOpen && ws && <HistoryControls ws={ws}/>}
+              <button className="icon-btn mobile-panel-btn" type="button" aria-expanded={showPanel}
+                title={showPanel ? 'Hide output panel' : 'Show output panel'} aria-label={showPanel ? 'Close panel' : TAB_LABELS[tab]}
+                onClick={togglePanel}>
+                {narrow ? showPanel ? <X/> : <TerminalSquare/> : <PanelRight/>}
+                {narrow && <span>{showPanel ? 'Close' : input ? 'Input' : TAB_LABELS[tab]}</span>}
+              </button>
             </div>
           </div>
 
@@ -795,8 +838,8 @@ export default function App() {
                 focusBlock(id);
                 showToast('Created module. Use Undo network to restore the previous blocks.');
               }} />}
-            <Palette workspace={ws} onSpawned={refreshPython} />
-            {networkOpen ? <NetworkWorkbench state={workspaceState} plans={networkPlans} snapshots={snapshots}
+            <Palette workspace={ws} onSpawned={() => {refreshPython(); if (small) closeLibrary(true)}} />
+            {networkOpen ? <NetworkWorkbench navigation={networkBar} state={workspaceState} plans={networkPlans} snapshots={snapshots}
               timeline={timeline} files={files} put={put} dirty={networkDirty}
               onApply={applyGraph} onDirty={setNetworkDirty} goTo={focusBlock}
               busy={runState==='running'||runState==='paused'||runState==='waiting'||archiving}/>
@@ -809,25 +852,29 @@ export default function App() {
                   : runState === 'waiting'
                     ? imagePrompt ? 'waiting for images in Files' : pendingFile ? 'waiting for a file in Files' : 'waiting for input in Terminal'
                     : runState === 'paused'
-                      ? stepMode ? 'stepped — press “Next block” to run the highlighted block' : 'paused'
+                      ? stepMode ? 'Select Next block to continue' : 'paused'
                       : runState === 'done'
-                        ? 'finished — see Terminal for output'
+                        ? 'Finished. Output is in Terminal'
                         : runState === 'error'
-                          ? 'stopped on an error — see Terminal'
-                          : runState === 'stopped' ? 'stopped' : 'ready'}
+                          ? 'Stopped. See the error in Terminal'
+                          : runState === 'stopped' ? 'Stopped' : 'Ready'}
               </span>
               <span className="status-right mono">
                 {backendReady && <span className="backend-label" title="TensorFlow.js backend">
                   {tf.getBackend() === 'webgl' ? 'WebGL' : 'CPU'} · </span>}
                 {python ? `${python.split('\n').length} lines of PyTorch` : 'PyTorch preview'}
               </span>
+              {!networkOpen && ws && <CanvasScale ws={ws}/>}
             </div>
           </div>
         </main>
 
-        <div className={`panel-wrap${mobilePanel ? ' is-open' : ''}`}>
+        <div className={`panel-wrap${showPanel ? ' is-open' : ''}`}>
+          {!narrow && <PanelDivider/>}
           <Panel
             tab={tab}
+            preview={networkOpen ? undefined : networkChecks[0]}
+            openNetwork={openNetwork}
             onTab={setTab}
             charts={charts}
             onRemoveVisual={(chart) => setCharts(current => current.filter(c => c.slot !== chart.slot))}
@@ -835,7 +882,7 @@ export default function App() {
             lines={lines}
             input={input}
             variables={rows}
-            mobileOpen={mobilePanel}
+            mobileOpen={showPanel}
             runState={runState}
             progress={progress}
             onClear={clearHistory}
@@ -844,18 +891,6 @@ export default function App() {
           />
         </div>
       </div>
-
-      <button
-        type="button"
-        className="mobile-panel-btn"
-        aria-expanded={mobilePanel}
-        onClick={() => {
-          if (!mobilePanel && input) setTab('terminal');
-          setMobilePanel((v) => !v);
-        }}
-      >
-        {mobilePanel ? 'Close panel' : input ? 'Input' : TAB_LABELS[tab]}
-      </button>
 
       {filesOpen && <FilesDrawer library={library} pending={pendingFile} image={imagePrompt} addBlock={addFileBlock}
         close={() => {

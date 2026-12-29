@@ -1,4 +1,4 @@
-# Gradflow 0.7.0 — design and runtime
+# Gradflow 0.8.0 — design and runtime
 
 Gradflow teaches programming and machine learning with Blockly. Students write a vertical stack of statements, step through an example and inspect the numbers that changed. A network can branch even though its construction reads from top to bottom. Training runs locally with TensorFlow.js.
 
@@ -6,7 +6,7 @@ See [the example guide](README.md#choose-an-example) for starting programs and [
 
 ## The studio
 
-The interface uses English labels. The left palette groups blocks under **Programming** and **Machine Learning**. Search finds individual blocks. The flyout shows rendered blocks with editable defaults. Variables and Functions also offer shortcuts for the current workspace.
+The interface uses English labels. The left palette groups blocks under **Programming** and **Machine learning**. Search finds individual blocks. The flyout shows rendered blocks with editable defaults. Variables and Functions also offer shortcuts for the current workspace.
 
 The workspace switches between **Blocks** and **Network**. In Blocks, a hat starts a program, interlocking statements specify order, and reporter blocks supply values to input slots. Separate top-level stacks define functions and components. Network shows the connections between layer blocks. Visuals expands components into their individual layers during execution. On narrow screens the inspector opens over the workspace.
 
@@ -19,7 +19,15 @@ The workspace switches between **Blocks** and **Network**. In Blocks, a hat star
 
 **Files** in the top toolbar opens a left drawer for data previews, imports, snapshots and downloads. A file or image request opens the same drawer. A valid selection resumes execution. **Stop & close** or Escape cancels a pending request and stops the program.
 
-The studio uses warm paper (`#F8F5EF`), dark ink (`#1F1B16`) and an emerald accent (`#2F6F4E`). Muted category colors distinguish families of blocks. Space Grotesk and IBM Plex Mono are bundled locally. Use the same numeric type and units across block labels, tables and plots.
+### Visual language
+
+The workspace is the first screen. Keep project actions under the project name, execution controls at the right and editing tools beside the view they affect. Let the canvas expand when the user collapses either panel. At phone widths the library and inspector open over the canvas. A program waiting for input brings the terminal into view.
+
+Use white for working surfaces, cool gray (`#F6F8FC`) for the canvas, dark ink (`#141C2C`) for text and blue (`#2455DC`) for primary actions, focus and selection. Use space and fine rules to group controls. Reserve elevation for floating menus and dialogs. IBM Plex Sans and IBM Plex Mono are bundled locally. The standard sizes are 13 px for secondary labels, 14 px for controls and body copy, and 18 px for headings. Keep keyboard focus visible, give icon buttons accessible names and respect reduced motion.
+
+Keep the UI tokens in `apps/studio/src/styles.css`, responsive layout rules in `studio.css` and matching Blockly and chart colors in `theme.ts`. Preserve the family colors of blocks. Use `valueColors.ts` for signed weights and gradients so negative values are red, positive values are blue and zero stays neutral. Keep numerical values available alongside color. Align training plots by epoch and label each metric on its own scale.
+
+The design follows DemoLab’s [Gemini Frontend Design](https://github.com/google-gemini/demolab/blob/main/skills/gemini-frontend-design/SKILL.md) and [Research Visuals](https://github.com/google-gemini/demolab/blob/main/skills/research-visuals/SKILL.md). When changing a view, inspect it at desktop and phone widths, including the content below the fold.
 
 ## Execution
 
