@@ -163,7 +163,7 @@ export function NetworkCanvas({plan,check,selected,marked,mark,layout,suggest,se
                 <span className="node-role">{input?'Input '+(plan.nodes.filter(inputNode).indexOf(n)+1):'Layer '+(check.order.filter(o=>!inputNode(o)).indexOf(n)+1)}
                   {output>=0?<b>Out {output+1}</b>:n.caption&&<em>{n.caption}</em>}</span>
                 <strong>{marked?.includes(n.id)?'✓ ':''}{label}</strong>
-                <small>{shapeText(info.shape)}{!input && ' · '+tens(info.params)+' params'}</small>
+                <small>{info.results&&info.results.length>1?info.results.length+' outputs':shapeText(info.shape)}{!input && ' · '+tens(info.params)+' params'}</small>
               </button>
               {ports(n).map((text,j)=><button key={j} className={'net-port net-in'+(!n.parents[j]?' open':'')+(link && link!==n.id?' available':'')}
                 style={{left:inlet(ports(n).length,j)}} type="button" disabled={disabled}

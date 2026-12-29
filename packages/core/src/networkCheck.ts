@@ -44,6 +44,15 @@ export function ports(node: NetworkNode): string[] {
   if (node.parents.length === 3) return ['Q','K','V'];
   return node.observed ? node.parents.map((_,i) => String(i+1)) : ['X'];
 }
+/** Describe constraints imposed by consumers of a port, without evaluating data. */
+export function portRole(plan:NetworkPlan,id:string){
+  const uses=plan.nodes.filter(n=>n.parents.includes(id));
+  if(uses.some(n=>n.parents.some((p,i)=>p===id&&ports(n)[i]==='Mask')))return 'Binary mask';
+  if(uses.some(n=>opKey(n)==='embedding'||opKey(n)==='op_gather'&&n.parents[1]===id))return 'Indices';
+  if(uses.some(n=>opKey(n)==='module_scan'&&n.parents.indexOf(id)>0))return 'State';
+  return 'Float';
+}
+
 class RuntimeValue extends Error {}
 function sizes(v: Value) {
   const dims = Array.isArray(v) ? v.map(Number) : String(v).trim().replace(/^\[|\]$/g,'').split(/[,×x\s]+/).map(Number);
@@ -180,7 +189,9 @@ function inspectModule(n:NetworkNode,parents:NodeInfo[],plan:NetworkPlan,path:st
   if(count<1||count>64||!Number.isInteger(count))throw new Error('Choose 1–64 inputs.');
   if(scan&&(count<2||shapes[0].length<2||steps>256))throw new Error('Scan needs [time, features] and a cell with at least two inputs.');
   if(scan&&child(n.op,'MASK')&&String(shapes.at(-1))!==String(steps))throw new Error('Connect a mask with one flag per step.');
-  let sources=scan?[shapes[0].slice(1),...Array.from({length:count-1},()=>child(n.op,'STATE')?shapes[1]:[width])]:shapes;
+  const states=child(n.op,'STATE')?shapes.slice(1,child(n.op,'MASK')?-1:undefined):Array.from({length:count-1},()=>[width]);
+  if(scan && states.length!==count-1)throw new Error('Provide one initial value for each state or leave the states empty.');
+  let sources=scan?[shapes[0].slice(1),...states]:shapes;
   const defs=[...plan.modules!.values(),...plan.components.values()];
   let params:number|null=0, results:(number[]|null)[]=[];
   const shared=n.op.fields?.WEIGHTS==='shared';
@@ -206,6 +217,9 @@ function inspectModule(n:NetworkNode,parents:NodeInfo[],plan:NetworkPlan,path:st
     }
     const report=inspectPlan(inner,[...path,name],budget);
     if(report.problems.length)throw new Error(name+' · '+report.problems[0].message);
+    const expanded=scan?steps*(2+report.expanded):report.expanded;
+    inspection.layers+=expanded;
+    if(inspection.layers>256)throw new Error('Expansion requires at least '+inspection.layers+' layers. Reduce the repeat count, sequence length or depth to stay within 256.');
     results=inner.outputs.map(o=>report.details.get(o)?.shape??null);
     if(!previous)params=report.params===null||params===null?null:params+report.params;
     if(shared)inspection.groups.set(group,{width,shape:signature});
@@ -256,6 +270,8 @@ function inspectPlan(plan: NetworkPlan, path:string[]=[], budget={visits:0}): Ne
       data.shape = n.observed.shape; data.params = n.observed.params;
     } else if (n.parents.length !== ports(n).length || parentInfo.some(p => !p)) {
       problem(n.id,'Connect every input on ' + data.name + '.','Choose a layer output, then the empty input.');
+    } else if(opKey(n)!=='module_output'&&parentInfo.some(p=>(p?.results?.length??0)>1)) {
+      problem(n.id,'Choose an individual module output.','Select the module and choose a named result.');
     } else {
       try {
         const key=opKey(n);
@@ -334,7 +350,7 @@ function inspectPlan(plan: NetworkPlan, path:string[]=[], budget={visits:0}): Ne
     const info = details.get(p.node);
     if (info && !info.error) {info.error=p.message; info.hint=p.hint;}
   }
-  return {details,order,problems,params};
+  return {details,order,problems,params,expanded:inspection.layers};
 }
 
 export function observedNetwork(chart: ChartSpec, index: number, state: WorkspaceState): NetworkPlan {

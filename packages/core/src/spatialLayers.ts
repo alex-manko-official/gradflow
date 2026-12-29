@@ -154,8 +154,14 @@ class Spatial extends tfl.layers.Layer {
       if(l.type==='dilated_conv2d'){
         // Spacing the taps explicitly also supports backpropagation without a dilated gradient kernel.
         const k=l.kernel,d=l.dilation,side=(k-1)*d+1;
-        const expanded=tf.pad(tf.reshape(kernel,[k,1,k,1,c,l.filters]),[[0,0],[0,d-1],[0,0],[0,d-1],[0,0],[0,0]]);
-        const filter=tf.slice(tf.reshape(expanded,[k*d,k*d,c,l.filters]),[0,0,0,0],[side,side,c,l.filters]) as tf.Tensor4D;
+        // Gather a single zero tap at gaps. Even a 1×1 kernel with a high
+        // dilation stays within the checked side × side allocation.
+        const taps=tf.pad(tf.reshape(kernel,[k*k,c,l.filters]),[[0,1],[0,0],[0,0]]);
+        const indices=Int32Array.from({length:side*side},(_,i)=>{
+          const y=Math.floor(i/side),x=i%side;
+          return x%d||y%d?k*k:(y*k+x)/d;
+        });
+        const filter=tf.reshape(tf.gather(taps,tf.tensor1d(indices,'int32')),[side,side,c,l.filters]) as tf.Tensor4D;
         return tf.add(tf.conv2d(x,filter,1,'same'),bias);
       }
       throw new GradflowError('Use a supported image operation.');

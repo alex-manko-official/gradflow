@@ -64,6 +64,7 @@ export interface NetworkCheck {
   order: NetworkNode[];
   problems: {node: string; message: string; hint?: string}[];
   params: number | null;
+  expanded: number;
 }
 
 function list(b?: Block | null): (Block | null)[] {
@@ -270,13 +271,13 @@ export function readNetworks(state: WorkspaceState): NetworkPlan[] {
     if (nodes.has(block.id)) return block.id;
     const type = key(block);
     const parents = type === 'graph_input' ? [] : type==='module_scan' ?
-      ['SOURCE','STATE','MASK'].flatMap(k => k==='SOURCE'||child(block,k)?[resolve(child(block,k))]:[]) :
+      [resolve(child(block,'SOURCE')),...list(child(block,'STATE')).map(resolve),...(child(block,'MASK')?[resolve(child(block,'MASK'))]:[])] :
       (type === 'graph_apply' || type.startsWith('module_')) ? list(child(block,'SOURCE')).map(resolve) :
       (type === 'graph_attention' ? ['Q','K','V'] : ['A','B']).map(k => resolve(child(block,k)));
     const op = type === 'graph_apply' || type === 'graph_attention' ? child(block,'LAYER') : block;
     const def=env.modules?.get(String(block.fields?.NAME??'').trim());
     const names=String(def?.fields?.LABELS??'').split(',');
-    const portNames=type==='module_scan'?['Steps',...(child(block,'STATE')?['State']:[]),...(child(block,'MASK')?['Mask']:[])]:
+    const portNames=type==='module_scan'?['Steps',...list(child(block,'STATE')).map((_,i)=>names[i+1]?.trim()||'State '+(i+1)),...(child(block,'MASK')?['Mask']:[])]:
       type==='module_call'||type==='module_repeat'?Array.from({length:Math.min(64,Number(def?.fields?.INPUTS??parents.length))},(_,i)=>names[i]?.trim()||'In '+(i+1)):undefined;
     const relative=['UNITS','FILTERS','DIM'].find(k=>{
       const arg=child(op,k),source=get(child(arg,'DATA'));

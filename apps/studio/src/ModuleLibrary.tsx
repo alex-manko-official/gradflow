@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  moduleHints, diagramId, disposeModel, exportModule, importModule, listModuleNames, makeOp, moduleSettings, restoreModel, saveFrame, testModule,
+  moduleHints, modulePlan, inputNode, portRole, diagramId, disposeModel, exportModule, importModule, listModuleNames, makeOp, moduleSettings, restoreModel, saveFrame, testModule,
   type AstBlock, type ProgramFile, type WeightTimeline, type WorkspaceState,
 } from '@gradflow/core';
 import { downloadFile, type StudioFile } from './fileLibrary';
@@ -62,10 +62,16 @@ export function ModuleTest({ state, def }: { state: WorkspaceState; def: AstBloc
   }
   function sample() {
     try {
-      edit(inputs.map(item => {
+      let roles:string[]=[];
+      try{
+        const graph=modulePlan(state,nameOf(def));
+        roles=graph.nodes.filter(inputNode).map(n=>portRole(graph,n.id));
+      }catch{ /* The module may have a dynamic body. */ }
+      edit(inputs.map((item,k) => {
         const size = parse(item.shape, true, item.name).reduce((a, b) => a * b, 1);
         if (size > 256) throw new Error('Example values support up to 256 numbers per port. Leave larger inputs blank to use zeros.');
-        return { ...item, data: Array.from({ length: size }, (_, i) => ((i % 8) + 1) / 8).join(', ') };
+        const at=(i:number)=>roles[k]==='Binary mask'?1:roles[k]==='Indices'?i%2:((i%8)+1)/8;
+        return { ...item, data: Array.from({ length: size }, (_, i) => at(i)).join(', ') };
       }));
       show(undefined); warn('');
     } catch (e) { warn((e as Error).message); }

@@ -1,4 +1,4 @@
-# Gradflow 0.6.0 — design and runtime
+# Gradflow 0.7.0 — design and runtime
 
 Gradflow teaches programming and machine learning with Blockly. Students write a vertical stack of statements, step through an example and inspect the numbers that changed. A network can branch even though its construction reads from top to bottom. Training runs locally with TensorFlow.js.
 
@@ -84,6 +84,14 @@ Apply validates the draft and checks the original declaration against the curren
 
 Components expand into layer groups. Independent uses own their parameters. Shared uses refer to the same trainable tensors and accumulate contributions from all paths. Shape and parameter accounting follow the same grouping. Formula blocks describe bounded expression trees for activations, numeric losses and optimizer steps. The custom optimizer computes state before weights. A pending gradient is scoped to the current run.
 
+### Visual modules and source identity
+
+A module declaration owns a set of local assignments and a return expression. Each invocation gets its own variable frame. The runtime binds named input positions, size and numeric settings, then expands only the graph reachable from its results. Expansion preserves source IDs and reuses a single parameter set for each shared group. Recursive calls are rejected. At most 24 definitions may be active at once. Scans are bounded by 256 steps and the expanded graph limit. A repeat builds depth, while a scan slices a time axis and carries state. Optional layer-step metadata supports navigation after model and history imports.
+
+The editor derives a temporary graph from a definition using formal inputs. A subgraph selection becomes one call and any needed output selectors. The underlying Blockly data fields retain the layout and sample shapes. Static checks use literals and never execute a drawing, file picker or training program. For dynamic declarations, an editable snapshot is constructed only when the actual layer types and weight ownership can be represented safely. Legacy projects can omit all new metadata.
+
+Parameter, broadcast, matrix, axis, reduction and masking layers use the same shape contracts in static inspection, TensorFlow.js and model loading. Parameters are explicitly initialized. Their input anchor contributes shape and batch size without a gradient. Shared slots collect gradients from every use. Numeric tests compare a scanned module against a recurrent layer and finite differences.
+
 ## Inspecting a run
 
 The interpreter publishes borrowed models after initialization, after completed epochs and at manual optimizer boundaries. The recorder copies layer variables in the same order used by model files, storing each shared parameter once. It keeps bounded CPU arrays and sample rows. The run can then release its native model. A callback associates the matching portable checkpoint with the final frame, including an earlier restored best epoch.
@@ -117,6 +125,10 @@ A model connects original inputs to final outputs. Use a pair or list for multip
 Validation metrics require held-out data. Accuracy monitoring requires a single classification output. The report retains loss, learning rate and available accuracy and validation metrics for each completed epoch. Restoring weights leaves that history intact. The best epoch follows the early stopping metric, then the checkpoint metric, then validation loss or training loss if no monitor was set.
 
 Reserve test data for the final evaluation. Inspect probabilities, accuracy and confusion counts for any classification output. Use numeric predictions and regression losses for scalar targets or tensors matching the output of a functional model. Training, validation and evaluation use the sum of the per-output losses. Trained models expose layer outputs and available parameters, including weights, biases and normalization statistics.
+
+### Structured losses and checkpoints
+
+For class scores the final axis is the class axis. Cross-entropy uses one target per position. The objective divides by active positions and excludes ignored labels from metrics. Output coefficients, frozen coordinates and shared-variable ownership are evaluated before applying optimizer updates. Gradient accumulation flushes the last partial group. Transferring parameters by source, slot and coordinates creates a new training history and clears optimizer moments. Previewing a comparison leaves both models intact.
 
 ## Visuals
 

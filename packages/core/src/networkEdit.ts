@@ -185,8 +185,11 @@ export function writeNetwork(state:WorkspaceState,plan:NetworkPlan):WorkspaceSta
         op=copyExpression(n.op);
       } else if (opKey(n).startsWith('module_')) {
         op=setArg(copyExpression(n.op),'SOURCE',opKey(n)==='module_scan'?parents[0]:group(parents));
-        let i=1;
-        if(opKey(n)==='module_scan')for(const key of ['STATE','MASK'])if(child(n.op,key))op=setArg(op,key,parents[i++]);
+        if(opKey(n)==='module_scan'){
+          const mask=child(n.op,'MASK');
+          if(child(n.op,'STATE'))op=setArg(op,'STATE',group(parents.slice(1,mask?-1:undefined)));
+          if(mask)op=setArg(op,'MASK',parents.at(-1)!);
+        }
       } else if (['graph_merge','graph_concat'].includes(opKey(n))) {
         op=makeOp(opKey(n),diagramId(),{...n.op.fields},{A:parents[0],B:parents[1]});
         const axis=child(n.op,'AXIS');

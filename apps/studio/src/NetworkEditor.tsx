@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
+import ModuleProperties from './ModuleProperties';
 import ModuleLibrary, { ModuleTest } from './ModuleLibrary';
 import type { StudioFile } from './fileLibrary';
 import { mathLabels, spatialLabels, editableSnapshot, extractModule, expandModule, modulePlan, updateModule,
-  selectionPorts, sampleDefinition, literal, type WeightTimeline, type ProgramFile, ACTIVATIONS, autoSource, blockScalar, child, checkNetwork, copyExpression, diagramId, inputNode,
+  selectionPorts, sampleDefinition, portRole, literal, type WeightTimeline, type ProgramFile, ACTIVATIONS, autoSource, blockScalar, child, checkNetwork, copyExpression, diagramId, inputNode,
   insertNode, makeNode, makeOp, nodeName, observedNetwork, opKey, ports, removeNode, setArg, starterNetwork, writeNetwork,
   type NetworkPlan, type NetworkNode, type WorkspaceState, type ChartSpec } from '@gradflow/core';
 import { NetworkCanvas, networkColor, shapeText, tens } from './NetworkCanvas';
@@ -153,7 +154,9 @@ export default function NetworkEditor({state,timeline,put,plans,snapshots,busy,o
       const data=call?.parents.map(id=>check?.details.get(id)?.shape);
       const shapes=data?.every((s):s is number[]=>!!s)?data:undefined;
       const width=call?Number(literal(child(call.op,'WIDTH'),plan))||shapes?.[0]?.at(-1):undefined;
-      const sample=call&&opKey(call)==='module_scan'&&shapes?[shapes[0].slice(1),[width??8]]:shapes;
+      const count=Math.min(64,Number(plan?.modules?.get(name)?.fields?.INPUTS??2));
+      const sample=call&&opKey(call)==='module_scan'&&shapes?[shapes[0].slice(1),
+        ...Array.from({length:count-1},(_,i)=>child(call.op,'STATE')?shapes[i+1]:[width??8])]:shapes;
       const next=modulePlan(state,name,sample,width);
       if(call&&!inner)pick(plan.id);
       reset();navigate([...path,next]);
@@ -264,6 +267,16 @@ export default function NetworkEditor({state,timeline,put,plans,snapshots,busy,o
     const next={...mismatch,parents:mismatch.parents.map((id,i)=>i===which?added.id:id)};
     change({...plan,nodes:[...plan.nodes.map(n=>n.id===next.id?next:n),added]});choose(added.id);
   }
+  const definition=isCall?plan.modules?.get(String(node.op.fields?.NAME).trim()):undefined;
+  const selectOutput=(index:number)=>{
+    if(!node)return;
+    const existing=plan.nodes.find(n=>opKey(n)==='module_output'&&n.parents[0]===node.id&&Number(n.op.fields?.INDEX)===index);
+    if(existing){choose(existing.id);return;}
+    const added=makeNode('module_output',node.id);
+    added.op.fields={INDEX:index};
+    const hasSelector=plan.nodes.some(n=>n.parents.includes(node.id)&&opKey(n)==='module_output');
+    change(insertNode(plan,added,hasSelector));choose(added.id);
+  };
   const uses=inner?moduleCallCount(state,inner.name):0;
   return <section className={'network-editor'+(mobileTools?' tools-open':'')} aria-label="Network editor">
     {dialog}
@@ -307,9 +320,10 @@ export default function NetworkEditor({state,timeline,put,plans,snapshots,busy,o
       </div>}
       {node && detail && <div className="net-form">
         <div className="net-heading"><b>{nodeName(node)}</b><button title="Close properties" onClick={()=>select('')}>×</button></div>
-        <div className="net-description">{shapeText(detail.shape)} · {tens(detail.params)} params</div>
+        <div className="net-description">{detail.results&&detail.results.length>1?detail.results.length+' outputs':shapeText(detail.shape)} · {tens(detail.params)} params</div>
         {!!dims.length&&<div className="net-axis">
-          <button onClick={()=>showBatch(!batch)} title="Toggle batch axis">{batch?'Batch ×':'Show batch'}</button>
+          <span>{portRole(plan,node.id)}</span>
+          <button onClick={()=>showBatch(!batch)} title="Toggle batch axis">{batch?'Batch N ×':'Show batch'}</button>
           {dims.map((d,i)=><span key={i}>{axes[i]??'Axis '+i} {d}</span>)}
         </div>}
         {opKey(node)==='op_parameter'&&<label>Name<input value={String(node.op.fields?.NAME??'W')}
@@ -325,8 +339,9 @@ export default function NetworkEditor({state,timeline,put,plans,snapshots,busy,o
               delete op.inputs.TIMES;
               modify({...node,op:e.target.checked?setArg(op,'TIMES',blockScalar(2,diagramId())):op});
             }}/></label>}
-          {(detail.results?.length??0)>1&&<button onClick={()=>add('module_output',undefined,node.id)} disabled={disabled}>Select output</button>}
         </div>}
+        {definition&&<ModuleProperties node={node} def={definition} info={detail} modify={modify}
+          disabled={disabled} selectOutput={selectOutput}/>}
         {opKey(node)==='module_output'&&<label>Output<input type="number" min={1} max={64} value={Number(node.op.fields?.INDEX??1)}
           onChange={e=>modify({...node,op:{...node.op,fields:{INDEX:Number(e.target.value)}}})}/></label>}
         {opKey(node)==='component' && <p className="net-note">
@@ -386,6 +401,11 @@ export default function NetworkEditor({state,timeline,put,plans,snapshots,busy,o
           </div>;
         })}
       </>}
+      {!disabled&&check.params!==null&&<div className="net-estimate">
+        Estimated weights · {Math.ceil(check.params*4/1024).toLocaleString()} KiB
+        {grouped&&<> · ≥ {check.expanded} operations</>}
+        <p>Float32 weights only. Reduce width, repeats or sequence length to save memory.</p>
+      </div>}
       {!disabled&&<button className="net-new" disabled={!!issue} onClick={()=>{
         try{inspectSample(sampleDefinition(state,plan));}catch(e){notify((e as Error).message);}
       }}>Test one sample</button>}

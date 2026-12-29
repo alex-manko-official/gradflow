@@ -216,5 +216,7 @@
 .net-foot.issue {flex-wrap:wrap;}
 .net-fixes {display:flex;flex-wrap:wrap;gap:4px;}
 .net-fixes button {border:1px solid var(--rule);padding:3px 6px;background:var(--paper-hi);white-space:nowrap;color:var(--accent);}
+.net-estimate {padding:10px 5px 0;color:var(--ink-soft);font:11px/1.5 var(--font-mono);}
+.net-estimate p {margin:3px 0;font:11px/1.4 var(--font-ui);}
 .net-form .net-sizing {flex:1 0 90px;max-width:100%;}
 .net-argument .net-expr {font-size:11px;}

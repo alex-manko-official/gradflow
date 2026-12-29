@@ -125,9 +125,11 @@ export function workshopValue(block:AstBlock,input:Input):Value {
   }
   const model=input('MODEL'),prompt=value('PROMPT');
   check(isModel(model)&&typeof prompt==='string'&&prompt.length<=65536,'Connect a trained language model and a short prompt.');
+  check((model.compile?.headLosses?.[0]??model.compile?.loss)==='crossentropy',
+    'Generate characters with a cross-entropy output over the dictionary.');
   const shapes=model.graph?.inputs??[model.inputShape??[]];
   const width=shapes[0][0];
-  check(shapes.length<=2&&shapes.every(s=>s.length===1&&s[0]===width)&&width<=4096,
+  check(width>=1&&shapes.length<=2&&shapes.every(s=>s.length===1&&s[0]===width)&&width<=4096,
     'Use a fixed token window and optionally a padding mask of the same length.');
   const ids=encode(prompt);
   const steps=integer('STEPS',1,256),temp=num('TEMPERATURE'),k=integer('TOP_K',0,65536),p=num('TOP_P');
@@ -148,7 +150,8 @@ export function workshopValue(block:AstBlock,input:Input):Value {
     let token=options[0].id;
     if(temp>0){
       const pool=options.slice(0,k||options.length);
-      const weights=pool.map(o=>Math.pow(o.prob/(pool[0].prob||1),1/temp));
+      check(pool[0].prob>0,'The model gave no probability to an available character.');
+      const weights=pool.map(o=>Math.pow(o.prob/pool[0].prob,1/temp));
       const limit=p*weights.reduce((a,b)=>a+b,0);
       let total=0,end=0;
       while(total<limit&&end<weights.length)total+=weights[end++];

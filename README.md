@@ -1,4 +1,4 @@
-# Gradflow 0.6.0
+# Gradflow 0.7.0
 
 Gradflow is a visual programming environment for exploring machine learning. Connect blocks, run a program one statement at a time and inspect the values it computes. TensorFlow.js trains models in the browser using hardware WebGL when available, with a CPU fallback for browsers without GPU acceleration. No API key or separate training service is required.
 
@@ -43,6 +43,14 @@ Open **Examples**, search by name or description, choose a program and press **R
 | **Manual training** | Follow a differentiable activation, a numeric loss and a custom momentum update through a loop. |
 | **Masked attention** | Compare batches with different sequence lengths and see which positions the mask excludes. |
 | **Set weights by hand** | Initialize a single neuron, set its weights to 1 and −1 and its bias to 0. Test subtraction without any training. |
+| **Dense from scratch** | Follow two named parameters through matrix multiplication and addition. Change a single weight and compare the predictions. |
+| **Custom Attention** | Inspect projections, scores, scaling, masking and the final weighted sum. |
+| **Residual Module** | Open the Residual definition. Set strength to 0 for an identity mapping or enable Repeat to compare weight sharing. |
+| **Custom RNN** | Inspect a cell across three steps, then change which state is returned. |
+| **Autoencoder** | Compress four features into two. Compare originals and reconstructions in Visuals. |
+| **Mini U-Net** | Segment circles and squares. Compare input, target, prediction and error maps, or load [paired files](docs/image-pairs.md). |
+| **Mini Transformer** | Train on a short character cycle and generate a continuation. Try a new prompt and sampling temperature. |
+| **Multi-task Network** | Set the second loss weight to 0 and inspect the gradients of each output head. |
 
 **Empty program** starts with a single event block. Accuracy and loss can vary from one run to the next because of random initialization, shuffling and data splits.
 
@@ -126,10 +134,30 @@ Files stay in memory until you refresh or close the tab. Each data file may use 
 1. Choose **Examples → Empty program**, open **Network** and select **XOR**. This creates a draft with data, layers, a loss, an optimizer and training settings. **Blank graph** starts with a single input for your own data.
 2. Select a layer to edit its properties. **Insert** places a layer after the selection. **Branch** starts a parallel path. Drag a layer from the library onto a node to choose the starting point directly.
 3. Join branches with **Add branches** or **Concat**. Drag from a bottom port to a top port, click the two ports in turn, or choose sources in the properties. Mark the final layers as **Model output**. Drag a card to move it. **Fit** brings the diagram into view.
-4. Check sample shapes and parameter counts. Select a warning to locate the problem. **Apply to blocks** writes the model to the program. **Discard** cancels the draft. Apply before switching to Blocks, running, or exporting. Card positions are temporary.
+4. Check sample shapes and parameter counts. Select a warning to locate the problem. **Apply to blocks** writes the model to the program. **Discard** cancels the draft. Apply before switching to Blocks, running, or exporting. Applied diagrams keep their card positions when you reopen the project.
 5. Press **Run** and open **Visuals** for the training curve. Use **Show block** on a saved layer to inspect its definition.
 
-**Network** recognizes simple layer stacks and functional models. For models assembled inside loops or functions, keep the construction logic in **Blocks**. After running, choose **Last run** to inspect the concrete layers and connections for that execution. A snapshot is read-only. You can still move cards, zoom, and follow source links where available.
+**Network** recognizes simple layer stacks and functional models. For models assembled inside loops or functions, keep the construction logic in **Blocks**. After running, choose **Last run** to inspect the concrete layers and connections for that execution. Choose **Create editable copy** for a separate declaration with the captured input dimensions and operations. It starts with fresh parameters. The original loop or function remains in the project. If a snapshot contains shared weights, edit its definition in Blocks to preserve those ties.
+
+### Design a reusable module
+
+1. Open **Autoencoder → Network**. Shift-click the first Dense and Tanh, or select each card and enable **Select for module**. Enter a name such as Encoder and choose **Create module**. The editor derives the ports from the edges crossing the selection. From Blocks, right-click a compatible operation and choose **Create module from branch…**.
+2. Select the new call and choose **Open definition**. Use the breadcrumb to return. **Update module** applies to all its calls. **Expand here** turns an independent call into editable layers at this location. Choose **Modules → Duplicate** to make a separate definition.
+3. In **Network → Modules**, test one input per port, compare outputs and inspect the gradient of the first output value. **Test one sample** also works on the current draft. These tests use fresh weights. Run the program and open **Activations** or **Gradients** to inspect actual trained values at an epoch.
+4. **Modules → Export…** saves the definition and its dependencies. The optional attachment is a complete model checkpoint. Import can rename an incoming module and add its checkpoint to Files. Use **Transfer weights** to choose which values to reuse.
+5. For a width based on the input, choose **Match input**, **Half input** or **Double input**. Half rounds down to at least one feature. Drop an output wire on blank space to see suggested operations. For different branch widths, preview a Dense projection or switch to Concat. **Undo** reverses the draft change.
+
+**Repeat** feeds a module's result into the next call. **Own** gives each copy its own parameters. **Shared** ties them. For the Residual module at width 16, three copies have 1,632 parameters with separate weights or 544 with shared weights. A module can expose named numeric settings. Use a dictionary on its Settings socket or edit the corresponding fields in Network.
+
+**Scan over time** takes a sequence and an optional starting state. A two-input cell can return just the next state. For multiple states, return an output followed by the updated states in input order. Supply a pair or list of starting states, or leave them empty for zeros. A binary step mask preserves state at skipped steps. Detach cuts the gradient across steps. Training reuses the cell's weights. Use **Sequence step** in Network to compare the same layer at different times.
+
+### Train structured outputs
+
+The last axis contains class scores. Cross-entropy accepts integer labels shaped like the preceding axes. For example, a batch of scores shaped `[12, 8, 8, 2]` takes a target shaped `[12, 8, 8]`. An ignored label is `-1`. Attention masks control access to inputs, while target masks control the loss. Use **Predict head** to get all positions.
+
+After **Compile**, set one loss multiplier per output as needed. A zero multiplier silences that objective. You can clip the global gradient norm, accumulate batches and scale the learning rate for groups of layers. Layer and output numbers start at 1. **Network → Weights → Transfer weights** compares compatible slots with a saved model. Choose exact shapes or overlapping coordinates. The result is a separate checkpoint. Resume it with fresh optimizer state.
+
+**Mini Transformer** makes a character dictionary, splits each text into windows and shifts labels by one character. IDs 0–3 represent padding, unknown, start and end. Use the same dictionary when generating. The first input is a token window and the second is an optional mask. Temperature 0 selects the most likely available token. A positive temperature enables top-k and top-p sampling. Generation stops at the end token or the step limit. Use one step to inspect a single choice. The tiny bundled corpus is intended to show the mechanics of generation.
 
 ### Explore individual neurons and weights
 
