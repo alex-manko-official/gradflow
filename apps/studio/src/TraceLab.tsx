@@ -1,11 +1,13 @@
 import { useState, useMemo, useEffect } from 'react';
 import { type ModelWeight, type ModelProbe, type WeightFrame, type WeightTrace, type Tensor, type Model,
   type ProbeWeight, type LayerSpec, weightLinks, probeModel, previewFrame, disposeModel, saveFrame,
+  imageGrid, visionLabels, tokenLabels,
   connections, layerName, createTensor, setFrozen, checkedSize, sequenceLayer } from '@gradflow/core';
 import type { LabMode } from './NetworkWorkbench';
 import NeuronMap from './NeuronMap';
 import ParameterGrid from './ParameterGrid';
 import LayerLens from './LayerLens';
+import ImageInspector from './ImageInspector';
 import TransferPanel from './TransferPanel';
 import type { StudioFile } from './fileLibrary';
 
@@ -19,13 +21,16 @@ function summary(t:Tensor) {
   return Array.from(t.data.slice(0,8)).map(n=>fmt(n)).join('  ')+(t.data.length>8?' …':'');
 }
 function dense(spec:LayerSpec) {return spec.type==='linear'||spec.type==='dense';}
-function evaluate(model:Model, weights:ModelWeight[], inputs:Tensor[], row:number, targets:Tensor[]|undefined, output:number, unit:number|undefined) {
+function evaluate(model:Model, weights:ModelWeight[], inputs:Tensor[], row:number, targets:Tensor[]|undefined, output:number, unit:number|undefined,imageGradient?:number) {
   let network:Model|undefined;
   try {
     network=previewFrame(model,weights);
-    const opts={sample:row, targets,output,unit};
+    const opts={sample:row, targets,output,unit,imageGradient};
     try {return {probe:probeModel(network,inputs,opts),warning:''};}
     catch(e){
+      if(imageGradient!==undefined){
+        try{return {probe:probeModel(network,inputs,{...opts,imageGradient:undefined}),warning:'Pixel gradients unavailable. '+(e as Error).message};}catch{/* use inference below */}
+      }
       return {probe:probeModel(network,inputs,{...opts,gradients:false}),warning:(e as Error).message};
     }
   } catch(e){return {probe:undefined,warning:(e as Error).message};}
@@ -66,7 +71,14 @@ export default function TraceLab({trace,mode,show,busy,onDirty,save,files}:Props
   const [rows]=inputs[0].shape;
   const index=Math.min(row,rows-1);
   const output=Math.max(0,objective);
-  const {probe,warning}=useMemo(()=>evaluate(model,weights,inputs,index,targets,output,unit),[model,weights,inputs,index,targets,output,unit]);
+  const [inspector,openInspector]=useState<boolean>();
+  const [picture,pickPicture]=useState<number>();
+  const imageIds=inputs.flatMap((t,i)=>t.shape.length===4&&[1,3,4].includes(t.shape[3])?[i]:[]);
+  const image=picture!==undefined&&imageIds.includes(picture)?picture:imageIds[0];
+  const canInspect=mode==='activations'||mode==='gradients';
+  const imageGradient=canInspect?image:undefined;
+  const {probe,warning}=useMemo(()=>evaluate(model,weights,inputs,index,targets,output,unit,imageGradient),
+    [model,weights,inputs,index,targets,output,unit,imageGradient]);
   const links=weightLinks(model);
   const spec=model.layers[layer];
   const owner=links?.[layer]??layer;
@@ -159,6 +171,9 @@ export default function TraceLab({trace,mode,show,busy,onDirty,save,files}:Props
   const atCurrent=trace.current===frame;
   const matrix=mode==='weights';
   const lens=mode==='activations'||(gradientMode&&!dense(spec));
+  const spatial=useMemo(()=>canInspect&&probe&&image!==undefined?imageGrid(model,probe,layer,image):undefined,
+    [canInspect,model,probe,layer,image]);
+  const imageView=!!spatial&&(inspector??(gradientMode||!!active?.attention||Object.hasOwn(visionLabels,spec.type)||Object.hasOwn(tokenLabels,spec.type)));
   return <>
     <div className="lab-runline">
       {!!trace.inputs.length&&<select aria-label="Sample" value={custom?-1:index} onChange={e=>handleSample(+e.target.value)}>
@@ -166,6 +181,10 @@ export default function TraceLab({trace,mode,show,busy,onDirty,save,files}:Props
         {Array.from({length:trace.inputs[0].shape[0]},(_,i)=><option key={i} value={i}>Sample {i+1}</option>)}
       </select>}
       <button onClick={()=>fields(inputFields?undefined:rawText(probe?.inputs??inputs))}>{inputFields?'Close':'Edit input'}</button>
+      {canInspect&&imageIds.length>1&&<select aria-label="Image input" value={image} onChange={e=>pickPicture(+e.target.value)}>
+        {imageIds.map(i=><option key={i} value={i}>Input {i+1}</option>)}
+      </select>}
+      {spatial&&<button type="button" aria-pressed={imageView} onClick={()=>openInspector(!imageView)}>Image inspector</button>}
       {probe&&<div className="lab-prediction" aria-live="polite">
         <b>Prediction</b> {before&&before!==predictions&&<s>{before}</s>} <strong>{predictions}</strong>
       </div>}
@@ -243,7 +262,9 @@ export default function TraceLab({trace,mode,show,busy,onDirty,save,files}:Props
         {draft&&atCurrent&&trace.checkpoint&&<p>Save copy keeps the checkpoint's optimizer state and original metrics. Use Load model to train with the edits.</p>}
       </aside>
       <div className="lab-scene">
-        {matrix?<>{w?<ParameterGrid weight={w} gradient={g} index={cell} showGradient={false} onSelect={selectCell} frozen={frozen?.[slot]}/>:<div className="lab-placeholder">Select a layer with weights.</div>}</>:
+        {imageView&&probe&&spatial?<ImageInspector key={layer+'-'+mode+'-'+image} model={model} weights={weights} probe={probe}
+          layer={layer} input={image} output={output} onLayer={go} gradient={gradientMode} grid={spatial}/>:
+          matrix?<>{w?<ParameterGrid weight={w} gradient={g} index={cell} showGradient={false} onSelect={selectCell} frozen={frozen?.[slot]}/>:<div className="lab-placeholder">Select a layer with weights.</div>}</>:
           lens && probe?<LayerLens key={layer} layer={spec} inputs={incoming} output={active?.activation} weights={local} gradients={gradients}
             selectedWeight={{slot:tensor,index:cell}}
             attention={active?.attention} attentionMask={active?.attentionMask} attentionCausal={active?.attentionCausal}

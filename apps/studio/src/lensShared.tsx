@@ -83,6 +83,7 @@ interface HeatProps {
   selected?: number;
   region?: { x: number; y: number; width: number; height: number };
   onPick?: (index: number) => void;
+  onPreview?: (index?: number) => void;
   max?: number;
   probability?: boolean;
   compact?: boolean;
@@ -91,7 +92,7 @@ interface HeatProps {
 }
 
 /** Bounded raster, with indices always mapped back to the full sample. */
-export function Heat({ label, data, rows, cols, selected, region, onPick, max, probability, compact, short, unavailable }: HeatProps) {
+export function Heat({ label, data, rows, cols, selected, region, onPick, onPreview, max, probability, compact, short, unavailable }: HeatProps) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [hover, setHover] = useState<number>();
   const [cursor, setCursor] = useIndex(rows * cols);
@@ -175,8 +176,8 @@ export function Heat({ label, data, rows, cols, selected, region, onPick, max, p
     <div className="lens-raster" style={{ aspectRatio: String(cols / rows) }}>
       <canvas ref={ref} aria-label={compact ? undefined : label} aria-hidden={compact} role="img"
         tabIndex={compact ? undefined : 0}
-        onPointerMove={e => setHover(probe(e))}
-        onPointerLeave={() => setHover(undefined)}
+        onPointerMove={e => {const i=probe(e);setHover(i);onPreview?.(i);}}
+        onPointerLeave={() => {setHover(undefined);onPreview?.();}}
         onPointerDown={e => { if (e.button === 0 && onPick) { const i = probe(e); setCursor(i); onPick(i); } }}
         onFocus={() => { setCursor(selected ?? 0); setFocused(true); }}
         onBlur={() => setFocused(false)} onKeyDown={key} />

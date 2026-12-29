@@ -11,6 +11,7 @@ import { installOptimizer, optimizerState, type OptimizerState } from './optimiz
 import { freezeScope, validateFrozen } from './freeze';
 import { weightLinks } from './components';
 import { controlledFit, controlledEpoch, scoreBatch } from './objectives';
+import { streamEpoch } from './streamFit';
 
 export const MAX_HISTORY_EPOCHS = 100_000;
 
@@ -40,8 +41,8 @@ export interface TrainingPlan {
 type Input = (name: string, fallback?: Value) => Value;
 
 /** Reuse the same held-out rows on Resume without storing all row indices. */
-export function validationOrder(plan: TrainingPlan, count: number, resume: boolean): Int32Array {
-  if (!resume || plan.validationSeed === undefined) plan.validationSeed = Math.floor(Math.random() * 0x100000000);
+export function validationOrder(plan: TrainingPlan, count: number, resume: boolean, seed?: number): Int32Array {
+  if (!resume || plan.validationSeed === undefined) plan.validationSeed = seed ?? Math.floor(Math.random() * 0x100000000);
   const random = seededRandom(plan.validationSeed);
   const order = Int32Array.from({ length: count }, (_, i) => i);
   for (let i = count - 1; i > 0; i--) {
@@ -203,12 +204,12 @@ export function scheduledRate(plan: TrainingPlan, initial: number, epoch: number
 }
 
 /** Keep test rows completely separate from validation and fitting. */
-export function splitThree(ds: Dataset, validation: number, test: number, id?: string) {
+export function splitThree(ds: Dataset, validation: number, test: number, id?: string, random = Math.random) {
   if (validation <= 0 || test <= 0 || validation + test >= 100 || ds.features.length < 3) {
     throw new GradflowError('Use positive validation and test percentages totaling less than 100, with at least three rows.', { blockId: id });
   }
   // Reserve one randomly chosen sample per class for training even for tiny datasets.
-  const data = shuffleDataset(ds);
+  const data = shuffleDataset(ds, random);
   const seen = new Set<number>();
   const train: number[] = [], remaining: number[] = [];
   data.labels.forEach((v, i) => {
@@ -224,11 +225,11 @@ export function splitThree(ds: Dataset, validation: number, test: number, id?: s
   const take = (rows: number[]): Dataset => ({
     ...ds, features: rows.map(i => data.features[i].slice()), labels: rows.map(i => data.labels[i]),
   });
-  return { kind: 'split' as const, train: shuffleDataset(take([...train, ...remaining.slice(t + v)])),
+  return { kind: 'split' as const, train: shuffleDataset(take([...train, ...remaining.slice(t + v)]), random),
     validation: take(remaining.slice(0, v)), test: take(remaining.slice(v, v + t)) };
 }
 
-export function trainingValue(block: AstBlock, input: Input, last?: Report): Value {
+export function trainingValue(block: AstBlock, input: Input, last?: Report, random = Math.random): Value {
   const { id, type } = block;
   if (type === 'gradflow_mask_numeric') {
     const targets = input('TARGETS'), mask = input('MASK');
@@ -260,7 +261,7 @@ export function trainingValue(block: AstBlock, input: Input, last?: Report): Val
   if (type === 'gradflow_three_way') {
     const ds = input('DATASET');
     if (!isDataset(ds)) throw new GradflowError('Connect a dataset to split.', { blockId: id });
-    return splitThree(ds, toNumber(input('VALIDATION', 15), id), toNumber(input('TEST', 15), id), id);
+    return splitThree(ds, toNumber(input('VALIDATION', 15), id), toNumber(input('TEST', 15), id), id, random);
   }
   const report = input('REPORT', last ?? null);
   if (!isReport(report)) throw new GradflowError('Train a model to get its history.', { blockId: id });
@@ -315,7 +316,8 @@ export async function fitNetwork(
   const validationLosses = prefix(prior?.validationLosses), validationAccs = prefix(prior?.validationAccs);
   const learningRates = prefix(prior?.learningRates);
   const losses = prefix(prior?.losses), accs = prefix(prior?.accs);
-  if (validation && validationLosses.length < start) {
+  const hasValidation = !!validation || !!opts.imageLoader?.counts.validation;
+  if (hasValidation && validationLosses.length < start) {
     while (validationLosses.length < start) { validationLosses.push(NaN); validationAccs.push(NaN); }
   }
   const initial = model.compile!.lr;
@@ -334,9 +336,9 @@ export async function fitNetwork(
   const fail = (message: string): never => { throw new GradflowError(message, { blockId: opts.blockId }); };
   if (start + epochs > MAX_HISTORY_EPOCHS) fail('Training history is limited to 100,000 epochs.');
   if (checkpoint && !opts.onCheckpoint) fail('Saving a checkpoint needs a file destination.');
-  const monitored = stopping?.monitor ?? checkpoint?.monitor ?? (validation ? 'val_loss' : 'loss');
+  const monitored = stopping?.monitor ?? checkpoint?.monitor ?? (hasValidation ? 'val_loss' : 'loss');
   for (const m of [monitored, checkpoint?.monitor, schedule?.kind === 'plateau' ? schedule.monitor : undefined]) {
-    if (m?.startsWith('val') && !validation) fail('Add validation data before training or monitor a training metric.');
+    if (m?.startsWith('val') && !hasValidation) fail('Add validation data before training or monitor a training metric.');
     if (m?.endsWith('acc') && (!model.classNames || ys.length > 1)) fail('Accuracy needs a single classification output. Monitor loss instead.');
   }
   if (schedule && schedule.minimum > initial) fail('The minimum rate exceeds the starting learning rate.');
@@ -375,7 +377,10 @@ export async function fitNetwork(
       const guard = freezeScope(model, seq);
       let loss: number, acc: number, valLoss = NaN, valAcc = NaN;
       try {
-        if (controlled) {
+        if (opts.imageLoader) {
+          ({loss,acc}=await streamEpoch(opts.imageLoader,model,seq,i,'train',opts.blockId,opts.onBatch));
+          if (hasValidation) ({loss:valLoss,acc:valAcc}=await streamEpoch(opts.imageLoader,model,seq,i,'validation',opts.blockId));
+        } else if (controlled) {
           ({ loss, acc } = controlledEpoch(model, seq, xs, ys, batchSize, opts.blockId));
           if (validation) ({ loss: valLoss, acc: valAcc } = scoreBatch(model, seq, ...validation, batchSize));
         } else {
@@ -389,11 +394,11 @@ export async function fitNetwork(
           valAcc = metric ? Number(logs['val_' + metric]?.[0]) : NaN;
         }
       } finally { guard?.release(); }
-      if (!Number.isFinite(loss) || (validation && !Number.isFinite(valLoss))) fail('Training loss is not finite. Lower the learning rate or scale the inputs.');
+      if (!Number.isFinite(loss) || (hasValidation && !Number.isFinite(valLoss))) fail('Training loss is not finite. Lower the learning rate or scale the inputs.');
       losses.push(loss);
       accs.push(acc);
       learningRates.push(rate);
-      if (validation) { validationLosses.push(valLoss); validationAccs.push(valAcc); }
+      if (hasValidation) { validationLosses.push(valLoss); validationAccs.push(valAcc); }
       const metrics = { loss, acc, val_loss: valLoss, val_acc: valAcc };
       const score = metrics[monitored];
       if (!Number.isFinite(score)) fail('The selected metric is unavailable.');

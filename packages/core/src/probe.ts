@@ -7,6 +7,8 @@ import { GradflowError, isModel, isTensor, layerName, type LayerSpec, type Model
 import { connections, nativeInput, networkLayers, outputActivation } from './nativeNetwork';
 import { createTensor } from './tensor';
 import { graphMask } from './mathLayers';
+import { windowAttentionMap } from './visionLayers';
+export * from './imageInspection';
 
 export interface ProbeOptions {
   /** Zero-based row within the batch. All returned examples keep a leading size of one. */
@@ -17,6 +19,10 @@ export interface ProbeOptions {
   output?: number;
   unit?: number;
   gradients?: boolean;
+  /** Differentiate the active objective with respect to the selected image input. */
+  imageGradient?: number;
+  /** Preview hiding a single head on a decomposed value product (no weight writes). */
+  muteProduct?: { layer:number; head:number };
   blockId?: string;
 }
 
@@ -35,6 +41,8 @@ export interface ProbeLayer {
   attention?: Tensor;
   attentionMask?: Tensor;
   attentionCausal?: boolean;
+  /** Local windows are kept sparse. Axis 0 is window number, not sample. */
+  windowAttention?: Tensor;
   weights: ProbeWeight[];
 }
 
@@ -43,6 +51,7 @@ export interface ModelProbe {
   inputs: Tensor[];
   /** Prediction probabilities for classification, raw outputs for regression. */
   outputs: Tensor[];
+  inputGradient?: Tensor;
   targets?: Tensor[];
   loss?: number;
   objective: string;
@@ -124,6 +133,9 @@ export function probeModel(model: Model, inputs: Batches, options: ProbeOptions 
   // During an epoch callback a fitted network is still marked compiled.
   const view: Model = { ...model, status: 'trained' };
   const xs = evaluationInputs(view, sampleBatch(inputs, sample, rows, id), id);
+  const image = options.imageGradient;
+  if (image !== undefined && (!Number.isInteger(image) || xs[image]?.shape.length !== 4))
+    return fail('Choose an image input to inspect pixel gradients.');
   const labels = options.targets !== undefined ? sampleBatch(options.targets, sample, rows, id) : undefined;
   if (labels && labels.length !== graph.outputs.length) return fail('Supply one target tensor for each model output.');
   const ys = labels?.map((t, i) => evaluationTarget(view, xs[0], t, i, id));
@@ -154,7 +166,15 @@ export function probeModel(model: Model, inputs: Batches, options: ProbeOptions 
         const values: tf.Tensor[] = [];
         layers.forEach((layer, i) => {
           const args = graph.parents[i].map(n => n < 0 ? sources[-n - 1] : values[n]);
-          const value = layer.apply(args.length === 1 ? args[0] : args, { training: false }) as tf.Tensor;
+          let value = layer.apply(args.length === 1 ? args[0] : args, { training: false }) as tf.Tensor;
+          if(options.muteProduct?.layer===i){
+            const head=options.muteProduct.head, heads=value.rank===4?value.shape[1]!:1;
+            if(!['op_matmul','attention'].includes(model.layers[i].type)||!Number.isInteger(head)||head<0||head>=heads)
+              return fail('Choose a head of an attention product.');
+            const keep=new Float32Array(heads).fill(1);
+            keep[head]=0;
+            value=tf.mul(value,tf.tensor(keep,value.rank===4?[1,heads,1,1]:[1]));
+          }
           values.push(value);
           result.layers.push({ index: i, name: layerName(model.layers[i]), weights: weights[i], activation: snapshot(value) });
         });
@@ -196,12 +216,20 @@ export function probeModel(model: Model, inputs: Batches, options: ProbeOptions 
       else visit(graph.outputs[output]);
       const variables = [...new Set([...connected].flatMap(i =>
         layers[i].trainableWeights.map(w => w.read() as tf.Variable)))];
-      if (gradients && variables.length) {
-        const { value, grads } = tf.variableGrads(forward, variables);
+      if (gradients && (variables.length || image!==undefined)) {
+        // TensorFlow's engine accepts both model variables and the input in a
+        // single tape. Disconnected inputs/branches have an exact zero derivative.
+        const sourcesToWatch = image===undefined ? variables : [...variables,sources[image]];
+        const {value,grads:derivatives}=tf.engine().gradients(forward,sourcesToWatch,undefined,true);
+        const grads = new Map(variables.map((v,i)=>[v,derivatives[i]]));
+        if(image!==undefined){
+          const dx=derivatives[variables.length];
+          result.inputGradient=dx?snapshot(dx):createTensor(new Float32Array(xs[image].data.length),[...xs[image].shape]);
+        }
         if (targets) result.loss = value.dataSync()[0];
         for (const [variable, slot] of slots) {
           if (!slot.trainable) continue;
-          const gradient = grads[variable.name];
+          const gradient = grads.get(variable);
           slot.gradient = gradient ? snapshot(gradient) : createTensor(new Float32Array(variable.size), variable.shape);
         }
       } else {
@@ -214,7 +242,10 @@ export function probeModel(model: Model, inputs: Batches, options: ProbeOptions 
       if (targets && !Number.isFinite(result.loss)) fail('The sample loss is not finite.');
       result.layers.forEach((layer, i) => {
         const args = graph.parents[i].map(n => n < 0 ? xs[-n - 1] : result.layers[n].activation);
-        const attention = attentionOf(model.layers[i], args, weights[i]);
+        const spec = model.layers[i];
+        if(spec.type==='window_attention')layer.windowAttention=snapshot(windowAttentionMap(
+          nativeInput(args[0]),spec,weights[i].map(w=>nativeInput(w.value))));
+        const attention = attentionOf(spec, args, weights[i]);
         if (attention) layer.attention = attention;
         // A custom attention block already exposes its exact probabilities as the
         // left operand of its value product. Preserve masks and head dimensions.

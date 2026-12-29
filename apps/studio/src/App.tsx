@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Brand from './Brand';
 import ExamplesPage, { useExamplesPage } from './ExamplesPage';
+import ExperimentsPage, { useExperiments } from './ExperimentsPage';
 import * as Blockly from 'blockly';
 import * as tf from '@tensorflow/tfjs';
 import {
@@ -108,6 +109,7 @@ export default function App() {
   const [projectName, setProjectName] = useState('Untitled');
   const [exampleId, setExampleId] = useState<string>('xor');
   const gallery = useExamplesPage();
+  const experiments = useExperiments();
   const [toast, setToast] = useState<string | null>(null);
   const [backendReady, setBackendReady] = useState(false);
   const [mobilePanel, setMobilePanel] = useState(false);
@@ -230,6 +232,8 @@ export default function App() {
       }
       const state = h.save() as WorkspaceState;
       const run = new RunControl(mode === 'step', setRunState);
+      const measurement = experiments.start(projectName, state);
+      let completed = false;
       const history=new WeightTimeline();
       let nextRefresh=0;
       setTimeline(history);
@@ -251,6 +255,7 @@ export default function App() {
       const events: InterpreterEvents = {
         onInspect: (model,event) => {
           if (captureRef.current!==run) return;
+          measurement.inspect(model,event);
           if (history.observe(model,event) && performance.now()>=nextRefresh) {
             nextRefresh=performance.now()+120;
             refreshTimeline(n=>n+1);
@@ -373,6 +378,7 @@ export default function App() {
         },
         onFinish: () => {
           if (run.isStopped()) return;
+          completed = true;
           const seen = new Map<string,ChartSpec>();
           for (const value of runner.context.globals.values()) {
             if (isModel(value) && value.layers.length) {
@@ -410,7 +416,10 @@ export default function App() {
             }
             refreshTimeline(n=>n+1);
             const warnings = await collectProjectFiles(runner.context.globals, runner.models,
-              file => put(file, 'snapshot'), active,(model,text)=>history.attach(model,text));
+              file => put(file, 'snapshot'), active, (model,text) => {
+                history.attach(model,text);
+                if (completed) measurement.capture(model,text,names.get(model));
+              });
             if (active() && warnings.length) {
               pushLine('error', 'Could not save all snapshots to Files. ' + warnings.slice(0, 3).join(' · '));
               showToast('Some snapshots could not be saved. Check Terminal.');
@@ -425,7 +434,7 @@ export default function App() {
         }
       }
     },
-    [backendReady, clearHistory, clearVariables, find, flushVariables, pushLine, put, showToast, stopProgram, updateVariables, ws],
+    [backendReady, clearHistory, clearVariables, experiments.start, find, flushVariables, projectName, pushLine, put, showToast, stopProgram, updateVariables, ws],
   );
 
   const runProgram = useCallback(() => {
@@ -595,7 +604,7 @@ export default function App() {
   /* ----------------------------- keyboard ------------------------------ */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (gallery.visible || filesOpen || e.isComposing || e.defaultPrevented || networkDirty) return;
+      if (gallery.visible || experiments.visible || filesOpen || e.isComposing || e.defaultPrevented || networkDirty) return;
       const target = e.target as HTMLElement;
       if (target.closest('input, textarea, [contenteditable]') && target.id !== 'terminal-answer') return;
       if (e.ctrlKey && e.key === 'Enter') {
@@ -608,7 +617,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [gallery.visible, filesOpen, networkDirty, runProgram, stopProgram]);
+  }, [gallery.visible, experiments.visible, filesOpen, networkDirty, runProgram, stopProgram]);
 
   const openNetwork=useCallback(()=>{
     ws?.getToolbox()?.clearSelection();
@@ -665,6 +674,14 @@ export default function App() {
               {[1,9].flatMap(x=>[1,9].map(y=><rect key={x+'-'+y} x={x} y={y} width="5.6" height="5.6" rx="1"/>))}
             </svg>
             Examples
+          </button>
+          <button type="button" className="ghost-btn experiments-link" title="Experiments" aria-label="Experiments"
+            disabled={networkDirty || archiving || !!runRef.current} onClick={experiments.open}>
+            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+              strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M7 2h6m-5 0v5l-5 8a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-8V2M6 11h8" />
+            </svg>
+            <span>Experiments</span>
           </button>
           <button type="button" className="ghost-btn" onClick={exportProject} disabled={archiving||networkDirty}
             title={archiving ? 'Preparing snapshots…' : `Download the program and all ${files.length} files in one .gradflow.json`}>
@@ -857,6 +874,9 @@ export default function App() {
         }}
       />
     )}
+    {experiments.visible && <ExperimentsPage experiments={experiments} title={projectName} state={workspaceState}
+      files={files} put={put} disabled={networkDirty || archiving || !!runRef.current || !backendReady}
+      apply={next=>applyGraph(next)} />}
     {toast && <div className="toast" role="status">{toast}</div>}
   </>;
 }

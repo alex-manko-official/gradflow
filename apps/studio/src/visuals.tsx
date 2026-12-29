@@ -46,7 +46,7 @@ function Tool({ icon, label, onClick, pressed }: {
   );
 }
 
-function Plot({ chart, metric, expanded, onSelect }: {
+export function Plot({ chart, metric, expanded, onSelect }: {
   chart: ChartSpec; metric: Metric; expanded: boolean; onSelect: SelectBlock;
 }) {
   const view = useRef<HTMLDivElement>(null);

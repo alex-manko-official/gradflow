@@ -444,6 +444,15 @@ class PyEmitter {
         this.emitCompile(block, modelName);
         break;
       }
+      case 'gradflow_train_loader': {
+        this.imports.add('helpers');
+        const modelName = this.blockVar(inp('MODEL')) ?? this.defaultModelName;
+        const options = this.plans.has(modelName) ? ', **' + modelName + '_options' : '';
+        this.line('report = fit_loader(' + modelName + ', ' + this.expr(inp('LOADER')) +
+          ', epochs=' + this.expr(inp('EPOCHS')) + ', resume=' + (block.fields?.MODE === 'resume' ? 'True' : 'False') + options + ')');
+        this.line('losses, accuracies = report["loss"], report["acc"]');
+        break;
+      }
       case 'gradflow_resume':
       case 'gradflow_train':
         this.emitTrain(block);

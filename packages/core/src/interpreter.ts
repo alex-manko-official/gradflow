@@ -83,7 +83,7 @@ import { autoValue } from './auto';
 import { isWorkshopBlock, workshopValue } from './workshop';
 import { isAdvancedBlock, advancedValue } from './advancedLayers';
 import { isManualStatement, isManualReporter, manualValue } from './manual';
-import { evalImageBlock, isImageBlock, type ImageHost } from './images';
+import { evalImageBlock, isImageBlock, imageLoader, type ImageLoader, type ImageHost } from './images';
 import { architectureChart, isVisualBlock, VisualCommands, type ChartExtra } from './visuals';
 import { ComponentFrame, componentDefinitions } from './components';
 import { moduleDefinitions, ModuleRuntime } from './modules';
@@ -148,6 +148,8 @@ export interface ChartSpec extends ChartExtra {
 }
 
 export interface InterpreterEvents extends FileHost, ImageHost {
+  /** Reuse dataset partitions in a parameter sweep. Never reseed global Math.random. */
+  splitSeed?: number;
   /** The host owns the prompt and cancels an outstanding request on Stop. */
   onInput?: (request: InputRequest) => Promise<Value>;
   onClear?: () => void;
@@ -235,7 +237,10 @@ export class WorkspaceRunner {
   /** Blockly serialises variable fields as variable IDs; map them back to names. */
   private readonly varNames: Map<string, string>;
 
+  private readonly splitRandom: () => number;
+
   constructor(state: WorkspaceState, events: InterpreterEvents, control: PauseControl) {
+    this.splitRandom = events.splitSeed === undefined ? Math.random : seededRandom(events.splitSeed);
     this.topBlocks = state.blocks?.blocks ?? [];
     this.events = events;
     this.control = control;
@@ -700,6 +705,19 @@ export class WorkspaceRunner {
         );
         return compiled;
       }
+      case 'gradflow_train_loader': {
+        const model = yield* input('MODEL');
+        if (!isModel(model)) return fail('Connect a compiled image classifier.');
+        const loader = imageLoader(yield* input('LOADER'),id);
+        const epochs = toNumber(yield* input('EPOCHS',10),id,'epochs');
+        const resume = block.fields?.MODE === 'resume';
+        // A stable, unaugmented sample is used for model initialization and the inspector.
+        const first = (yield loader.read('train',0,0,true)) as Awaited<ReturnType<ImageLoader['read']>>;
+        if (!resume) model.classNames=loader.classes.slice();
+        const report = yield* this.runTraining(model,first.images,first.labels,epochs,loader.batchSize,id,resume,loader);
+        this.ctx.lastReport = report;
+        return report;
+      }
       case 'gradflow_resume':
       case 'gradflow_train': {
         const resume = block.type === 'gradflow_resume';
@@ -764,6 +782,7 @@ export class WorkspaceRunner {
     batch: number,
     blockId: string,
     resume = false,
+    imageLoader?: ImageLoader,
   ): Generator<Promise<unknown>, Report, unknown> {
     const classes = model.classNames;
     const label = modelLabel(model, asArray(x)[0]);
@@ -782,6 +801,9 @@ export class WorkspaceRunner {
     if(resume && model.native && start>0)
       this.events.onInspect?.(model,{kind:'epoch',epoch:start,end,inputs:x,targets:y});
     const pending = trainModel(model, x, y, {
+      imageLoader,
+      onBatch: (index,total) => this.events.onProgress?.('image batch ' + index + '/' + total),
+      splitSeed: this.events.splitSeed,
       beforeEpochReport:this.events.onInspect ? (network,epoch) =>
         this.events.onInspect!(network,{kind:'epoch',epoch,end,inputs:x,targets:y}) : undefined,
       resume,
@@ -974,7 +996,7 @@ export class WorkspaceRunner {
       return value;
     }
     if (['gradflow_three_way','gradflow_mask_numeric','gradflow_mask_targets','gradflow_final_metric','gradflow_metric_history','gradflow_best_epoch'].includes(block.type)) {
-      const value = trainingValue(block, yield* this.collectInputs(block), this.ctx.lastReport);
+      const value = trainingValue(block, yield* this.collectInputs(block), this.ctx.lastReport, this.splitRandom);
       if (isSplit(value) && value.validation) this.emitChart({
         kind: 'bars', title: 'split · train, validation and test', blockId: block.id,
         bars: [
@@ -1278,7 +1300,7 @@ export class WorkspaceRunner {
       case 'gradflow_shuffle': {
         const ds = yield* input('DATASET');
         if (!isDataset(ds)) fail(`shuffle needs a dataset, got ${shortType(ds)}`, 'Use "dataset …" (blue).');
-        return shuffleDataset(ds as Dataset);
+        return shuffleDataset(ds as Dataset, this.splitRandom);
       }
       case 'gradflow_split': {
         const ds = yield* input('DATASET');
@@ -1287,7 +1309,7 @@ export class WorkspaceRunner {
         if (!(pct > 0 && pct < 100)) {
           fail(`Test percent must be between 1 and 99, got ${pct}`, 'Try 20%.');
         }
-        const { train, test } = splitDataset(ds as Dataset, pct / 100, Math.random, id);
+        const { train, test } = splitDataset(ds as Dataset, pct / 100, this.splitRandom, id);
         this.events.onVisual?.({
           kind: 'bars',
           title: `split · train vs test`,

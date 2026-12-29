@@ -1,0 +1,61 @@
+.image-lens-tabs,.image-lens-experiment {
+  display:flex;
+  align-items:center;
+  gap:5px;
+  flex-wrap:wrap;
+  color:var(--ink-soft);
+}
+.image-lens-tabs button {font-size:11.5px;}
+.image-inspector .lens-summary select {max-width:min(100%,225px);}
+.image-lens-grid {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));
+  align-items:start;
+  gap:12px;
+}
+.image-lens-picture {margin:0;min-width:0;position:relative;}
+.image-lens-picture figcaption {font-size:11.5px;font-weight:600;margin-bottom:6px;}
+.image-lens-picture>div {
+  position:relative;
+  border-radius:5px;
+  overflow:hidden;
+  outline:1px solid var(--rule);
+  margin:auto;
+}
+.image-lens-picture canvas,.image-lens-picture svg {
+  position:absolute;
+  inset:0;
+  display:block;
+  width:100%;
+  height:100%;
+  image-rendering:pixelated;
+  cursor:crosshair;
+}
+.image-lens-picture span {
+  position:absolute;
+  bottom:4px;
+  left:4px;
+  background:var(--paper-hi);
+  border-radius:3px;
+  padding:2px 6px;
+  font:500 10px var(--font-mono);
+  pointer-events:none;
+}
+.image-lens-heads {display:grid;grid-template-columns:repeat(auto-fit,minmax(78px,1fr));gap:5px;}
+.image-lens-heads .image-lens-picture svg {cursor:pointer;}
+.image-lens-experiment {padding-top:10px;border-top:1px solid var(--rule-soft);gap:10px;}
+.image-lens-experiment label {display:flex;align-items:center;gap:8px;min-width:0;}
+.image-lens-experiment .lens-slider {flex:1 1 152px;}
+.image-lens-prediction {display:grid;gap:5px;font-size:11px;align-self:center;}
+.image-lens-prediction>div {display:grid;align-items:center;grid-template-columns:minmax(12px,1fr) auto minmax(28px,2fr) auto;gap:5px;}
+.image-lens-prediction s,.image-lens-prediction strong {font:500 10px var(--font-mono);}
+.image-lens-prediction s {color:var(--ink-faint);}
+.image-lens-prediction strong {color:var(--accent);}
+.image-lens-prediction span {display:grid;gap:2px;}
+.image-lens-prediction i {background:var(--rule);height:5px;display:block;}
+.image-lens-prediction i+i {background:var(--accent);}
+@container lens (max-width:330px){
+  .image-lens-tabs button {flex-grow:1;}
+  .image-lens-prediction>div {grid-template-columns:minmax(12px,1fr) auto auto;}
+  .image-lens-prediction span {display:none;}
+}

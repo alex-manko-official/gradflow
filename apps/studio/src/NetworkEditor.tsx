@@ -1,3 +1,4 @@
+import { FormulaStudio } from './FormulaStudio';
 import { axisNames } from '@gradflow/core';
 import { AxisEditor, Budget, LinkedSizes, Replacement, SizeEditor } from './ArchitectureTools';
 import { useEffect, useMemo, useState } from 'react';
@@ -292,6 +293,16 @@ export default function NetworkEditor({state,timeline,put,plans,snapshots,busy,o
   const uses=inner?moduleCallCount(state,inner.name):0;
   return <section className={'network-editor'+(mobileTools?' tools-open':'')} aria-label="Network editor">
     {dialog}
+    {tool==='formula'&&<FormulaStudio initial={node&&opKey(node)==='formula_activation'?child(node.op,'FORMULA')??undefined:undefined}
+      close={()=>setTool('')} done={formula=>{
+        if(node&&opKey(node)==='formula_activation')modify({...node,op:setArg(node.op,'FORMULA',formula)});
+        else{
+          const created=makeNode('formula_activation',selected||plan.outputs.at(-1)||plan.nodes.at(-1)?.id);
+          created.op=setArg(created.op,'FORMULA',formula);
+          change(insertNode(plan,created,branch));choose(created.id);toggleBranch(false);
+        }
+        setTool('');
+      }}/>}
     {node&&tool==='axes'&&<AxisEditor plan={plan} node={node} shape={dims} close={()=>setTool('')}
       done={(p,id)=>{change(p);choose(id);setTool('')}}/>}
     {node&&tool==='replace'&&<Replacement items={sections} plan={plan} node={node} close={()=>setTool('')}
@@ -346,6 +357,7 @@ export default function NetworkEditor({state,timeline,put,plans,snapshots,busy,o
           {dims.map((d,i)=><span key={i}>{axes[i]??'Axis '+i} {d}</span>)}
         </div>}
         {!disabled&&<div className="net-row">
+          {opKey(node)==='formula_activation'&&<button onClick={()=>setTool('formula')}>Edit formula</button>}
           {!!dims.length&&<button onClick={()=>setTool('axes')}>Edit axes</button>}
           {!inputNode(node)&&<button onClick={()=>setTool('replace')}>Replace</button>}
         </div>}
@@ -413,6 +425,7 @@ export default function NetworkEditor({state,timeline,put,plans,snapshots,busy,o
           <p>{branch?'Start a path at the selected node.':'Add after selection or drop onto a node.'}</p>
           <input placeholder="Find a layer…" aria-label="Find a layer" type="search" value={search} onChange={e=>query(e.target.value)}/>
         </div>
+        {(!search||/activation|formula|custom|silu/i.test(search))&&<button className="net-new" onClick={()=>setTool('formula')}>+ Custom activation</button>}
         {plan.modules&&[...plan.modules.keys()].some(k=>!path.some(p=>p.name===k))&&<div className="net-group"><h4>Modules</h4>
           {[...plan.modules.keys()].filter(k=>!path.some(p=>p.name===k)).map(k=>libraryButton('module_call',k,k))}</div>}
         {plan.components.size>0 && <div className="net-group"><h4>Components</h4>

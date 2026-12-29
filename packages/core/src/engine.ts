@@ -403,6 +403,9 @@ export function installModelWeights(model: Model, weights: ModelWeight[], blockI
 }
 
 export interface TrainOptions {
+  imageLoader?: import('./imageLoader').ImageLoader;
+  onBatch?: (batch:number,total:number)=>void;
+  splitSeed?: number;
   /** Continue a fitted model, including its optimizer slots and epoch history. */
   resume?: boolean;
   epochs: number;
@@ -490,6 +493,14 @@ export async function trainModel(
   }
   const c = model.compile;
   const resume = opts.resume === true;
+  if (opts.imageLoader) {
+    if (model.training?.validation) throw new GradflowError('Set validation on the image loader instead of the model.', {blockId:id});
+    if (c.loss !== 'crossentropy' || (model.graph && (model.graph.inputs.length !== 1 || model.graph.outputs.length !== 1)))
+      throw new GradflowError('Train from images needs one image input and a single cross-entropy classifier.', {blockId:id});
+    if (resume && (model.classNames?.length !== opts.imageLoader.classes.length ||
+        model.classNames.some((name,i)=>name!==opts.imageLoader!.classes[i])))
+      throw new GradflowError('Restore the original class names and order in the image loader.', {blockId:id});
+  }
   const warm = resume && model.warmStart;
   if (resume) {
     if (!model.native || model.status !== 'trained' || (!warm && (!model.history || !model.trainedEpoch))) {
@@ -563,7 +574,7 @@ export async function trainModel(
       const n = x.shape[0];
       if (n < 2) throw new GradflowError('Validation needs at least two samples.', { blockId: id });
       const count = Math.min(n - 1, Math.max(1, Math.round(n * holdout)));
-      const order = validationOrder(model.training!, n, resume);
+      const order = validationOrder(model.training!, n, resume, opts.splitSeed);
       const subset = (from: number, to: number) => {
         const indices = own(tf.tensor1d(order.slice(from, to), 'int32'));
         return (t: tf.Tensor) => own(tf.gather(t, indices));

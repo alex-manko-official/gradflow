@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { imageDataset, loadImagePairs, matchImagePairs, MAX_TENSOR_VALUES,
   type ImageRequest, type PairRequest, type Tensor, type Value } from '@gradflow/core';
+import ImageLibrary from './ImageLibrary';
 import './imagePicker.css';
 
 interface Props {
@@ -392,8 +393,16 @@ function Collection({ request, accept }: { request: DatasetRequest; accept: Prop
   );
 }
 
+export function ImageBrowser({back}:{back:()=>void}) {
+  return <section className="image-picker">
+    <div className="image-actions"><h3>Image datasets</h3><button className="tool-btn" onClick={back}>Back to Files</button></div>
+    <ImageLibrary request={{kind:'loader',blockId:'images',width:32,height:32,batch:16,seed:42,validation:0,test:0,shuffle:true,cache:32}}
+      decode={decode} back={back}/>
+  </section>;
+}
+
 export default function ImagePicker({ request, accept, cancel }: Props) {
-  const title = request.kind === 'pairs' ? 'Images and masks' : request.kind === 'dataset' ? 'Label images'
+  const title = request.kind === 'loader' ? 'Image loader' : request.kind === 'pairs' ? 'Images and masks' : request.kind === 'dataset' ? 'Label images'
     : request.kind === 'camera' ? 'Take a photo' : 'Choose an image';
   return (
     <section className="image-picker" aria-label={title} key={request.blockId}>
@@ -401,7 +410,8 @@ export default function ImagePicker({ request, accept, cancel }: Props) {
         <h3>{title}</h3>
         {request.kind !== 'camera' && <button type="button" className="link-btn" onClick={cancel}>Cancel</button>}
       </div>
-      {request.kind === 'pairs' ? <PairCollection request={request} accept={accept} />
+      {request.kind === 'loader' ? <ImageLibrary request={request} decode={decode} accept={accept}/>
+        : request.kind === 'pairs' ? <PairCollection request={request} accept={accept} />
         : request.kind === 'dataset' ? <Collection request={request} accept={accept} />
         : request.kind === 'camera' ? <Camera accept={accept} cancel={cancel} /> : <Single accept={accept} />}
       <p className="image-privacy">Images are processed locally in this tab.</p>

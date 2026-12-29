@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { acceptsFile, extensions, formatNumber, isTable, parseDataFile } from '@gradflow/core';
 import { bytes, downloadFile, uploadFile, type FileLibrary, type PendingFile, type StudioFile } from './fileLibrary';
-import ImagePicker from './ImagePicker';
+import ImagePicker, { ImageBrowser } from './ImagePicker';
 import type { ImageRequest, Value } from '@gradflow/core';
 import './files.css';
 
@@ -110,6 +110,7 @@ function FileRow({ file, library, pending, addBlock }: FilePanelProps & { file: 
 
 export default function FilesPanel(props: FilePanelProps) {
   const { library, pending } = props;
+  const [images, browse] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const [error, setError] = useState('');
   const [dragging, setDragging] = useState(false);
@@ -136,6 +137,7 @@ export default function FilesPanel(props: FilePanelProps) {
   if (props.image) {
     return <ImagePicker key={props.image.request.blockId} {...props.image} />;
   }
+  if (images && !pending) return <ImageBrowser back={()=>browse(false)}/>;
   const expected = pending?.kind === 'auto' ? 'CSV, JSON or TXT' : pending ? extensions[pending.kind] : '';
   const groups = [
     { title: 'Results', items: files.filter(file => file.source === 'result') },
@@ -168,6 +170,7 @@ export default function FilesPanel(props: FilePanelProps) {
         <strong>{busy ? 'Reading…' : pending ? 'Choose file' : 'Add files'}</strong>
         <span>{pending ? expected : 'Drop CSV, JSON, TXT, models or weights here'}</span>
       </button>
+      {!pending && <button className="tool-btn loader-open" type="button" disabled={busy} onClick={()=>browse(true)}>Image datasets</button>}
       {error && <p className="file-error" role="alert">{error}</p>}
       {groups.map(({ title, items }) => items.length > 0 && (
         <section key={title}>

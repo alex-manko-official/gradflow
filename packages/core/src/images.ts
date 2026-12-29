@@ -1,12 +1,19 @@
 import digits from './data/digits.txt?raw';
 import type { AstBlock } from './interpreter';
-import { GradflowError, isDataset, isTensor, type Dataset, type Tensor, type Value } from './ir';
+import { GradflowError, isDataset, isTensor, isDictionary, toNumber, type Dataset, type Tensor, type Value } from './ir';
 import { checkedSize } from './tensor';
 import { dimension, imageOp, type ImageInput } from './imageOps';
 import { checkPairSize, pairedTensor, type PairRequest } from './imagePairs';
 export { loadImagePairs, matchImagePairs, type PairRequest, type PixelFrame } from './imagePairs';
 
+import { imageLoader, validateLoader, partitions, type LoaderRequest, type Partition } from './imageLoader';
+import { augmentImage, pairedAugment, type Augmentation } from './augmentation';
+import { seededRandom } from './datasets';
+export * from './imageLoader';
+export * from './augmentation';
+
 export type ImageRequest =
+  | LoaderRequest
   | PairRequest
   | { kind: 'image' | 'camera'; blockId: string }
   | { kind: 'dataset'; blockId: string; width: number; height: number };
@@ -16,12 +23,13 @@ export interface ImageHost {
 }
 
 const operations = new Set([
+  'loader', 'loader_batch', 'loader_field', 'loader_count', 'augment', 'augment_pairs',
   'load', 'camera', 'dataset', 'digits', 'resize', 'grayscale', 'to_tensor', 'from_tensor',
   'normalize', 'rotate', 'flip', 'crop', 'brightness', 'noise', 'pairs', 'pair_data',
 ]);
 
 export function isImageBlock(type: string): boolean {
-  return type.startsWith('gradflow_image_') && operations.has(type.slice('gradflow_image_'.length));
+  return type === 'gradflow_train_loader' || (type.startsWith('gradflow_image_') && operations.has(type.slice('gradflow_image_'.length)));
 }
 
 /** Balanced subset of the UCI Optical Digits training data. See data/DIGITS.md. */
@@ -78,7 +86,9 @@ async function requestImages(request: ImageRequest, host: ImageHost): Promise<Va
   const { blockId } = request;
   if (!host.onImages) throw new GradflowError('Open this program in Studio to choose images.', { blockId });
   const value = await host.onImages(request);
-  if (request.kind === 'pairs') {
+  if (request.kind === 'loader') {
+    imageLoader(value,blockId);
+  } else if (request.kind === 'pairs') {
     pairedTensor(value, 'images', blockId, request);
   } else if (request.kind === 'dataset') {
     if (!isDataset(value) || !value.sampleShape) throw new GradflowError('Choose a labeled set of images.', { blockId });
@@ -93,6 +103,36 @@ export function evalImageBlock(block: AstBlock, input: ImageInput, host: ImageHo
   const op = type.slice('gradflow_image_'.length);
   if (!isImageBlock(type)) throw new GradflowError('Unknown image operation.', { blockId: id });
   if (op === 'digits') return loadDigits();
+  const number = (key:string,fallback:number)=>toNumber(input(key,fallback), id, key.toLowerCase());
+  if (op === 'loader') {
+    const request:LoaderRequest = {kind:'loader',blockId:id,
+      width: dimension(input('WIDTH',32),'width',id),height:dimension(input('HEIGHT',32),'height',id),
+      batch:dimension(input('BATCH',16),'batch',id),seed:number('SEED',42),cache:number('CACHE',32),
+      validation:number('VALIDATION',0),test:number('TEST',0),shuffle:String(block.fields?.SHUFFLE??'TRUE').toUpperCase()==='TRUE'};
+    validateLoader(request);
+    return requestImages(request,host);
+  }
+  if(op==='loader_batch'||op==='loader_count'){
+    const loader=imageLoader(input('LOADER'),id);
+    const part=String(block.fields?.PART??'train') as Partition;
+    if(!partitions.includes(part))throw new GradflowError('Choose a loader split.',{blockId:id});
+    if(op==='loader_count')return loader.batches(part);
+    return loader.read(part,number('INDEX',0),number('EPOCH',0))
+      .then(({images,labels,distributions})=>new Map<string,Value>([['images',images],['labels',labels],['distributions',distributions]]));
+  }
+  if(op==='loader_field'){
+    const batch=input('DATA');
+    const key=String(block.fields?.KEY??'images');
+    const value=isDictionary(batch)&&batch.get(key);
+    if(!isTensor(value))throw new GradflowError('Connect a batch from the image loader.',{blockId:id});
+    return value;
+  }
+  if(op==='augment'||op==='augment_pairs'){
+    const step={kind:String(block.fields?.OP??(op==='augment'?'jitter':'flip')) as Augmentation,amount:number('AMOUNT',25)};
+    const seed=number('SEED',0);
+    const random=seed?seededRandom(seed):Math.random;
+    return op==='augment'?augmentImage(input('IMAGE'),step,id,random):pairedAugment(input('PAIRS'),step,id,random);
+  }
   if (op === 'pair_data') return pairedTensor(input('PAIRS'), block.fields?.MODE === 'masks' ? 'masks' : 'images', id);
   if (op === 'pairs') {
     const request: PairRequest = {
@@ -128,6 +168,20 @@ export function imagePython(block: AstBlock, expr: (b: AstBlock | null) => strin
   const x = arg('IMAGE');
   switch (block.type.slice('gradflow_image_'.length)) {
     case 'digits': return 'load_dataset("Digits")';
+    case 'loader': return 'choose_image_loader(width=' + arg('WIDTH','32') + ', height=' + arg('HEIGHT','32') +
+      ', batch_size=' + arg('BATCH','16') + ', seed=' + arg('SEED','42') + ', cache=' + arg('CACHE','32') +
+      ', validation=' + arg('VALIDATION','0') + '/100, test=' + arg('TEST','0') + '/100, shuffle=' +
+      (String(block.fields?.SHUFFLE).toUpperCase()==='FALSE'?'False':'True') + ')';
+    case 'loader_count': return 'len(' + arg('LOADER') + '[' + JSON.stringify(block.fields?.PART??'train') + '])';
+    case 'loader_batch': return arg('LOADER') + '.batch(' + JSON.stringify(block.fields?.PART??'train') +
+      ', index=' + arg('INDEX','0') + ', epoch=' + arg('EPOCH','0') + ')';
+    case 'loader_field': return arg('DATA') + '[' + JSON.stringify(block.fields?.KEY??'images') + ']';
+    case 'augment': case 'augment_pairs': {
+      const pairs = block.type.endsWith('_pairs');
+      return (pairs?'augment_pairs(':'augment(') + arg(pairs?'PAIRS':'IMAGE') + ', ' +
+        JSON.stringify(block.fields?.OP??(pairs?'flip':'jitter')) + ', amount=' + arg('AMOUNT','25') +
+        ', seed=' + arg('SEED','0') + ')';
+    }
     case 'load': return 'choose_image(mode="RGB")';
     case 'camera': return 'capture_frame()';
     case 'pairs': return `choose_image_pairs(width=${arg('WIDTH', '32')}, height=${arg('HEIGHT', '32')}, ` +

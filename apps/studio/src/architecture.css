@@ -27,3 +27,11 @@
 .net-estimate dl div {padding:4px 0;border-bottom:1px solid var(--rule-soft);}
 .net-estimate [role=alert] {color:var(--red);}
 .net-row {flex-wrap:wrap;}
+
+.formula-tree {max-height:160px;overflow:auto;background:var(--paper);padding:8px;border:1px solid var(--rule);border-radius:8px;}
+.formula-tree button {display:block;margin:4px 0;}
+.formula-tree button[aria-pressed=true] {border-color:var(--accent);color:var(--accent);}
+.formula-plot {background:var(--paper);padding:10px;font:12px/1.6 var(--font-mono);}
+.formula-plot input {width:100%;accent-color:var(--accent);}
+.formula-plot small {color:var(--ink-soft);}
+.arch-dialog [role=alert] {color:var(--red);}
