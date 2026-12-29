@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Brand from './Brand';
+import ExamplesPage, { useExamplesPage } from './ExamplesPage';
 import * as Blockly from 'blockly';
 import * as tf from '@tensorflow/tfjs';
 import {
@@ -28,7 +30,6 @@ import type { ImagePrompt } from './FilesPanel';
 import FilesDrawer from './FilesDrawer';
 import { useFileLibrary, type PendingFile, type StudioFile } from './fileLibrary';
 import { paletteBlock, spawnBlock } from './spawn';
-import { COLORS } from './theme';
 
 const STORAGE_KEY = 'gradflow:project:v1';
 
@@ -106,9 +107,7 @@ export default function App() {
   const [progress, setProgress] = useState('');
   const [projectName, setProjectName] = useState('Untitled');
   const [exampleId, setExampleId] = useState<string>('xor');
-  const [menuOpen, setMenuOpen] = useState<'examples' | null>(null);
-  const [exampleQuery, setExampleQuery] = useState('');
-  const examplesButton = useRef<HTMLButtonElement>(null);
+  const gallery = useExamplesPage();
   const [toast, setToast] = useState<string | null>(null);
   const [backendReady, setBackendReady] = useState(false);
   const [mobilePanel, setMobilePanel] = useState(false);
@@ -461,7 +460,7 @@ export default function App() {
     (id: string, announce = true) => {
       const ex = EXAMPLES.find((e) => e.id === id) ?? EXAMPLES[0];
       const h = handleRef.current;
-      if (!h || !loadExampleFiles(ex.id)) return;
+      if (!h || !loadExampleFiles(ex.id)) return false;
       stopProgram(true);
       const state = ex.workspace();
       h.load(state);
@@ -478,6 +477,7 @@ export default function App() {
         /* quota */
       }
       if (announce) showToast(`Loaded “${ex.name}”`);
+      return true;
     },
     [loadExampleFiles, refreshPython, showToast, stopProgram],
   );
@@ -595,7 +595,7 @@ export default function App() {
   /* ----------------------------- keyboard ------------------------------ */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (filesOpen || e.isComposing || e.defaultPrevented || networkDirty) return;
+      if (gallery.visible || filesOpen || e.isComposing || e.defaultPrevented || networkDirty) return;
       const target = e.target as HTMLElement;
       if (target.closest('input, textarea, [contenteditable]') && target.id !== 'terminal-answer') return;
       if (e.ctrlKey && e.key === 'Enter') {
@@ -608,7 +608,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [filesOpen, networkDirty, runProgram, stopProgram]);
+  }, [gallery.visible, filesOpen, networkDirty, runProgram, stopProgram]);
 
   const openNetwork=useCallback(()=>{
     ws?.getToolbox()?.clearSelection();
@@ -633,28 +633,11 @@ export default function App() {
   };
   /* ----------------------------- renders ------------------------------- */
   const currentExample = useMemo(() => EXAMPLES.find((e) => e.id === exampleId), [exampleId]);
-  const examples = useMemo(() => {
-    const words = exampleQuery.toLowerCase().split(/[\s/_-]+/).filter(Boolean);
-    return EXAMPLES.filter(({ name, blurb }) => {
-      const text = (name + ' ' + blurb).toLowerCase();
-      return words.every(word => text.includes(word));
-    });
-  }, [exampleQuery]);
 
-  return (
-    <div className="app">
+  return <>
+    <div ref={gallery.studio} className={gallery.visible ? 'app browsing-examples' : 'app'}>
       <header className="topbar">
-        <div className="brand">
-          <svg className="brand-mark" viewBox="0 0 32 32" width="26" height="26" aria-hidden>
-            <rect x="3" y="4" width="26" height="7" rx="3" fill={COLORS.events} />
-            <rect x="3" y="13" width="18" height="6" rx="3" fill={COLORS.model} transform="translate(4)" />
-            <rect x="3" y="22" width="26" height="5" rx="2.5" fill={COLORS.training} />
-          </svg>
-          <div className="brand-text">
-            <span className="brand-name">Gradflow</span>
-            <span className="brand-tag">visual machine learning</span>
-          </div>
-        </div>
+        <Brand />
 
         <div className="project-field">
           <input
@@ -676,64 +659,13 @@ export default function App() {
             </svg>
             Files
           </button>
-          <div className="menu-wrap" onKeyDown={e => {
-            if (e.key === 'Escape' && menuOpen) {
-              e.preventDefault();
-              e.stopPropagation();
-              setMenuOpen(null);
-              examplesButton.current?.focus();
-            }
-          }}>
-            <button
-              ref={examplesButton}
-              type="button"
-              className="ghost-btn"
-              aria-haspopup="menu"
-              disabled={networkDirty}
-              aria-expanded={menuOpen === 'examples'}
-              onClick={() => {
-                setExampleQuery('');
-                setMenuOpen((m) => (m === 'examples' ? null : 'examples'));
-              }}
-            >
-              Examples <span className="caret">▾</span>
-            </button>
-            {menuOpen === 'examples' && (
-              <>
-                <div className="menu-backdrop" onClick={() => setMenuOpen(null)} />
-                <div className="menu">
-                  <input className="example-search" type="search" aria-label="Search examples"
-                    placeholder="Search examples…" value={exampleQuery}
-                    autoFocus={window.matchMedia('(pointer: fine)').matches}
-                    onChange={e => setExampleQuery(e.target.value)}
-                    onKeyDown={e => {
-                      if (e.key === 'ArrowDown') {
-                        e.preventDefault();
-                        e.currentTarget.parentElement?.querySelector<HTMLButtonElement>('.menu-item')?.focus();
-                      }
-                    }} />
-                  {!examples.length && <p className="palette-empty">No examples match “{exampleQuery}”.</p>}
-                  <div className="example-scroll" role="menu" aria-label="Examples">
-                  {examples.map((ex) => (
-                    <button
-                      key={ex.id}
-                      type="button"
-                      role="menuitem"
-                      className={`menu-item${ex.id === exampleId ? ' is-current' : ''}`}
-                      onClick={() => {
-                        setMenuOpen(null);
-                        loadExample(ex.id);
-                      }}
-                    >
-                      <span className="menu-item-name">{ex.name}</span>
-                      <span className="menu-item-blurb">{ex.blurb}</span>
-                    </button>
-                  ))}
-                  </div>
-                </div>
-              </>
-            )}
-          </div>
+          <button type="button" ref={gallery.trigger} className="ghost-btn examples-link"
+            disabled={networkDirty} onClick={() => { setToast(null); gallery.open(); }}>
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden>
+              {[1,9].flatMap(x=>[1,9].map(y=><rect key={x+'-'+y} x={x} y={y} width="5.6" height="5.6" rx="1"/>))}
+            </svg>
+            Examples
+          </button>
           <button type="button" className="ghost-btn" onClick={exportProject} disabled={archiving||networkDirty}
             title={archiving ? 'Preparing snapshots…' : `Download the program and all ${files.length} files in one .gradflow.json`}>
             Export
@@ -914,11 +846,17 @@ export default function App() {
           else setFilesOpen(false);
         }} />}
 
-      {toast && (
-        <div className="toast" role="status">
-          {toast}
-        </div>
-      )}
     </div>
-  );
+    {gallery.visible && (
+      <ExamplesPage
+        current={exampleId}
+        dirty={networkDirty}
+        back={gallery.close}
+        choose={(id) => {
+          if (!networkDirty && loadExample(id)) gallery.close();
+        }}
+      />
+    )}
+    {toast && <div className="toast" role="status">{toast}</div>}
+  </>;
 }

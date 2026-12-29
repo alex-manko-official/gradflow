@@ -17,7 +17,9 @@ Open [the studio](http://localhost:5173). Vite requires port 5173 to be free.
 
 ### Choose an example
 
-Open **Examples**, search by name or description, choose a program and press **Run**. Use **Step** to follow a value through the blocks.
+Open the [Examples gallery](http://localhost:5173/#examples) from the Studio toolbar. Search by name or description, filter by topic or sort by name or block count. The previews illustrate each program without running it. Press **Esc** or choose **Back to Studio** to return to your workspace unchanged.
+
+Select a card to load its program, then press **Run**. Use **Step** to follow a value through the blocks.
 
 | Example | What to try |
 | --- | --- |
