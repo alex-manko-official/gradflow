@@ -21,6 +21,8 @@ The workspace switches between **Blocks** and **Network**. In Blocks, a hat star
 
 ### Visual language
 
+The Epsilon mark combines the Greek letter ε with a single neuron. Use `eidovel-mark.svg` beside the live wordmark in Studio, Examples and Experiments. On phones the mark can stand alone. The tab icon in `favicon.svg` uses wider gaps and a larger dot for legibility at 16 px.
+
 The workspace is the first screen. Keep project actions under the project name, execution controls at the right and editing tools beside the view they affect. Let the canvas expand when the user collapses either panel. At phone widths the library and inspector open over the canvas. A program waiting for input brings the terminal into view.
 
 Use white for working surfaces, cool gray (`#F6F8FC`) for the canvas, dark ink (`#141C2C`) for text and blue (`#2455DC`) for primary actions, focus and selection. Use space and fine rules to group controls. Reserve elevation for floating menus and dialogs. IBM Plex Sans and IBM Plex Mono are bundled locally. The standard sizes are 13 px for secondary labels, 14 px for controls and body copy, and 18 px for headings. Keep keyboard focus visible, give icon buttons accessible names and respect reduced motion.

@@ -1,4 +1,4 @@
-# Eidovel
+# <img src="apps/studio/public/eidovel-mark.svg" alt="" width="32" height="32" align="middle"> Eidovel
 
 Build, train and inspect neural networks in your browser without writing code. Connect blocks in **Studio**, open **Network** to see how tensors change shape across layers, then follow a prediction back to the weights and activations that produced it.
 
