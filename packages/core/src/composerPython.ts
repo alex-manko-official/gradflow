@@ -14,6 +14,7 @@ export function composerPython(block: AstBlock, expr: Expr): string | undefined 
     case 'auto_shape': return 'sample_shape_of(' + arg('DATA') + ')';
     case 'auto_size': return 'infer_size(' + arg('DATA') + ', ' + JSON.stringify(block.fields?.MODE ?? 'output') + ')';
     case 'graph_input': return 'Input(sample_shape(' + arg('SHAPE') + '))';
+    case 'mask_numeric': return 'masked_targets(' + arg('TARGETS') + ', keep=' + arg('MASK') + '.bool())';
     case 'mask_targets': return arg('TARGETS') + '.masked_fill(~' + arg('MASK') + '.bool(), -1)';
     case 'graph_apply': return arg('LAYER') + '(' + arg('SOURCE') + ')';
     case 'graph_pair': return '[' + arg('A') + ', ' + arg('B') + ']';
@@ -44,6 +45,16 @@ export function optionPython(block: AstBlock, expr: Expr, options: string) {
   const mode = monitor.includes('acc') ? '"max"' : '"min"';
   const scheduler = options + '["scheduler"] = optim.lr_scheduler.';
   switch (block.type) {
+    case 'gradflow_fit_smoothing': return options + '["label_smoothing"] = ' + arg('AMOUNT');
+    case 'gradflow_fit_decay': return options + '["weight_decay"] = ' + arg('DECAY');
+    case 'gradflow_fit_group_decay': return options + '.setdefault("layer_decay", {}).update(dict.fromkeys(range(' +
+      arg('FIRST') + ' - 1, ' + arg('LAST') + '), ' + arg('DECAY') + '))';
+    case 'gradflow_fit_warmup': return options + '["warmup"] = Warmup(mode=' + JSON.stringify(block.fields?.MODE ?? 'linear') +
+      ', epochs=' + arg('EPOCHS') + ')';
+    case 'gradflow_fit_onecycle': return options + '["scheduler"] = OneCycle(peak_lr=base_lr, epochs=' + arg('PERIOD') +
+      ', peak_fraction=' + arg('PERCENT') + ' / 100)';
+    case 'gradflow_fit_stage': return options + '.setdefault("stages", []).append(LRStage(' + JSON.stringify(block.fields?.MODE ?? 'cosine') +
+      ', epochs=' + arg('EPOCHS') + ', factor=' + arg('FACTOR') + '))';
     case 'gradflow_fit_weight': return options + '.setdefault("loss_weights", {})[' + arg('INDEX') + ' - 1] = ' + arg('WEIGHT');
     case 'gradflow_fit_gradient': return options + '.update(clip_norm=' + arg('CLIP') + ', accumulation_steps=' + arg('ACCUMULATE') + ')';
     case 'gradflow_fit_group': return options + '.setdefault("layer_rates", {}).update(dict.fromkeys(range(' +

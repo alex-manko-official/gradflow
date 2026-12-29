@@ -17,7 +17,16 @@ export const MAX_HISTORY_EPOCHS = 100_000;
 export const monitors = ['val_loss', 'val_acc', 'loss', 'acc'] as const;
 type Monitor = typeof monitors[number];
 export type Schedule = { kind: 'step' | 'exponential' | 'plateau' | 'cosine'; factor: number; period: number; minimum: number; monitor: Monitor };
+export type Ramp = 'linear' | 'cosine';
+export type Stage = {mode: Ramp | 'constant' | 'exponential'; epochs: number; factor: number};
 export interface TrainingPlan {
+  labelSmoothing?: number;
+  weightDecay?: number;
+  /** null entries inherit the global decay, including the default for AdamW. */
+  layerDecay?: (number | null)[];
+  warmup?: { mode: Ramp; epochs: number };
+  onecycle?: { period: number; percent: number };
+  stages?: Stage[];
   clipNorm?: number;
   accumulate?: number;
   layerRates?: number[];
@@ -72,18 +81,53 @@ export function configureTraining(block: AstBlock, input: Input) {
     if (!Number.isSafeInteger(steps) || steps < 1) fail('Accumulate a positive whole number of batches.');
     plan.clipNorm = nonNegative('CLIP', 1);
     plan.accumulate = steps;
-  } else if (type === 'gradflow_fit_group') {
+  } else if (type === 'gradflow_fit_smoothing') {
+    const amount = nonNegative('AMOUNT', 0.05);
+    if (amount >= 1) fail('Label smoothing needs a fraction from 0 to less than 1.');
+    if (model.compile && !(model.compile.headLosses ?? [model.compile.loss]).some(v => v === 'bce' || v === 'crossentropy'))
+      fail('Use label smoothing with cross-entropy or binary classification.');
+    plan.labelSmoothing = amount;
+  } else if (type === 'gradflow_fit_decay') {
+    plan.weightDecay = nonNegative('DECAY', 0.01);
+  } else if (type === 'gradflow_fit_warmup') {
+    const mode = String(fields?.MODE ?? 'linear');
+    if (mode !== 'linear' && mode !== 'cosine') return fail('Choose linear or cosine warmup.');
+    disallowCycle(plan, id);
+    plan.warmup = {mode, epochs: count('EPOCHS', 3)};
+  } else if (type === 'gradflow_fit_onecycle') {
+    const period = count('PERIOD', 20), percent = num('PERCENT', 30);
+    if (period < 3 || !(percent > 0 && percent < 100)) fail('OneCycle needs at least 3 epochs and a peak strictly between 0 and 100 percent.');
+    if (plan.warmup || plan.stages) fail('OneCycle already includes warmup and decay. Clear other stages first.');
+    delete plan.schedule;
+    plan.onecycle = {period, percent};
+  } else if (type === 'gradflow_fit_stage') {
+    disallowCycle(plan, id);
+    const mode = String(fields?.MODE ?? 'cosine');
+    if (!['linear','cosine','constant','exponential'].includes(mode)) fail('Choose a supported schedule stage.');
+    const factor = nonNegative('FACTOR', 0.1);
+    if ((plan.stages?.length ?? 0) >= 64) fail('Use up to 64 learning rate stages.');
+    if (mode === 'exponential' && (!factor || plan.stages?.at(-1)?.factor === 0)) fail('Exponential stages need positive starting and ending rates.');
+    const stages = plan.stages ??= [];
+    stages.push({mode: mode as Stage['mode'], epochs: count('EPOCHS', 5), factor});
+    delete plan.schedule;
+  } else if (type === 'gradflow_fit_group' || type === 'gradflow_fit_group_decay') {
     const first = num('FIRST', 1), last = num('LAST', 1);
     const count = model.layers.length;
     if (!Number.isInteger(first) || !Number.isInteger(last) || first < 1 || first > last || last > count) {
       fail('Choose a range from layer 1 to ' + count + ' in order.');
     }
-    const scale = nonNegative('SCALE', 0.1);
-    const rates = plan.layerRates?.slice() ?? Array<number>(count).fill(1);
     const links = weightLinks(model);
     const selected = new Set<number>();
     for (let i = first - 1; i < last; i++) selected.add(links?.[i] ?? i);
-    plan.layerRates = rates.map((old, i) => selected.has(links?.[i] ?? i) ? scale : old);
+    if (type === 'gradflow_fit_group_decay') {
+      const decay = nonNegative('DECAY', 0);
+      const groups = plan.layerDecay ?? Array<number | null>(count).fill(null);
+      plan.layerDecay = groups.map((v, i) => selected.has(links?.[i] ?? i) ? decay : v);
+    } else {
+      const scale = nonNegative('SCALE', 0.1);
+      const rates = plan.layerRates ?? Array<number>(count).fill(1);
+      plan.layerRates = rates.map((v, i) => selected.has(links?.[i] ?? i) ? scale : v);
+    }
   } else if (type === 'gradflow_fit_validation') {
     const percent = num('PERCENT', 20);
     if (percent <= 0 || percent >= 100) fail('Choose a validation percentage between 0 and 100.');
@@ -110,7 +154,52 @@ export function configureTraining(block: AstBlock, input: Input) {
     const factor = num('FACTOR', 0.5), minimum = num('MINIMUM', 0);
     if (factor <= 0 || factor > 1 || minimum < 0) fail('Use a factor above 0 and at most 1, and a non-negative minimum rate.');
     plan.schedule = { kind, factor, minimum, period: count('PERIOD', 5), monitor };
+    delete plan.onecycle;
+    delete plan.stages;
   }
+}
+
+function disallowCycle(plan: TrainingPlan, id: string) {
+  if (plan.onecycle) throw new GradflowError('OneCycle is already a complete schedule. Clear it before adding stages.', {blockId:id});
+}
+
+/** Epochs are zero-based, including on Resume. The compile rate is the peak for
+ * OneCycle and the reference for stage factors. No schedule depends on fit length. */
+export function scheduledRate(plan: TrainingPlan, initial: number, epoch: number, plateauRate = initial) {
+  const {warmup, onecycle, stages, schedule} = plan;
+  const cosine = (t: number) => (1 - Math.cos(Math.PI * t)) / 2;
+  if (onecycle) {
+    const last = onecycle.period - 1;
+    const peak = Math.max(1, Math.min(last - 1, Math.round(onecycle.percent * last / 100)));
+    if (epoch <= peak) return initial * (1 + 24 * cosine(epoch / peak)) / 25;
+    const t = Math.min(1, (epoch - peak) / (last - peak));
+    return initial * (1 - (1 - 1 / 250000) * cosine(t));
+  }
+  if (warmup && epoch < warmup.epochs) {
+    const t = (epoch + 1) / warmup.epochs;
+    return initial * (warmup.mode === 'cosine' ? cosine(t) : t);
+  }
+  let i = epoch - (warmup?.epochs ?? 0);
+  if (stages) {
+    let from = 1;
+    for (const stage of stages) {
+      const {mode, epochs, factor} = stage;
+      if (i < epochs) {
+        const t = (i + 1) / epochs;
+        if (mode === 'constant') return initial * factor;
+        if (mode === 'exponential') return initial * from ** (1 - t) * factor ** t;
+        return initial * (from + (factor - from) * (mode === 'cosine' ? cosine(t) : t));
+      }
+      from = factor;
+      i -= epochs;
+    }
+    return initial * from;
+  }
+  if (!schedule) return initial;
+  const {kind, factor, period, minimum} = schedule;
+  if (kind === 'plateau') return Math.max(minimum, plateauRate);
+  if (kind === 'cosine') return minimum + (initial - minimum) * (1 - cosine(Math.min(i / period, 1)));
+  return Math.max(minimum, initial * factor ** (kind === 'step' ? Math.floor(i / period) : i));
 }
 
 /** Keep test rows completely separate from validation and fitting. */
@@ -141,6 +230,21 @@ export function splitThree(ds: Dataset, validation: number, test: number, id?: s
 
 export function trainingValue(block: AstBlock, input: Input, last?: Report): Value {
   const { id, type } = block;
+  if (type === 'gradflow_mask_numeric') {
+    const targets = input('TARGETS'), mask = input('MASK');
+    if (!isTensor(targets) || !isTensor(mask) || !mask.shape.length || !mask.data.length ||
+      mask.shape.some((size, i) => size !== targets.shape[i])) {
+      throw new GradflowError('Use a numeric target mask with the same leading axes, e.g. [batch, patches] for [batch, patches, pixels].', { blockId: id });
+    }
+    if (!mask.data.every(n => n === 0 || n === 1)) {
+      throw new GradflowError('Use 1 to count the error and 0 to ignore it.', { blockId: id });
+    }
+    const lossMask = new Uint8Array(targets.data.length);
+    const stride = lossMask.length / mask.data.length;
+    for (let i = 0; i < mask.data.length; i++) lossMask.fill(mask.data[i], i * stride, (i + 1) * stride);
+    if (targets.lossMask) lossMask.forEach((v, i) => { lossMask[i] = v * targets.lossMask![i]; });
+    return { ...targets, lossMask };
+  }
   if (type === 'gradflow_mask_targets') {
     const targets = input('TARGETS'), mask = input('MASK');
     if (!isTensor(targets) || !isTensor(mask) || targets.shape.join() !== mask.shape.join()) {
@@ -202,7 +306,8 @@ export async function fitNetwork(
   model: Model, seq: LayersModel, xs: tf.Tensor[], ys: tf.Tensor[], opts: TrainOptions,
   validation?: [tf.Tensor[], tf.Tensor[]],
 ): Promise<Report> {
-  const { stopping, schedule, checkpoint } = model.training ?? {};
+  const plan = model.training ?? {};
+  const { stopping, schedule, checkpoint } = plan;
   const epochs = Math.trunc(opts.epochs), batchSize = Math.min(Math.trunc(opts.batchSize), xs[0].shape[0]!);
   const prior = opts.resume ? model.history : undefined;
   const start = opts.resume ? model.trainedEpoch ?? 0 : 0;
@@ -214,7 +319,7 @@ export async function fitNetwork(
     while (validationLosses.length < start) { validationLosses.push(NaN); validationAccs.push(NaN); }
   }
   const initial = model.compile!.lr;
-  const controlled = controlledFit(model, ys, validation?.[1]);
+  const controlled = controlledFit(model, seq, ys, validation?.[1]);
   const notify = async (epoch: number, info: EpochInfo) => {
     if (!opts.beforeEpochReport) return;
     const previous = model.status;
@@ -222,7 +327,7 @@ export async function fitNetwork(
     try { await opts.beforeEpochReport(model, epoch, info); }
     finally { model.status = previous; }
   };
-  let rate = initial, stalled = 0, plateau = 0, bestEpoch = 0, earlyStopped = false;
+  let plateauRate = initial, stalled = 0, plateau = 0, bestEpoch = 0, earlyStopped = false;
   let best: number | undefined, patienceBest: number | undefined, saved: number | undefined, plateauBest: number | undefined;
   let bestWeights: tf.Tensor[] = [];
   let bestOptimizer: OptimizerState | undefined;
@@ -241,18 +346,18 @@ export async function fitNetwork(
   const adjustPlateau = (measure: number) => {
     if (schedule?.kind !== 'plateau' || !Number.isFinite(measure)) return;
     if (improved(measure, plateauBest, schedule.monitor)) { plateauBest = measure; plateau = 0; }
-    else if (++plateau >= schedule.period) { rate = Math.max(schedule.minimum, rate * schedule.factor); plateau = 0; }
+    else if (++plateau >= schedule.period) { plateauRate = Math.max(schedule.minimum, plateauRate * schedule.factor); plateau = 0; }
   };
   // Replay schedule decisions using the portion of history that produced these weights.
   for (let i = 0; i < start; i++) {
     const metrics = { loss: losses[i], acc: accs[i], val_loss: validationLosses[i], val_acc: validationAccs[i] };
     const score = metrics[monitored];
     if (Number.isFinite(score) && improved(score, best, monitored)) { best = score; bestEpoch = i + 1; }
-    if (schedule?.kind === 'plateau') adjustPlateau(metrics[schedule.monitor]);
+    if (schedule?.kind === 'plateau' && i >= (plan.warmup?.epochs ?? 0)) adjustPlateau(metrics[schedule.monitor]);
   }
   try {
     validateFrozen(model);
-    if (!opts.resume) await notify(0, { valLoss: NaN, valAcc: NaN, rate: initial });
+    if (!opts.resume) await notify(0, { valLoss: NaN, valAcc: NaN, rate: scheduledRate(plan, initial, 0) });
     if (start && stopping?.restore) {
       // Earlier best weights are only available if that is the epoch we restored.
       bestEpoch = start;
@@ -264,14 +369,9 @@ export async function fitNetwork(
     }
     for (let i = start; i < start + epochs; i++) {
       if (opts.shouldContinue && !(await opts.shouldContinue())) break;
-      if (schedule) {
-        const { kind, factor, period, minimum } = schedule;
-        if (kind === 'step') rate = initial * factor ** Math.floor(i / period);
-        if (kind === 'exponential') rate = initial * factor ** i;
-        if (kind === 'cosine') rate = minimum + (initial - minimum) * (1 + Math.cos(Math.PI * Math.min(i / period, 1))) / 2;
-        rate = Math.max(minimum, rate);
-      }
-      if (i > 0 && (schedule || i === start)) setRate(seq.optimizer, rate);
+      const rate = scheduledRate(plan, initial, i, plateauRate);
+      if (!Number.isFinite(Math.fround(rate))) fail('The scheduled learning rate is too large.');
+      if (schedule || plan.stages || plan.warmup || plan.onecycle || i === start) setRate(seq.optimizer, rate);
       const guard = freezeScope(model, seq);
       let loss: number, acc: number, valLoss = NaN, valAcc = NaN;
       try {
@@ -320,7 +420,7 @@ export async function fitNetwork(
         try { await opts.onCheckpoint!(checkpoint.name, i + 1); }
         finally { model.status = 'compiled'; }
       }
-      if (schedule?.kind === 'plateau') adjustPlateau(metrics[schedule.monitor]);
+      if (schedule?.kind === 'plateau' && i >= (plan.warmup?.epochs ?? 0)) adjustPlateau(metrics[schedule.monitor]);
       const info = { valLoss, valAcc, rate: learningRates[i] };
       await notify(i + 1, info);
       opts.onEpoch?.(i + 1, loss, acc, info);

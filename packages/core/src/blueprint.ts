@@ -1,6 +1,7 @@
 /** A reversible, non-executing view of network declarations in Blockly JSON.
  * Keep whole layer expressions (including user expressions) on the nodes.
  * Control flow is never evaluated or flattened by the editor. */
+import { calculateSize } from './dimensions';
 import { pickBlock, type AstBlock as Block, type WorkspaceState } from './interpreter';
 import { type SampleInfo, autoSize } from './auto';
 import type { Value } from './ir';
@@ -77,6 +78,13 @@ function list(b?: Block | null): (Block | null)[] {
 export function literal(b: Block | null, plan: NetworkPlan, depth = 0): Value | undefined {
   if (!b || depth > 12) return;
   if (get(b)) return plan.literals.get(get(b));
+  if (b.type==='gradflow_dimension'){
+    const mode=String(b.fields?.MODE??'value');
+    const left=literal(child(b,'A'),plan,depth+1);
+    const right=mode==='value'||mode==='round'?1:literal(child(b,'B'),plan,depth+1);
+    if(typeof left==='number'&&typeof right==='number')return calculateSize(mode,left,right,b.id);
+    return;
+  }
   if (b.type === 'gradflow_module_setting') {
     const k=String(b.fields?.KEY??'').trim();
     return plan.settings?.get(k)??(child(b,'DEFAULT')?literal(child(b,'DEFAULT'),plan,depth+1):1);

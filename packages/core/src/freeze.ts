@@ -93,13 +93,15 @@ function disabledLayers(model: Model, net: LayersModel) {
 
 /** One scope per fit epoch or manual operation. No masks or snapshots are kept on the GPU between calls. */
 export function freezeScope(model: Model, net: LayersModel) {
-  const { clipNorm, layerRates } = model.training ?? {};
+  const { clipNorm, layerRates, layerDecay, weightDecay } = model.training ?? {};
+  const globalDecay = weightDecay ?? (model.compile?.optimizer === 'adamw' ? 0.01 : 0);
   const disabled = disabledLayers(model, net);
-  if (!model.frozen && !layerRates && !clipNorm && !disabled) return;
+  if (!model.frozen && !layerRates && !clipNorm && !disabled && !layerDecay && !globalDecay) return;
   const slots = weightSlots(net);
   checkMask(model.frozen, slots);
   const locked = new Map<string, Lock>();
   const rates = new Map<string, { variable: Slots[number]['variable']; scale: number }>();
+  const decays = new Map<string, { variable: Slots[number]['variable']; decay: number; explicit: boolean }>();
   const dispose = () => {
     for (const { original, mask } of locked.values()) { original.dispose(); mask.dispose(); }
     locked.clear();
@@ -109,7 +111,11 @@ export function freezeScope(model: Model, net: LayersModel) {
       const indices = model.frozen?.[key];
       const scale = disabled?.[layer] ? 0 : layerRates?.[layer] ?? 1;
       const tensor = variable.read() as tf.Variable;
-      if (scale > 0 && scale !== 1 && variable.trainable) rates.set(tensor.name, { variable, scale });
+      if (scale > 0 && variable.trainable) {
+        if (scale !== 1) rates.set(tensor.name, { variable, scale });
+        const decay = layerDecay?.[layer] ?? globalDecay;
+        if (decay) decays.set(tensor.name, { variable, decay, explicit: layerDecay?.[layer] != null || weightDecay !== undefined });
+      }
       if (scale && !indices?.length) continue;
       const bits = new Uint8Array(tensor.size);
       if (!scale) bits.fill(1);
@@ -132,7 +138,10 @@ export function freezeScope(model: Model, net: LayersModel) {
     const factor = tf.div(clipNorm, tf.maximum(clipNorm, norm));
     return grads.map(g => tf.mul(g, factor));
   }
-  function scaleUpdate(name: string, before: tf.Tensor, after: tf.Tensor) {
+  function scaleUpdate(name: string, before: tf.Tensor, after: tf.Tensor, customRate?: number) {
+    // Formula updates own their optimizer. Apply explicit decay settings only.
+    const slot = decays.get(name);
+    if (customRate !== undefined && slot?.explicit) after = tf.sub(after, tf.mul(before, customRate * slot.decay));
     const scale = rates.get(name)?.scale;
     return scale === undefined ? after : tf.add(before, tf.mul(tf.sub(after, before), scale));
   }
@@ -158,6 +167,11 @@ export function freezeScope(model: Model, net: LayersModel) {
       // resulting parameter deltas instead, including decoupled weight decay.
       const previous = [...rates.entries()].map(([name, { variable }]) => ({ name, variable, before: variable.read().clone() }));
       try {
+        const lr = (this as tf.Optimizer & {learningRate?: number}).learningRate ?? model.compile!.lr;
+        for (const { name } of list) {
+          const slot = decays.get(name);
+          if (slot) slot.variable.write(tf.mul(slot.variable.read(), 1 - lr * slot.decay));
+        }
         apply.call(this, list.map(({ name }, i) => ({ name, tensor: values[i] })));
         for (const { variable, before, name } of previous) {
           variable.write(scaleUpdate(name, before, variable.read()));

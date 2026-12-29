@@ -180,6 +180,7 @@ export function sliceRows(t: Tensor, start: number, end: number, blockId?: strin
   const sliced = createTensor(out, [b - a, ...t.shape.slice(1)], t.dtype);
   return {
     ...sliced,
+    ...(t.lossMask && { lossMask: t.lossMask.slice(a * cols, b * cols) }),
     ...(t.featureNames ? { featureNames: t.featureNames } : {}),
     ...(t.classNames ? { classNames: t.classNames } : {}),
   };
@@ -199,12 +200,15 @@ export function concatRows(tensors: Tensor[], blockId?: string): Tensor {
   const totalRows = tensors.reduce((a, t) => a + numRows(t), 0);
   const cols = numCols(tensors[0]);
   const data = new Float32Array(checkedSize([totalRows, cols], blockId));
+  const lossMask = tensors.some(t => !!t.lossMask) ? new Uint8Array(data.length).fill(1) : undefined;
   let offset = 0;
   for (const t of tensors) {
     data.set(t.data, offset);
+    if (t.lossMask) lossMask!.set(t.lossMask, offset);
     offset += t.data.length;
   }
-  return createTensor(data, [totalRows, ...shape.slice(1)]);
+  const joined = createTensor(data, [totalRows, ...shape.slice(1)]);
+  return lossMask ? { ...joined, lossMask } : joined;
 }
 
 export function transpose2D(t: Tensor, blockId?: string): Tensor {

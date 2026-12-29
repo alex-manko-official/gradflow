@@ -689,6 +689,14 @@ class PyEmitter {
         return field('BOOL') === 'TRUE' ? 'True' : 'False';
       case 'variables_get':
         return this.varField(b.fields?.['VAR'], 'x');
+      case 'gradflow_dimension': {
+        const op:Record<string,string>={add:'+',subtract:'-',multiply:'*',divide:'/',floor:'//',remainder:'%'};
+        const mode=field('MODE','value');
+        if(mode==='value')return arg('A');
+        if(mode==='round')return 'round('+arg('A')+')';
+        if(mode==='min'||mode==='max')return mode+'('+arg('A')+', '+arg('B')+')';
+        return '('+arg('A')+' '+op[mode]+' '+arg('B')+')';
+      }
       case 'math_arithmetic': {
         const op: Record<string, string> = { ADD: '+', MINUS: '-', MULTIPLY: '*', DIVIDE: '/', POWER: '**' };
         return `(${this.expr(inp('A'))} ${op[field('OP')] ?? '+'} ${this.expr(inp('B'))})`;

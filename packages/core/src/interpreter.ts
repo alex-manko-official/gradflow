@@ -6,6 +6,7 @@
  *   - expressions can call functions, which can step, train or wait for input,
  *   - `train` is async and yields while awaiting TensorFlow.js.
  */
+import { calculateSize } from './dimensions';
 import {
   GradflowError,
   layerName,
@@ -972,7 +973,7 @@ export class WorkspaceRunner {
       if (isDataset(value)) this.emitChart(datasetPreview(value));
       return value;
     }
-    if (['gradflow_three_way','gradflow_mask_targets','gradflow_final_metric','gradflow_metric_history','gradflow_best_epoch'].includes(block.type)) {
+    if (['gradflow_three_way','gradflow_mask_numeric','gradflow_mask_targets','gradflow_final_metric','gradflow_metric_history','gradflow_best_epoch'].includes(block.type)) {
       const value = trainingValue(block, yield* this.collectInputs(block), this.ctx.lastReport);
       if (isSplit(value) && value.validation) this.emitChart({
         kind: 'bars', title: 'split · train, validation and test', blockId: block.id,
@@ -1053,6 +1054,12 @@ export class WorkspaceRunner {
         return evaluateLanguage(block, yield* this.collectInputs(block));
 
       /* --- operators --- */
+      case 'gradflow_dimension': {
+        const mode=String(field('MODE')||'value');
+        const a=toNumber(yield* input('A',1),id);
+        const b=mode==='value'||mode==='round'?1:toNumber(yield* input('B',1),id);
+        return calculateSize(mode,a,b,id);
+      }
       case 'math_arithmetic': {
         const a = toNumber((yield* input('A', 0)), id, 'the first operand');
         const b = toNumber((yield* input('B', 0)), id, 'the second operand');

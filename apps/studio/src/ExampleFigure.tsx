@@ -825,10 +825,126 @@ function tokens(id: string) {
   }
 }
 
+function visionFigure(id: string) {
+  const digit = (r: number, c: number) => digitSamples()[1][r * 8 + c];
+  const patches = (x: number, y: number, scale: number) => range(16).map(i => {
+    const row = Math.floor(i / 4), col = i % 4;
+    return <g key={i}>
+      {grid(x + col * (scale * 2 + 3), y + row * (scale * 2 + 3), 2, 2, scale,
+        (r, c) => digit(row * 2 + r, col * 2 + c), [blue, green, purple, teal][row], rose, 0.6)}
+    </g>;
+  });
+  const piece = (r: number, c: number) => Math.hypot(r - 3.5, c - 3.5) <= 2.7 ? 0.92 : 0;
+  switch (id) {
+    case 'patch-explorer':
+      return <>
+        {grid(33, 22, 8, 8, 11, digit, blue)}
+        {arrow(134, 66, 27)}
+        {patches(178, 22, 10)}
+        {text(77, 128, '8 × 8')}{text(223, 128, '16 patches')}
+      </>;
+    case 'patch-embedding':
+      return <>
+        {grid(23, 45, 2, 2, 22, (r, c) => [0.2, 0.8, 1, 0.54][r * 2 + c], blue)}
+        {arrow(76, 67, 19)}{box(144, 67, 79, 'xW + b', green, 36)}{arrow(194, 67, 18)}
+        {grid(226, 19, 8, 3, 12, (r, c) => Math.sin(2 * r + 0.5 * c), purple)}
+        {text(46, 126, 'Patch')}{text(144, 126, 'Projection')}{text(244, 126, 'Features')}
+      </>;
+    case 'mini-vit':
+      return <>
+        {patches(16, 29, 8)}{arrow(98, 65, 17)}
+        {box(166, 46, 85, 'Encoder', purple, 30)}
+        {box(166, 85, 85, 'Encoder', purple, 30)}
+        <path d="M166 61v9" stroke={purple} strokeWidth={2}/>
+        {arrow(219, 65, 17)}{box(263, 65, 34, '7', green, 34)}
+        {text(52, 124, 'Patches')}{text(166, 124, 'CLS + tokens')}{text(263, 124, 'Class')}
+      </>;
+    case 'vit-from-scratch':
+      return <>
+        {['Q','K','V'].map((s, i) => <g key={s}>{box(44, 35 + 39 * i, 50, s, [blue,green,rose][i])}</g>)}
+        <path d="M69 35H81L105 53M69 74H81L105 53M69 113H209L229 88M183 53H209L229 62"
+          fill="none" stroke={muted} strokeWidth={1.5}/>
+        {grid(105, 16, 6, 6, 13, (r, c) => Math.cos(r * 0.8 - c * 2) * 0.8, purple)}
+        {grid(229, 36, 6, 4, 13, (r, c) => Math.sin(r + c), teal)}
+        {text(143, 132, 'QKᵀ / √d')}{text(256, 132, 'Output')}
+      </>;
+    case 'attention-explorer':
+      return <>
+        {range(4).map(i => <g key={i}>
+          {grid(18 + i * 69, 37, 4, 4, 14, (r, c) => Math.exp(-((r - i) ** 2 + (c - [1,3,2,0][i]) ** 2) / 2.4),
+            [blue, purple, green, orange][i], rose, 1.4)}
+          {text(46 + i * 69, 111, 'Head ' + (i + 1))}
+        </g>)}
+      </>;
+    case 'cnn-transformer':
+      return <>
+        {[0,1,2].map(i => <g key={i}>
+          <rect x={20 + i * 10} y={45 - i * 9} width="64" height="64" fill={paper}/>
+          {grid(20 + i * 10, 45 - i * 9, 8, 8, 8, (r, c) => digit(r, c), [purple,green,blue][i])}
+        </g>)}
+        {arrow(116, 67, 19)}{grid(146, 36, 4, 4, 16, (r, c) => digit(r * 2, c * 2), teal)}
+        {arrow(218, 67, 17)}{grid(249, 19, 8, 2, 12, (r, c) => Math.sin(r + 3 * c), purple)}
+        {text(63, 130, 'Features')}{text(177, 130, 'Pool')}{text(260, 130, 'Tokens')}
+      </>;
+    case 'mlp-mixer':
+      return <>
+        {grid(27, 24, 5, 5, 18, (r,c) => r === 2 ? 1 : 0.13, green)}
+        {arrow(134, 68, 32)}
+        {grid(184, 24, 5, 5, 18, (r,c) => c === 2 ? 1 : 0.13, purple)}
+        {text(72, 131, 'Mix tokens')}{text(229, 131, 'Mix channels')}
+      </>;
+    case 'mini-swin':
+      return <>
+        {['Local', 'Shifted', 'Merged'].map((s, i) => <g key={s} transform={'translate(' + (19 + 96 * i) + ',30)'}>
+          {grid(0, 0, i === 2 ? 2 : 4, i === 2 ? 2 : 4, i === 2 ? 36 : 18,
+            (r,c) => 0.15 + 0.65 * (Math.cos(r + c * 2) + 1) / 2, i === 2 ? green : blue, rose, 2)}
+          {i === 0 && <path d="M35 0V70M0 35H70" stroke={ink} strokeWidth={2}/>}
+          {i === 1 && <rect x={17} y={17} width={36} height={36} stroke={rose} fill="none" strokeWidth={2}/>}
+          {i < 2 && arrow(77, 35, 12)}
+          {text(35, 93, s)}
+        </g>)}
+      </>;
+    case 'masked-autoencoder':
+      return <>
+        {grid(30, 21, 8, 8, 11, (r,c) => [1,5,7,10].includes(4 * Math.floor(r/2) + Math.floor(c/2)) ? piece(r,c) : 0, blue)}
+        {arrow(135, 66, 30)}
+        {grid(182, 21, 8, 8, 11, piece, green)}
+        {text(74, 128, 'Visible')}{text(226, 128, 'Reconstruction')}
+      </>;
+    case 'vit-segmentation':
+      return <>
+        {grid(21, 29, 4, 4, 18, (r,c) => piece(r*2,c*2), purple, rose, 2)}
+        {arrow(101, 65, 15)}{box(152, 65, 56, '2 × 2', blue)}
+        {arrow(187, 65, 15)}{grid(210, 29, 8, 8, 9, piece, green)}
+        {text(56, 122, 'Tokens')}{text(152, 122, 'Decode')}{text(246, 122, 'Mask')}
+      </>;
+    case 'custom-vision-attention':
+      return <>
+        {text(72, 45, 'cos(Q, K)', blue, 13, 600)}
+        {text(72, 68, '+ bias', purple, 12)}
+        {text(72, 91, '+ mask', teal, 12)}
+        {grid(151, 19, 10, 10, 11, (r,c) => Math.abs(r-c) <= 2 ? 0.55 + 0.43 * Math.cos(r+c*4) : 0, purple)}
+      </>;
+    case 'architecture-comparison':
+      return <>
+        {grid(25, 34, 8, 8, 10, digit, blue)}
+        <path d="M116 74h18l32-30h16M134 74l32 30h16" stroke={muted} strokeWidth={1.7} fill="none"/>
+        {box(227, 44, 88, 'CNN', green, 35)}{box(227, 104, 88, 'ViT', purple, 35)}
+      </>;
+    case 'multi-task-vision':
+      return <>
+        {box(74, 74, 105, 'Encoder', purple, 38)}
+        <path d="M126 74H149L175 37H205M149 74L175 106H211" stroke={muted} strokeWidth={1.6} fill="none"/>
+        {box(239, 37, 67, 'Circle', blue, 30)}
+        {grid(212, 78, 8, 8, 7, piece, green)}
+      </>;
+  }
+}
+
 export default memo(function ExampleFigure({ id }: { id: string }) {
   return (
     <svg viewBox="0 0 300 148" aria-hidden="true" focusable="false">
-      {plot(id) ?? imageFigure(id) ?? diagram(id) ?? tokens(id) ?? tokens('starter')}
+      {plot(id) ?? imageFigure(id) ?? diagram(id) ?? tokens(id) ?? visionFigure(id) ?? tokens('starter')}
     </svg>
   );
 });

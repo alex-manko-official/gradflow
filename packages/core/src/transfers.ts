@@ -2,6 +2,7 @@ import type { LayersModel } from '@tensorflow/tfjs-layers';
 import { installModelWeights, weightSlots } from './engine';
 import { validateFrozen } from './freeze';
 import { GradflowError, type Model } from './ir';
+import type { PositionGrid } from './spatialLayers';
 
 export interface TransferSlot {
   /** Layer numbers are zero-based, like ModelWeight.layer. */
@@ -11,6 +12,7 @@ export interface TransferSlot {
   sourceLayer?: number;
   sourceShape?: number[];
   match?: 'block' | 'position';
+  grid?: { source:PositionGrid; target:PositionGrid };
   copied: number;
   total: number;
 }
@@ -42,6 +44,24 @@ function translate(index: number, shape: number[], other: number[]) {
   return offset;
 }
 
+/** Map a row of flattened spatial embeddings back to its 2D coordinates.
+ * Class and memory tokens are copied one-to-one, never mixed with pixels. */
+function positionAt(slot: TransferSlot, index: number, data?: ArrayLike<number>) {
+  const {source:a,target:b}=slot.grid!;
+  const inputWidth=slot.sourceShape![1], outputWidth=slot.shape[1];
+  const d=index%outputWidth,token=Math.floor(index/outputWidth);
+  if(d>=inputWidth || (token<b.prefix && token>=a.prefix))return undefined;
+  if(!data)return 0;
+  if(token<b.prefix)return data[token*inputWidth+d];
+  const k=token-b.prefix;
+  const axis=(t:number,n:number,m:number)=>Math.max(0,Math.min(m-1,(t+0.5)*m/n-0.5));
+  const y=axis(Math.floor(k/b.cols),b.rows,a.rows), x=axis(k%b.cols,b.cols,a.cols);
+  const x0=Math.floor(x),y0=Math.floor(y);
+  const value=(r:number,c:number)=>data[(a.prefix+r*a.cols+c)*inputWidth+d];
+  const row=(r:number)=>value(r,x0)*(1-(x-x0))+value(r,Math.ceil(x))*(x-x0);
+  return row(y0)*(1-(y-y0))+row(Math.ceil(y))*(y-y0);
+}
+
 function plan(source: Model, target: Model, overlap: boolean) {
   const available = slotsOf(source), current = slotsOf(target);
   validateFrozen(target);
@@ -65,6 +85,16 @@ function plan(source: Model, target: Model, overlap: boolean) {
     slot.match = common && id ? 'block' : 'position';
     const other = slot.sourceShape = origin.variable.read().shape.slice();
     if (shape.length !== other.length || (!overlap && shape.join() !== other.join())) return slot;
+    const src=source.layers[sourceLayer],dst=target.layers[layer];
+    if(src.type==='learned_position_2d'&&dst.type==='learned_position_2d'&&
+        (src.rows!==dst.rows||src.cols!==dst.cols||src.prefix!==dst.prefix)){
+      if(!overlap)return slot;
+      const grid=({rows,cols,prefix}:PositionGrid)=>({rows,cols,prefix});
+      slot.grid={source:grid(src),target:grid(dst)};
+      slot.copied=(dst.rows*dst.cols+Math.min(src.prefix,dst.prefix))*Math.min(shape[1],other[1]);
+      for(const i of target.frozen?.[index]??[])if(positionAt(slot,i)!==undefined)slot.copied--;
+      return slot;
+    }
     slot.copied = shape.reduce((n, width, i) => n * Math.min(width, other[i]), 1);
     for (const frozen of target.frozen?.[index] ?? []) {
       if (translate(frozen, shape, other) !== -1) slot.copied--;
@@ -92,7 +122,9 @@ export function transferWeights(source: Model, target: Model, overlap = false): 
     const values = Float32Array.from(original);
     if (copied && sourceShape) {
       const from = available.find(w => w.layer === sourceLayer && w.name === name)!.variable.read().dataSync();
-      if (shape.join() === sourceShape.join()) values.set(from);
+      if(report.slots[i].grid){
+        for(let j=0;j<values.length;j++)values[j]=positionAt(report.slots[i],j,from)??values[j];
+      } else if (shape.join() === sourceShape.join()) values.set(from);
       else {
         for (let j = 0; j < values.length; j++) {
           const index = translate(j, shape, sourceShape);

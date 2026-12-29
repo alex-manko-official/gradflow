@@ -25,7 +25,7 @@ const lossTips: Record<keyof typeof LOSSES, string> = {
 };
 const optimizerTips: Record<keyof typeof OPTIMIZERS, string> = {
   adam: 'Adapts step sizes from the first and second moments of the gradients.',
-  adamw: 'Adam with decoupled weight decay of 0.01.',
+  adamw: 'Adam with decoupled weight decay. The default is 0.01. Override it in Loss & gradients.',
   sgd: 'Stochastic gradient descent with a fixed learning rate.',
   rmsprop: 'Scales each update using a running average of squared gradients.',
 };

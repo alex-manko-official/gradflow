@@ -2,9 +2,11 @@ import { child } from './blueprint';
 import type { AstBlock } from './interpreter';
 import { GradflowError, isTensor, isDictionary, isModel, toNumber, type Dictionary, type Value } from './ir';
 import { createTensor, checkedSize } from './tensor';
+import { patchGeometry, tokenPermutation } from './patches';
 import { predictHeads } from './engine';
 
 export const workshopDefaults: Record<string,Record<string,number|string>> = {
+  patch_mask:{COUNT:16,BATCH:1,KEEP:4,SEED:42}, image_patches:{PH:2,PW:2}, image_unpatches:{PH:2,PW:2,HEIGHT:8,WIDTH:8},
   shape_pairs:{COUNT:12,SIZE:8,SEED:7}, pixel_map:{INDEX:1},
   move_pixels:{TURNS:1,DX:0,DY:0}, text_dictionary:{}, language_batch:{LENGTH:6},
   generate_text:{PROMPT:'a',STEPS:12,TEMPERATURE:0,TOP_K:5,TOP_P:1}, decode_text:{INDEX:1},
@@ -26,6 +28,33 @@ export function workshopValue(block:AstBlock,input:Input):Value {
     const n=num(k);
     check(Number.isInteger(n)&&n>=min&&n<=max,'Choose a whole '+k.toLowerCase()+' between '+min+' and '+max+'.');
     return n;
+  }
+  if(type==='patch_mask'){
+    const count=integer('COUNT',2,65536),batch=integer('BATCH',1,65536),keep=integer('KEEP',1,count-1);
+    const {shuffle,restore,mask}=tokenPermutation(count,batch,keep,integer('SEED',0,2147483647));
+    if(mode==='restore'||mode==='mask'||mode==='shuffle'){
+      return createTensor(mode==='restore'?restore:mode==='mask'?mask:shuffle,[batch,count],'int32');
+    }
+    const start=mode==='hidden'?keep:0, length=mode==='hidden'?count-keep:keep;
+    const picked=new Int32Array(batch*length);
+    for(let b=0;b<batch;b++)picked.set(shuffle.subarray(b*count+start,b*count+start+length),b*length);
+    return createTensor(picked,[batch,length],'int32');
+  }
+  if(type==='image_patches'||type==='image_unpatches'){
+    const x=input('DATA'), split=type==='image_patches';
+    check(isTensor(x)&&x.shape.length===(split?4:3),split?'Use images [batch, height, width, channels].':'Use patches [batch, tokens, pixels].');
+    const ph=integer('PH',1,512),pw=integer('PW',1,512);
+    const [batch]=x.shape, h=split?x.shape[1]:integer('HEIGHT',1,1024), w=split?x.shape[2]:integer('WIDTH',1,1024);
+    const {patches,area,pixel}=patchGeometry(h,w,{ph,pw,sy:0,sx:0,edge:'strict',order:'rows'});
+    const channels=split?x.shape[3]:x.shape[2]/area;
+    check(split||(x.shape[1]===patches&&Number.isInteger(channels)),'Patch count and values must match the requested grid and patch dimensions.');
+    const shape=split?[batch,patches,area*channels]:[batch,h,w,channels];
+    const data=new Float32Array(checkedSize(shape,block.id));
+    for(let b=0;b<batch;b++)for(let t=0;t<patches;t++)for(let j=0;j<area;j++){
+      const i=((b*patches+t)*area+j)*channels,p=(b*h*w+pixel(t,j))*channels;
+      for(let c=0;c<channels;c++)data[(split?i:p)+c]=x.data[(split?p:i)+c];
+    }
+    return createTensor(data,shape,x.dtype);
   }
   if(type==='shape_pairs'){
     const count=integer('COUNT',1,512), size=integer('SIZE',6,128), labels=mode==='labels';

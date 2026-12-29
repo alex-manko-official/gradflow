@@ -62,15 +62,15 @@ function swap(bytes: Uint8Array) {
     bytes[i]=bytes[i+3]; bytes[i+1]=bytes[i+2]; bytes[i+2]=b; bytes[i+3]=a;
   }
 }
-function encode(data: Float32Array | Int32Array): string {
+function encode(data: Float32Array | Int32Array | Uint8Array): string {
   check(data.every(Number.isFinite), 'non-finite sample or weight.');
   let bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-  if (!littleEndian) { bytes = bytes.slice(); swap(bytes); }
+  if (!littleEndian && !(data instanceof Uint8Array)) { bytes = bytes.slice(); swap(bytes); }
   const chunks: string[] = [];
   for (let i=0; i<bytes.length; i+=24576) chunks.push(btoa(String.fromCharCode(...bytes.subarray(i,i+24576))));
   return chunks.join('');
 }
-function decode(data: unknown, bytes: number): ArrayBuffer {
+function decode(data: unknown, bytes: number, byteMask = false): ArrayBuffer {
   check(typeof data === 'string' && data.length === Math.ceil(bytes/3)*4, 'wrong byte count.');
   const result = new Uint8Array(bytes);
   let offset = 0;
@@ -83,7 +83,7 @@ function decode(data: unknown, bytes: number): ArrayBuffer {
     for (let j=0; j<raw.length; j++) result[offset++] = raw.charCodeAt(j);
   }
   check(offset === bytes, 'truncated data.');
-  if (!littleEndian) swap(result);
+  if (!littleEndian && !byteMask) swap(result);
   return result.buffer;
 }
 
@@ -115,7 +115,10 @@ export function packTimeline(trace: WeightTrace): string {
   const sample = (tensor: Tensor) => {
     const bytes = sampleBytes(tensor.shape);
     check(bytes === tensor.data.byteLength && (remaining -= bytes) >= 0, 'sample data exceeds 2 MiB.');
-    return { dtype:tensor.dtype, shape:tensor.shape, data:encode(tensor.data) };
+    if (tensor.lossMask) check(tensor.lossMask.length === tensor.data.length &&
+      tensor.lossMask.every(v => v === 0 || v === 1) && (remaining -= tensor.lossMask.byteLength) >= 0, 'invalid mask or samples exceed 2 MiB.');
+    return { dtype:tensor.dtype, shape:tensor.shape, data:encode(tensor.data),
+      ...(tensor.lossMask && {mask:encode(tensor.lossMask)}) };
   };
   const frames = trace.frames.map(frame => {
     let data: string | null = null;
@@ -189,14 +192,18 @@ export async function unpackTimeline(text: string): Promise<WeightTrace> {
     check(active, 'missing checkpoint frame.');
     let remaining = MAX_SAMPLES;
     const sample = (value: unknown): Tensor => {
-      const row = object(value,'dtype shape data');
+      const masked = !!value && typeof value === 'object' && Object.hasOwn(value, 'mask');
+      const row = object(value,masked ? 'dtype shape data mask' : 'dtype shape data');
       check(row.dtype === 'int32' || row.dtype === 'float32', 'unknown sample type.');
       const bytes = sampleBytes(row.shape);
       check((remaining -= bytes) >= 0, 'sample data exceeds 2 MiB.');
       const buffer = decode(row.data,bytes);
       const data = row.dtype === 'float32' ? new Float32Array(buffer) : new Int32Array(buffer);
       check(data.every(Number.isFinite), 'non-finite samples.');
-      return { kind:'tensor', shape:row.shape as number[], dtype:row.dtype, data };
+      if (masked) check((remaining -= data.length) >= 0, 'sample data exceeds 2 MiB.');
+      const lossMask = masked ? new Uint8Array(decode(row.mask,data.length,true)) : undefined;
+      check(!lossMask || lossMask.every(v => v === 0 || v === 1), 'invalid target mask.');
+      return { kind:'tensor', shape:row.shape as number[], dtype:row.dtype, data, ...(lossMask && {lossMask}) };
     };
     const inputs = file.inputs.map(sample), targets = file.targets.map(sample);
     const outputs = (model.native as LayersModel).outputs;

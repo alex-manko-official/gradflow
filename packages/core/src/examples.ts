@@ -4,6 +4,7 @@
  */
 import { MODULE_EXAMPLES } from './moduleExamples';
 import { WORKSHOP_EXAMPLES } from './workshopExamples';
+import { VISION_EXAMPLES } from './visionExamples';
 import { MATH_EXAMPLES } from './mathExamples';
 import type { AstBlock, WorkspaceState } from './interpreter';
 import { ADVANCED_EXAMPLES } from './advancedExamples';
@@ -711,4 +712,5 @@ export const EXAMPLES: ExampleInfo[] = [
   ...MATH_EXAMPLES,
   ...MODULE_EXAMPLES,
   ...WORKSHOP_EXAMPLES,
+  ...VISION_EXAMPLES,
 ];

@@ -3,14 +3,19 @@ import * as tf from '@tensorflow/tfjs-core';
 import * as tfl from '@tensorflow/tfjs-layers';
 import { GradflowError, toNumber, type Value } from './ir';
 import type { AstBlock } from './interpreter';
+import { isVisionLayer, visionLabels, tokenLabels, visionDefaults, visionFields, visionRanges, visionLayout,
+  applyVisionLayer, type VisionLayer } from './visionLayers';
+export { visionLabels, tokenLabels, windowAttentionMap, type WindowAttention, type PositionGrid, type VisionLayer } from './visionLayers';
+export { patchGeometry, tokenPermutation, type PatchOptions } from './patches';
 
 export const spatialLabels = {
+  ...visionLabels,...tokenLabels,
   up2d:'UpSampling2D', resize2d:'Resize', crop2d:'Crop', pad2d:'Padding',
   transpose_conv2d:'ConvTranspose2D', depthwise_conv2d:'DepthwiseConv2D',
   grouped_conv2d:'Grouped Conv2D', dilated_conv2d:'Dilated Conv2D', learned_position:'Learned positions',
 } as const;
 type ResizeMode = 'nearest' | 'bilinear';
-export type SpatialLayer =
+export type SpatialLayer = VisionLayer
   | {type:'up2d'; scale:number; method:ResizeMode}
   | {type:'resize2d'; height:number; width:number; method:ResizeMode}
   | {type:'crop2d'|'pad2d'; amount:number}
@@ -27,7 +32,11 @@ export function isSpatialLayer(v:unknown):v is SpatialLayer {
   return typeof v==='object' && v!==null && 'type' in v && typeof v.type==='string' && Object.hasOwn(spatialLabels,v.type);
 }
 
+export const spatialFieldOptions: Partial<Record<SpatialLayer['type'],Record<string,string[]>>> = {
+  ...visionFields, up2d:{METHOD:['nearest','bilinear']}, resize2d:{METHOD:['nearest','bilinear']},
+};
 export const spatialDefaults: Record<SpatialLayer['type'], Record<string,number>> = {
+  ...visionDefaults,
   up2d:{SCALE:2},resize2d:{HEIGHT:16,WIDTH:16},crop2d:{AMOUNT:1},pad2d:{AMOUNT:1},
   transpose_conv2d:{FILTERS:4,KERNEL:2,STRIDE:2},depthwise_conv2d:{KERNEL:3,MULTIPLIER:1},
   grouped_conv2d:{FILTERS:8,KERNEL:3,GROUPS:2},dilated_conv2d:{FILTERS:8,KERNEL:3,DILATION:2},learned_position:{},
@@ -39,14 +48,16 @@ export function parseSpatialLayer(raw:unknown):SpatialLayer {
   for(const k of Object.keys(spatialDefaults[raw.type])){
     const key=k.toLowerCase(), n=(raw as Record<string,unknown>)[key];
     const max=k==='FILTERS'?4096:k==='WIDTH'||k==='HEIGHT'||k==='AMOUNT'?512:k==='GROUPS'?128:32;
-    check(typeof n==='number'&&Number.isInteger(n)&&n>=1&&n<=max,spatialLabels[raw.type]+' needs '+key+' between 1 and '+max+'.');
+    const [low,high]=visionRanges[k]??[1,max];
+    check(typeof n==='number'&&Number.isInteger(n)&&n>=low&&n<=high,spatialLabels[raw.type]+' needs '+key+' between '+low+' and '+high+'.');
     spec[key]=n;
   }
-  if(raw.type==='up2d'||raw.type==='resize2d'){
-    check(raw.method==='nearest'||raw.method==='bilinear','Choose nearest or bilinear interpolation.');
-    spec.method=raw.method;
+  for(const [name,choices] of Object.entries(spatialFieldOptions[raw.type]??{})){
+    const key=name.toLowerCase(),value=(raw as Record<string,unknown>)[key];
+    check(typeof value==='string'&&choices.includes(value),'Choose a valid '+key+' for '+spatialLabels[raw.type]+'.');
+    spec[key]=value;
   }
-  check(Object.keys(spec).length===Object.keys(raw).length,'Unexpected spatial settings.');
+  check(Object.keys(spec).length===Object.keys(raw).length&&Object.keys(spec).every(k=>Object.hasOwn(raw,k)),'Unexpected spatial settings.');
   return spec as SpatialLayer;
 }
 
@@ -54,12 +65,13 @@ export function spatialValue(block:AstBlock,input:(key:string,fallback?:Value)=>
   const type=block.type.slice(9) as SpatialLayer['type'];
   const spec:Record<string,unknown>={type};
   for(const [k,v] of Object.entries(spatialDefaults[type]))spec[k.toLowerCase()]=toNumber(input(k,v),block.id);
-  if(type==='resize2d'||type==='up2d')spec.method=block.fields?.METHOD??'nearest';
+  for(const [name,choices] of Object.entries(spatialFieldOptions[type]??{}))spec[name.toLowerCase()]=block.fields?.[name]??choices[0];
   return parseSpatialLayer(spec);
 }
 
 export function spatialLayout(l:SpatialLayer,inputs:number[][]) {
   check(inputs.length===1,spatialLabels[l.type]+' expects one input.');
+  if(isVisionLayer(l))return visionLayout(l,inputs[0]);
   const shape=inputs[0].slice();
   const weights:{name:string;shape:number[]}[]=[];
   const add=(name:string,...shape:number[])=>weights.push({name,shape});
@@ -129,7 +141,9 @@ class Spatial extends tfl.layers.Layer {
   }
   override build(raw:tfl.Shape|tfl.Shape[]){
     for(const w of this.layout(raw).weights){
-      const init=w.name==='bias'?tfl.initializers.zeros():tfl.initializers.glorotUniform({});
+      const init=(w.name==='bias'||w.name.endsWith('_bias'))?tfl.initializers.zeros():
+        ['positions','tokens','mask_token'].includes(w.name)&&isVisionLayer(this.spec)?
+          tfl.initializers.randomNormal({mean:0,stddev:0.02}):tfl.initializers.glorotUniform({});
       this.addWeight(w.name,w.shape,'float32',init);
     }
     this.built=true;
@@ -137,6 +151,7 @@ class Spatial extends tfl.layers.Layer {
   override call(inputs:tf.Tensor|tf.Tensor[]):tf.Tensor{
     const x=(Array.isArray(inputs)?inputs[0]:inputs) as tf.Tensor4D, l=this.spec;
     return tf.tidy(()=>{
+      if(isVisionLayer(l))return applyVisionLayer(x,l,this.weights.map(w=>w.read()));
       if(l.type==='learned_position')return tf.add(x,this.weights[0].read());
       const [n,h,w,c]=x.shape;
       if(l.type==='up2d'||l.type==='resize2d'){
@@ -182,6 +197,7 @@ export function spatialPython(block:AstBlock,expr:(b:AstBlock|null)=>string){
     const v=slot?.block??slot?.shadow;
     return key.toLowerCase()+'='+(v?expr(v):fallback);
   });
-  if(type==='resize2d'||type==='up2d')args.push('mode='+JSON.stringify(block.fields?.METHOD??'nearest'));
+  for(const [key,options] of Object.entries(spatialFieldOptions[type]??{}))
+    args.push((key==='METHOD'?'mode':key.toLowerCase())+'='+JSON.stringify(block.fields?.[key]??options[0]));
   return 'gf.'+type+'('+args.join(', ')+')';
 }

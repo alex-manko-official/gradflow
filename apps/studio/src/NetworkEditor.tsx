@@ -1,8 +1,10 @@
+import { axisNames } from '@gradflow/core';
+import { AxisEditor, Budget, LinkedSizes, Replacement, SizeEditor } from './ArchitectureTools';
 import { useEffect, useMemo, useState } from 'react';
 import ModuleProperties from './ModuleProperties';
 import ModuleLibrary, { ModuleTest } from './ModuleLibrary';
 import type { StudioFile } from './fileLibrary';
-import { transforms, isTransformType, mathLabels, spatialLabels, editableSnapshot, extractModule, expandModule, modulePlan, updateModule,
+import { spatialFieldOptions,visionLabels,tokenLabels, transforms, isTransformType, mathLabels, spatialLabels, editableSnapshot, extractModule, expandModule, modulePlan, updateModule,
   selectionPorts, sampleDefinition, portRole, literal, type WeightTimeline, type ProgramFile, ACTIVATIONS, autoSource, blockScalar, child, checkNetwork, copyExpression, diagramId, inputNode,
   insertNode, makeNode, makeOp, nodeName, observedNetwork, opKey, ports, removeNode, setArg, starterNetwork, writeNetwork,
   type NetworkPlan, type NetworkNode, type WorkspaceState, type ChartSpec } from '@gradflow/core';
@@ -13,13 +15,17 @@ const sections: [string,Record<string,string>][]=[
   ['Structure',{graph_input:'Input',linear:'Dense',graph_merge:'Add branches',graph_concat:'Concat',flatten:'Flatten',reshape:'Reshape',dropout:'Dropout',batchnorm:'BatchNorm'}],
   ['Activations',ACTIVATIONS],
   ['Parameters & math',mathLabels],
-  ['Resize & convolution',spatialLabels],
+  ['Patches & windows',visionLabels],
+  ['Tokens & positions',tokenLabels],
+  ['Resize & convolution',Object.fromEntries(Object.entries(spatialLabels).filter(([id])=>!Object.hasOwn(visionLabels,id)&&!Object.hasOwn(tokenLabels,id)))],
   ['Convolution',{conv2d:'Conv2D',maxpool2d:'MaxPool2D',avgpool2d:'AvgPool2D',globalavgpool2d:'GlobalAvgPool2D',conv1d:'Conv1D',maxpool1d:'MaxPool1D',avgpool1d:'AvgPool1D',globalavgpool1d:'GlobalAvgPool1D'}],
   ['Sequences',{embedding:'Embedding',rnn:'RNN',lstm:'LSTM',gru:'GRU',positional_encoding:'Positional encoding',layernorm:'LayerNorm'}],
   ['Attention',{attention:'Attention',self_attention:'SelfAttention',multihead_attention:'MultiHeadAttention',masked_attention:'Masked attention',masked_mean:'Masked mean'}],
 ];
 
 const args:Record<string,string>={
+  PH:'Patch height',PW:'Patch width',SY:'Row step · 0 auto',SX:'Column step · 0 auto',ROWS:'Grid rows',COLS:'Grid columns',
+  PREFIX:'Prefix tokens',DY:'Row shift',DX:'Column shift',SHIFT:'Window shift',KEEP:'Visible tokens',
   COUNT:'Count',INDEX:'Index',MIN:'Minimum',MAX:'Maximum',POWER:'Power',
   HEIGHT:'Height',SCALE:'Scale',GROUPS:'Groups',DILATION:'Dilation',AMOUNT:'Border',MULTIPLIER:'Multiplier',
   ORDER:'Axis order',VALUE:'Constant',SEED:'Seed',START:'Start',FACTOR:'Factor',TIMES:'Repeats',
@@ -31,7 +37,7 @@ const fieldOptions:Record<string,string[]>={
   OP:['add','subtract','average','multiply'],PADDING:['valid','same'],RETURN:['last','sequence'],WEIGHTS:['own','shared'],
 };
 function transformFields(key:string):Record<string,readonly string[]>{
-  return isTransformType(key)?transforms[key].fields:{};
+  return isTransformType(key)?transforms[key].fields:spatialFieldOptions[key as keyof typeof spatialFieldOptions]??{};
 }
 interface Props {
   state:WorkspaceState;
@@ -63,6 +69,7 @@ function moduleCallCount(state:WorkspaceState,name:string){
 export default function NetworkEditor({state,timeline,put,plans,snapshots,busy,onApply,onDirty,goTo}:Props){
   const observed=useMemo(()=>snapshots.map((c,i)=>observedNetwork(c,i,state)),[snapshots,state]);
   const all=[...plans,...observed];
+  const [tool,setTool]=useState('');
   const [picked,pick]=useState('');
   const [edits,record]=useState<NetworkPlan[]>([]);
   const [selected,select]=useState('');
@@ -214,7 +221,8 @@ export default function NetworkEditor({state,timeline,put,plans,snapshots,busy,o
       {editable?<input type={isText?'text':'number'} aria-label={args[k]} step={k==='RATE'?0.05:1}
         value={String(value?.fields?.NUM ?? value?.fields?.TEXT ?? '')} disabled={disabled}
         onChange={e=>set(isText?e.target.value:Number(e.target.value))}/>:
-        <span className="net-expr">{auto?'Auto':value?.type==='gradflow_module_width'?'Width':'Blocks'}</span>}
+        <span className="net-expr">{auto?'Auto':value?.type==='gradflow_module_width'?'Width':value?.type==='gradflow_dimension'?String(value.fields?.NAME):'Blocks'}</span>}
+      {!disabled&&!isText&&(editable||value?.type==='gradflow_dimension')&&<button title="Link size" aria-label={'Link '+args[k]} className="net-inline" onClick={()=>setTool('size:'+k)}>ƒ</button>}
       {!disabled&&['UNITS','FILTERS','DIM'].includes(k)&&n.parents.length===1&&(editable||n.relative===k)&&
         <select className="net-sizing" aria-label="Relative width" value={n.relative===k?String(value?.fields?.MODE):'fixed'}
           onChange={e=>{
@@ -247,7 +255,7 @@ export default function NetworkEditor({state,timeline,put,plans,snapshots,busy,o
     }catch(e){notify((e as Error).message);}
   };
   const dims=detail?.shape??[];
-  const axes=node&&opKey(node)==='op_parameter'&&dims.length===2?['Rows','Columns']:dims.length===3?['Height','Width','Channels']:dims.length===2?['Steps','Features']:['Features'];
+  const axes=node?axisNames(node,dims):[];
   const sourceShape=check.details.get(offer)?.shape;
   const maybeCopy=()=>{
     try{
@@ -284,6 +292,12 @@ export default function NetworkEditor({state,timeline,put,plans,snapshots,busy,o
   const uses=inner?moduleCallCount(state,inner.name):0;
   return <section className={'network-editor'+(mobileTools?' tools-open':'')} aria-label="Network editor">
     {dialog}
+    {node&&tool==='axes'&&<AxisEditor plan={plan} node={node} shape={dims} close={()=>setTool('')}
+      done={(p,id)=>{change(p);choose(id);setTool('')}}/>}
+    {node&&tool==='replace'&&<Replacement items={sections} plan={plan} node={node} close={()=>setTool('')}
+      done={p=>{change(p);setTool('')}}/>}
+    {node&&tool.startsWith('size:')&&<SizeEditor field={tool.slice(5)} plan={plan} node={node} close={()=>setTool('')}
+      done={p=>{change(p);setTool('')}}/>}
     {probe&&<dialog className="module-library" ref={d=>{if(d&&!d.open)d.showModal();}} onCancel={()=>inspectSample(undefined)}>
       <header><strong>Test one sample</strong><button onClick={()=>inspectSample(undefined)}>Close</button></header>
       <div style={{padding:18}}><ModuleTest {...probe}/></div>
@@ -322,6 +336,7 @@ export default function NetworkEditor({state,timeline,put,plans,snapshots,busy,o
         <button disabled={busy} onClick={maybeCopy}>Create editable copy</button>
         <p>Copy the executed architecture into a new model. The original program stays intact.</p>
       </div>}
+      {!disabled&&<LinkedSizes plan={plan} change={change}/>}
       {node && detail && <div className="net-form">
         <div className="net-heading"><b>{nodeName(node)}</b><button title="Close properties" onClick={()=>select('')}>×</button></div>
         <div className="net-description">{detail.results&&detail.results.length>1?detail.results.length+' outputs':shapeText(detail.shape)} · {tens(detail.params)} params</div>
@@ -329,6 +344,10 @@ export default function NetworkEditor({state,timeline,put,plans,snapshots,busy,o
           <span>{portRole(plan,node.id)}</span>
           <button onClick={()=>showBatch(!batch)} title="Toggle batch axis">{batch?'Batch N ×':'Show batch'}</button>
           {dims.map((d,i)=><span key={i}>{axes[i]??'Axis '+i} {d}</span>)}
+        </div>}
+        {!disabled&&<div className="net-row">
+          {!!dims.length&&<button onClick={()=>setTool('axes')}>Edit axes</button>}
+          {!inputNode(node)&&<button onClick={()=>setTool('replace')}>Replace</button>}
         </div>}
         {opKey(node)==='op_parameter'&&<label>Name<input value={String(node.op.fields?.NAME??'W')}
           disabled={disabled} onChange={e=>modify({...node,op:{...node.op,fields:{...node.op.fields,NAME:e.target.value}}})}/></label>}
@@ -405,11 +424,7 @@ export default function NetworkEditor({state,timeline,put,plans,snapshots,busy,o
           </div>;
         })}
       </>}
-      {!disabled&&check.params!==null&&<div className="net-estimate">
-        Estimated weights · {Math.ceil(check.params*4/1024).toLocaleString()} KiB
-        {grouped&&<> · ≥ {check.expanded} operations</>}
-        <p>Float32 weights only. Reduce width, repeats or sequence length to save memory.</p>
-      </div>}
+      <Budget plan={plan} check={check} choose={choose}/>
       {!disabled&&<button className="net-new" disabled={!!issue} onClick={()=>{
         try{inspectSample(sampleDefinition(state,plan));}catch(e){notify((e as Error).message);}
       }}>Test one sample</button>}
@@ -417,8 +432,8 @@ export default function NetworkEditor({state,timeline,put,plans,snapshots,busy,o
     </aside>
     {offer&&<div className="net-suggest" role="group" aria-label="Continue this connection">
       <div className="net-heading"><b>Connect {shapeText(sourceShape)}</b><button onClick={()=>suggest('')}>×</button></div>
-      {(sourceShape?.length===3?['conv2d','up2d','globalavgpool2d','relu']:sourceShape?.length===2?
-        ['multihead_attention','layernorm','linear','globalavgpool1d']:['linear','relu','tanh','op_parameter']).map(k=>{
+      {(sourceShape?.length===3?['patchify','grid_to_tokens','window_attention','conv2d','up2d','globalavgpool2d','relu']:sourceShape?.length===2?
+        ['multihead_attention','cls_token','learned_position','layernorm','linear','pool_tokens']:['linear','relu','tanh','op_parameter']).map(k=>{
           const next=makeNode(k,offer);
           const problem=checkNetwork(insertNode(plan,next)).problems.find(p=>p.node===next.id);
           return <button key={k} disabled={!!problem} title={problem?.message} onClick={()=>add(k,undefined,offer)}>{nodeName(next)}</button>;

@@ -306,13 +306,14 @@ async function loadOptimizer(model: Model, state: Json) {
 }
 
 async function saveTraining(model: Model) {
-  const { validation, validationSeed, schedule, stopping, clipNorm, accumulate, layerRates } = model.training ?? {};
+  const { validation, validationSeed, schedule, stopping, clipNorm, accumulate, layerRates,
+    weightDecay, layerDecay, labelSmoothing, warmup, onecycle, stages } = model.training ?? {};
   return {
     epoch: model.trainedEpoch, history: model.history, ...await saveOptimizer(model),
     // Explicit validation tensors and output file destinations belong to the program.
     validation: typeof validation === 'number' ? validation : undefined,
     validationSeed: typeof validation === 'number' ? validationSeed : undefined,
-    schedule, stopping, clipNorm, accumulate, layerRates,
+    schedule, stopping, clipNorm, accumulate, layerRates, weightDecay, layerDecay, labelSmoothing, warmup, onecycle, stages,
   };
 }
 
@@ -350,6 +351,46 @@ async function loadTraining(model: Model, value: unknown) {
     check(Array.isArray(rates) && rates.length === model.layers.length &&
       rates.every((v, i) => Number.isFinite(v) && v >= 0 && v === rates[links?.[i] ?? i]), 'Invalid layer learning rates.');
     plan.layerRates = rates.slice();
+  }
+  if (s.weightDecay !== undefined) {
+    check(typeof s.weightDecay === 'number' && Number.isFinite(s.weightDecay) && s.weightDecay >= 0, 'Invalid weight decay.');
+    plan.weightDecay = s.weightDecay;
+  }
+  if (s.layerDecay !== undefined) {
+    const links = weightLinks(model);
+    const decay = s.layerDecay;
+    check(Array.isArray(decay) && decay.length === model.layers.length &&
+      decay.every((v, i) => (v === null || (Number.isFinite(v) && v >= 0)) && v === decay[links?.[i] ?? i]), 'Invalid group decay.');
+    plan.layerDecay = decay.slice();
+  }
+  if (s.labelSmoothing !== undefined) {
+    check(typeof s.labelSmoothing === 'number' && s.labelSmoothing >= 0 && s.labelSmoothing < 1, 'Invalid label smoothing.');
+    plan.labelSmoothing = s.labelSmoothing;
+  }
+  if (s.warmup !== undefined) {
+    const {mode, epochs} = object(s.warmup);
+    check(mode === 'linear' || mode === 'cosine', 'Invalid warmup.');
+    plan.warmup = {mode, epochs: dimension(epochs, Number.MAX_SAFE_INTEGER)};
+  }
+  if (s.onecycle !== undefined) {
+    const {period, percent} = object(s.onecycle);
+    const length = dimension(period, Number.MAX_SAFE_INTEGER);
+    check(!plan.warmup && s.schedule === undefined && s.stages === undefined && length >= 3 &&
+      typeof percent === 'number' && percent > 0 && percent < 100, 'Invalid OneCycle schedule.');
+    plan.onecycle = {period: length, percent};
+  }
+  if (s.stages !== undefined) {
+    check(s.schedule === undefined && Array.isArray(s.stages) && s.stages.length > 0 && s.stages.length <= 64,
+      'Invalid learning rate stages.');
+    let start = 1;
+    plan.stages = s.stages.map(stage => {
+      const {mode, epochs, factor} = object(stage);
+      check((mode === 'linear' || mode === 'cosine' || mode === 'constant' || mode === 'exponential') &&
+        typeof factor === 'number' && Number.isFinite(factor) && factor >= 0 &&
+        (mode !== 'exponential' || (start > 0 && factor > 0)), 'Invalid learning rate stage.');
+      start = factor;
+      return {mode, epochs: dimension(epochs, Number.MAX_SAFE_INTEGER), factor};
+    });
   }
   if (s.validation !== undefined) {
     check(typeof s.validation === 'number' && s.validation > 0 && s.validation < 1, 'Invalid validation split.');

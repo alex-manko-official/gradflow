@@ -15,6 +15,8 @@ export interface Tensor {
   readonly dtype: Dtype;
   readonly shape: readonly number[];
   readonly data: Float32Array | Int32Array;
+  /** Explicit numeric objective mask. A target value of -1 remains ordinary data. */
+  readonly lossMask?: Uint8Array;
   /** Optional human labels carried over from a dataset (used by charts). */
   readonly featureNames?: readonly string[];
   readonly classNames?: readonly string[];

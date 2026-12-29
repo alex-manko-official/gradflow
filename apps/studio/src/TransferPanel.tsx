@@ -86,6 +86,8 @@ export default function TransferPanel(props: Props) {
     </div>
     <label><input type="checkbox" checked={overlap} disabled={saving} onChange={e => allow(e.target.checked)}/>
       Copy overlapping coordinates when sizes differ</label>
+    {props.model.layers.some(l=>l.type==='learned_position_2d')&&
+      <p>Overlap resizes learned 2D positions by bilinear interpolation. Prefix tokens stay separate.</p>}
     {error && <p className="lab-error" role="alert">{error}</p>}
     {report ? <>
       <strong role="status">{report.copied.toLocaleString()} of {report.total.toLocaleString()} values can be copied</strong>
@@ -95,7 +97,7 @@ export default function TransferPanel(props: Props) {
           <tbody>{report.slots.map((slot, i) => <tr key={i}>
             <td>{slot.layer + 1} · {slot.name} [{slot.shape.join(' × ')}]</td>
             <td>{slot.sourceLayer === undefined ? '—' : (slot.sourceLayer + 1) + ' · [' + slot.sourceShape?.join(' × ') + ']'}</td>
-            <td>{slot.match === 'block' ? 'Block' : slot.match === 'position' ? 'Position' : '—'}</td>
+            <td>{slot.grid ? 'Resize 2D' : slot.match === 'block' ? 'Block' : slot.match === 'position' ? 'Position' : '—'}</td>
             <td>{slot.copied ? slot.copied.toLocaleString() : 'Keep'}</td>
           </tr>)}</tbody>
         </table>

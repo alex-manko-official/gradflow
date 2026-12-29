@@ -13,14 +13,18 @@ function valid(y: tf.Tensor, loss: LossName) {
   return loss === 'crossentropy' ? tf.sum(y, -1) : tf.cast(tf.greaterEqual(y, 0), 'float32');
 }
 
-function perPosition(y: tf.Tensor, prediction: tf.Tensor, loss: LossName, probabilities: boolean) {
+function perPosition(y: tf.Tensor, prediction: tf.Tensor, loss: LossName, probabilities: boolean, smoothing: number) {
   if (loss === 'crossentropy') {
     // TF.js logSoftmax has a rank-2 gradient on some backends.
     const flat = tf.reshape(prediction, [-1, prediction.shape.at(-1)!]);
     const log = probabilities ? tf.log(tf.clipByValue(flat, 1e-7, 1)) : tf.logSoftmax(flat);
-    return tf.neg(tf.sum(tf.mul(tf.reshape(y, flat.shape), log), -1));
+    // Ignored class IDs are all-zero rows. Distribute mass only on active rows.
+    const labels = smoothing ? tf.add(tf.mul(y, 1 - smoothing),
+      tf.mul(tf.sum(y, -1, true), smoothing / flat.shape[1]!)) : y;
+    return tf.neg(tf.sum(tf.mul(tf.reshape(labels, flat.shape), log), -1));
   }
-  const labels = tf.maximum(y, 0);
+  const hard = tf.maximum(y, 0);
+  const labels = smoothing ? tf.add(tf.mul(hard, 1 - smoothing), smoothing / 2) : hard;
   const values = probabilities ? metrics.binaryCrossentropy(labels, prediction)
     : tf.losses.sigmoidCrossEntropy(labels, prediction, undefined, 0, tf.Reduction.NONE);
   return tf.mul(tf.reshape(values, [-1]), tf.reshape(valid(y, loss), [-1]));
@@ -35,7 +39,14 @@ export function objective(model: Model, targets: tf.Tensor[], predictions: tf.Te
     if (!weight) return tf.mul(tf.sum(pred), 0);
     if (classification(loss)) {
       const n = counts ? Math.max(1, counts[i]) : tf.maximum(1, tf.sum(valid(y, loss)));
-      return tf.mul(tf.div(tf.sum(perPosition(y, pred, loss, active)), n), weight);
+      return tf.mul(tf.div(tf.sum(perPosition(y, pred, loss, active, model.training?.labelSmoothing ?? 0)), n), weight);
+    }
+    if (y.rank > pred.rank) {
+      const [target, mask] = tf.unstack(y, 1);
+      const n = counts ? Math.max(1, counts[i]) : tf.maximum(1, tf.sum(mask));
+      const delta = tf.sub(pred, target);
+      const error = loss === 'mse' ? tf.square(delta) : tf.abs(delta);
+      return tf.mul(tf.div(tf.sum(tf.mul(error, mask)), n), weight);
     }
     const fn = lossFunction(loss, active, model.compile!.customLoss);
     const values = typeof fn === 'string' ? metrics[fn](y, pred) : fn(y, pred);
@@ -65,11 +76,11 @@ export function scoreBatch(model: Model, net: LayersModel, xs: tf.Tensor[], ys: 
 
 /** Default fits retain the TF.js training path. Structured labels need reductions
  * over positions instead of rows, including when a whole row is padding. */
-export function controlledFit(model: Model, ys: tf.Tensor[], validation?: tf.Tensor[]) {
-  if (model.compile!.lossWeights || (model.training?.accumulate ?? 1) > 1) return true;
+export function controlledFit(model: Model, net: LayersModel, ys: tf.Tensor[], validation?: tf.Tensor[]) {
+  if (model.training?.labelSmoothing || model.compile!.lossWeights || (model.training?.accumulate ?? 1) > 1) return true;
   const needsMask = (y: tf.Tensor, i: number) => {
     const kind = lossAt(model, i);
-    if (!classification(kind)) return false;
+    if (!classification(kind)) return y.rank > net.outputs[i].shape.length;
     return y.rank > 2 || tf.tidy(() => tf.min(valid(y, kind)).dataSync()[0] === 0);
   };
   return ys.some(needsMask) || validation?.some(needsMask);
@@ -85,8 +96,11 @@ export function controlledEpoch(model: Model, net: LayersModel, xs: tf.Tensor[],
   const windowSize = batchSize * Math.min(n, model.training?.accumulate ?? 1);
   const perRow = ys.map((y, i) => {
     const loss = lossAt(model, i);
-    if (!classification(loss)) return;
-    return tf.tidy(() => tf.sum(tf.reshape(valid(y, loss), [n, -1]), 1).dataSync());
+    if (!classification(loss) && y.rank === net.outputs[i].shape.length) return;
+    return tf.tidy(() => {
+      const mask = classification(loss) ? valid(y, loss) : tf.unstack(y, 1)[1];
+      return tf.sum(tf.reshape(mask, [n, -1]), 1).dataSync();
+    });
   });
   let updated = false;
   for (let from = 0; from < n; from += windowSize) {

@@ -225,8 +225,11 @@ function layout(layer: AdvancedLayer, inputs: number[][]) {
       ensure(key.length === 2 && value.length === 2 && key[0] === value[0],
         'Attention needs key and value sequences with the same number of steps.');
       const heads = l.type === 'multihead_attention' || l.type === 'masked_attention' ? l.heads : 1;
-      ensure(width % heads === 0, 'The query width must be divisible by the number of attention heads.');
-      ensure(steps * key[0] * heads <= 1_000_000, 'Attention needs too many scores. Shorten the sequences or use fewer heads.');
+      if(width%heads!==0){
+        const valid=Array.from({length:Math.min(width,128)},(_,i)=>i+1).filter(n=>width%n===0);
+        throw new GradflowError('The query width must be divisible by the number of attention heads. Width '+width+' supports '+valid.join(', ')+'.');
+      }
+      ensure(steps * key[0] * heads <= 1_000_000, 'Attention needs too many scores. Shorten the sequences or use fewer heads. For images, try larger patches or window attention.');
       if (l.type === 'attention') {
         ensure(width === key[1], 'Attention needs the same query and key width.');
         shape = [steps, value[1]];

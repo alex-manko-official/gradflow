@@ -1,4 +1,4 @@
-import {transforms, isTransformType} from '@gradflow/core';
+import {dimensionModes, transforms, isTransformType} from '@gradflow/core';
 import * as Blockly from 'blockly';
 import type { CategoryDef } from './blocks';
 
@@ -15,6 +15,9 @@ function layer(kind: string, message0: string, args0: object[], tooltip: string,
 }
 
 const defs = [
+  { type:'gradflow_dimension',message0:'size %1 %2 %3 %4',args0:[
+    {type:'field_input',name:'NAME',text:'width'},number('A'),choice('MODE',Object.entries(dimensionModes).map(([v,k])=>[k,v])),number('B')
+  ],colour,output:'Number',inputsInline:true,tooltip:'Build a dependent size. Value and round use the first input. In Network, edit all linked constants by name.'},
   ...Object.entries(transforms).map(([id,schema])=>{
     const message:string[]=[schema.label];
     const args:object[]=[];
@@ -85,6 +88,7 @@ export function mathLayerShadow(type: string, name: string): Blockly.serializati
     const TEXT = name === 'ORDER' ? '1, 0' : type === 'gradflow_op_parameter' ? 'in, 8' : '2, in';
     return { type: 'text', fields: { TEXT } };
   }
+  if(type==='gradflow_dimension')return {type:'math_number',fields:{NUM:1}};
   const id=type.slice(9);
   if(isTransformType(id)){
     const values:Record<string,number>=transforms[id].inputs;

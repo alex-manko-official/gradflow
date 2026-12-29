@@ -1,7 +1,7 @@
 import type { AstBlock as Block, WorkspaceState } from './interpreter';
 import { child, basePlan, makeOp, setArg, blockScalar, stack, automaticShape, shapeBlock, readNetworks, type NetworkNode, type NetworkPlan } from './blueprint';
 import { isTransformType, transforms } from './transformations';
-import { spatialDefaults } from './spatialLayers';
+import { spatialDefaults, spatialFieldOptions } from './spatialLayers';
 import { checkNetwork, inputNode, opKey, ports } from './networkCheck';
 
 export const diagramId = () => 'net_' + crypto.randomUUID();
@@ -42,6 +42,10 @@ export function makeNode(type: string, source?: string, component?: string): Net
   if (isTransformType(type)) {
     Object.assign(values,transforms[type].inputs);
     for(const [k,v] of Object.entries(transforms[type].fields))fields[k]=v[0];
+  }
+  if(Object.hasOwn(spatialFieldOptions,type)){
+    const options=spatialFieldOptions[type as keyof typeof spatialFieldOptions]!;
+    for(const [k,v] of Object.entries(options))fields[k]=v[0];
   }
   if (Object.hasOwn(spatialDefaults,type)) Object.assign(values,spatialDefaults[type as keyof typeof spatialDefaults]);
   switch (type) {
@@ -203,6 +207,7 @@ export function writeNetwork(state:WorkspaceState,plan:NetworkPlan):WorkspaceSta
         op=makeOp('graph_attention',diagramId(),{}, {LAYER:copyExpression(n.op),Q:parents[0],K:parents[1],V:parents[2]});
       } else op=makeOp('graph_apply',diagramId(),{}, {LAYER:copyExpression(n.op),SOURCE:group(parents)});
       // Preserve source IDs so weight transfers and the inspector can find moved layers.
+      if((opKey(n)==='graph_merge'||opKey(n)==='graph_concat') && 'data' in n.op)Object.assign(op,{data:n.op.data});
       op.id=n.id;
       if(n.relative){
         const layer=child(op,'LAYER')!;

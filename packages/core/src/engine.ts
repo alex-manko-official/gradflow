@@ -223,6 +223,14 @@ export function validateTrainingInputs(
   if (!x.data.every(Number.isFinite) || !y.data.every(Number.isFinite)) {
     throw new GradflowError('Inputs and targets must contain only finite numbers.', { blockId });
   }
+  if (y.lossMask) {
+    if (loss !== 'mse' && loss !== 'mae') {
+      throw new GradflowError('A numeric target mask needs MSE or MAE. For class labels use the classification mask.', { blockId });
+    }
+    if (y.lossMask.length !== y.data.length || !y.lossMask.every(v => v === 0 || v === 1)) {
+      throw new GradflowError('The numeric target mask must cover every target value with 0 or 1.', { blockId });
+    }
+  }
   if (flexible && loss !== 'bce' && loss !== 'crossentropy') return { classes: 1 };
   if (loss === 'bce') {
     if (!y.data.every(v => v === 0 || v === 1 || v === -1)) {
@@ -281,27 +289,13 @@ export function validateOutput(layers: LayerSpec[], loss: LossName, classes?: nu
   }
 }
 
-/** Decoupled weight decay applies to the parameters once per optimizer step,
- * before adding the Adam update computed from the original gradients. */
-class AdamW extends tf.AdamOptimizer {
-  override applyGradients(gradients: Parameters<tf.AdamOptimizer['applyGradients']>[0]): void {
-    const names = Array.isArray(gradients) ? gradients.map(g => g.name) : Object.keys(gradients);
-    tf.tidy(() => {
-      for (const name of names) {
-        const variable = tf.engine().registeredVariables[name];
-        variable.assign(tf.mul(variable, 1 - this.learningRate * 0.01));
-      }
-    });
-    super.applyGradients(gradients);
-  }
-}
-
 function makeOptimizer(c: CompileSpec): tf.Optimizer {
   switch (c.optimizer) {
-    case 'adam': return tf.train.adam(c.lr);
+    // Decoupled decay runs in freezeScope with the actual epoch rate, once per
+    // update, so group overrides, accumulation and frozen coordinates agree.
+    case 'adam': case 'adamw': return tf.train.adam(c.lr);
     case 'sgd': return tf.train.sgd(c.lr);
     case 'rmsprop': return tf.train.rmsprop(c.lr, 0.99);
-    case 'adamw': return new AdamW(c.lr, 0.9, 0.999);
   }
 }
 
@@ -443,7 +437,13 @@ export function targetTensor(y: Tensor, loss: LossName, classes: number, shape: 
   }
   const actual = y.shape.length === 1 ? [1] : y.shape.slice(1);
   if (shape.join() !== actual.join()) throw new GradflowError('Regression targets need [batch, ' + shape + '], got [' + y.shape + '].', { blockId: id });
-  return tf.tensor(y.data, [y.shape[0], ...shape], 'float32');
+  // Keep the mask beside its values through gathering, shuffling and validation splits.
+  // Axis 1 is internal and removed before comparing targets with outputs.
+  const full = [y.shape[0], ...shape];
+  if (y.lossMask) return tf.tidy(() => tf.stack([
+    tf.tensor(y.data, full, 'float32'), tf.tensor(y.lossMask!, full, 'float32'),
+  ], 1));
+  return tf.tensor(y.data, full, 'float32');
 }
 
 function alignLabels(y: Tensor, names: string[] | undefined, blockId?: string): Tensor {
@@ -765,7 +765,7 @@ export function evaluateLoss(model: Model, x: Batches, y: Batches, blockId?: str
       return targetTensor(aligned, loss, classes, seq.outputs[i].shape.slice(1) as number[], blockId);
     });
     const inputs = xs.map(nativeInput);
-    return controlledFit(model, targets) ? scoreBatch(model, seq, inputs, targets).loss : totalLoss(seq, inputs, targets);
+    return controlledFit(model, seq, targets) ? scoreBatch(model, seq, inputs, targets).loss : totalLoss(seq, inputs, targets);
   });
 }
 

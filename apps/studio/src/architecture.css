@@ -1,0 +1,29 @@
+.arch-dialog {
+  color:var(--ink); background:var(--paper-hi); border:1px solid var(--rule);
+  border-radius:12px; box-shadow:0 12px 64px #49352530; padding:20px;
+  width:min(480px,94vw); max-height:88vh; overflow:auto; font:13px/1.5 var(--font-ui);
+}
+.arch-dialog::backdrop {background:#302b224f;}
+.arch-dialog header,.arch-dialog footer,.arch-controls,.axis-list>div,.net-estimate dl div {
+  display:flex; gap:8px; align-items:center; justify-content:space-between;
+}
+.arch-dialog header {font-size:17px;}
+.arch-dialog p,.arch-controls label {color:var(--ink-soft);}
+.arch-dialog footer {justify-content:flex-end; margin-top:14px;flex-wrap:wrap;}
+.arch-controls {align-items:stretch;margin:14px 0;flex-wrap:wrap;}
+.arch-controls label {display:grid;gap:4px;flex:1;min-width:96px;}
+.arch-controls input,.arch-controls select,.axis-list input {width:100%;min-width:0;}
+.axis-list {display:grid; gap:5px;}
+.axis-list>div {border:1px solid var(--rule);border-radius:7px; padding:6px 12px 6px 6px;}
+.axis-list>div.active {border-color:var(--accent);background:var(--green-soft,#ebf3e8);}
+.axis-list button {cursor:grab;}
+.axis-list strong {font:13px var(--font-mono);}
+.arch-preview {display:flex;flex-wrap:wrap;gap:8px;padding:12px;border-radius:7px;background:var(--paper-deep);font:12px/1.5 var(--font-mono);}
+.arch-preview span {background:var(--paper-hi);padding:3px 6px;border-radius:4px;}
+.arch-preview b {color:var(--accent);}
+.net-estimate summary {cursor:pointer;color:var(--accent);}
+.net-estimate input {width:70px;margin:6px;}
+.net-estimate dd {margin:0;font:11px var(--font-mono);}
+.net-estimate dl div {padding:4px 0;border-bottom:1px solid var(--rule-soft);}
+.net-estimate [role=alert] {color:var(--red);}
+.net-row {flex-wrap:wrap;}

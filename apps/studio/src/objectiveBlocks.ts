@@ -8,7 +8,36 @@ const option = (type: string, message0: string, args: string[], tooltip: string)
   previousStatement: null, nextStatement: null, tooltip,
 });
 
+const ramp = (stage: boolean) => ({
+  type: 'field_dropdown', name: 'MODE', options: stage
+    ? [['cosine','cosine'], ['linear','linear'], ['constant','constant'], ['exponential','exponential']]
+    : [['linear','linear'], ['cosine','cosine']],
+});
+
 const definitions = [
+  {
+    type: 'gradflow_mask_numeric', colour, message0: 'numeric targets %1 with mask %2',
+    args0: [socket('TARGETS', 'Tensor'), socket('MASK', 'Tensor')], output: 'Tensor',
+    tooltip: 'MSE or MAE over selected values. Use 1 to count, 0 to ignore. A [batch, patches] mask covers all features of each patch.',
+  },
+  option('smoothing', 'for %1 smooth labels by %2', ['AMOUNT'],
+    'Use a fraction in [0, 1) to blend classification targets with a uniform distribution. Masked labels stay ignored.'),
+  option('decay', 'for %1 weight decay %2', ['DECAY'],
+    'Decoupled decay for all trainable parameters. AdamW defaults to 0.01, other optimizers to 0.'),
+  option('group_decay', 'for %1 layers %2 to %3 weight decay %4', ['FIRST', 'LAST', 'DECAY'],
+    'Override decay on a range of layers, starting at 1. Shared parameters have a single setting.'),
+  {
+    ...option('warmup', 'for %1 warm up %2 over %3 epochs', [],
+      'Ramp up to the compile rate before the main schedule or stages.'),
+    args0: [socket('MODEL', 'Model'), ramp(false), socket('EPOCHS')],
+  },
+  option('onecycle', 'for %1 OneCycle over %2 epochs peak at %3 %%', ['PERIOD', 'PERCENT'],
+    'Single cosine rise and decay. The compile rate is the peak. Set a duration of at least 3 epochs and a peak between 0 and 100 percent.'),
+  {
+    ...option('stage', 'for %1 append %2 stage for %3 epochs ending at %4 × base rate', [],
+      'Stack stages in order after warmup. Each factor is relative to the compile rate. The last rate is held if training continues.'),
+    args0: [socket('MODEL', 'Model'), ramp(true), socket('EPOCHS'), socket('FACTOR')],
+  },
   option('weight', 'for %1 multiply loss of output %2 by %3', ['INDEX', 'WEIGHT'],
     'Use after compile. The total loss is the sum of weighted output losses. Use 0 to disable an output.'),
   {
@@ -34,5 +63,7 @@ export function defineObjectiveBlocks() {
 export function objectiveShadow(type: string, name: string): Blockly.serialization.blocks.State | undefined {
   if (!OBJECTIVE_CATEGORY.blocks.includes(type)) return;
   const defaults: Record<string, number> = { INDEX: 1, WEIGHT: 1, CLIP: 1, ACCUMULATE: 1, FIRST: 1, LAST: 1, SCALE: 0.1 };
+  Object.assign(defaults, { AMOUNT: 0.05, DECAY: type.endsWith('_group_decay') ? 0 : 0.01,
+    EPOCHS: type.endsWith('_stage') ? 5 : 3, PERIOD: 20, PERCENT: 30, FACTOR: 0.1 });
   if (Object.hasOwn(defaults, name)) return { type: 'math_number', fields: { NUM: defaults[name] } };
 }

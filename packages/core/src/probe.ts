@@ -59,7 +59,8 @@ function sampleBatch(batch: Batches, row: number, rows: number, id?: string): Te
       throw new GradflowError('Use input and target tensors with the same number of samples.', { blockId: id });
     }
     const width = t.data.length / rows;
-    return { ...t, shape: [1, ...t.shape.slice(1)], data: t.data.slice(row * width, (row + 1) * width) };
+    return { ...t, shape: [1, ...t.shape.slice(1)], data: t.data.slice(row * width, (row + 1) * width),
+      ...(t.lossMask && { lossMask: t.lossMask.slice(row * width, (row + 1) * width) }) };
   });
 }
 

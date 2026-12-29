@@ -35,7 +35,8 @@ export interface WeightTrace {
 
 function shapeOnly(model:Model):Model {
   const {native,training,history,trainedEpoch,...meta}=model;
-  return {...meta,layers:meta.layers.slice(),frozen:model.frozen && structuredClone(model.frozen)};
+  return {...meta,layers:meta.layers.slice(),frozen:model.frozen && structuredClone(model.frozen),
+    ...(training?.labelSmoothing && { training:{labelSmoothing:training.labelSmoothing} })};
 }
 
 /** Match the same operation across unrolled cell applications. Layer order alone
@@ -60,11 +61,12 @@ function take(weights: ReturnType<typeof weightSlots>):ModelWeight[] {
 }
 function sample(t:Tensor,count:number):Tensor {
   const size=t.data.length/t.shape[0];
-  return {...t,shape:[count,...t.shape.slice(1)],data:t.data.slice(0,size*count)};
+  return {...t,shape:[count,...t.shape.slice(1)],data:t.data.slice(0,size*count),
+    ...(t.lossMask && {lossMask:t.lossMask.slice(0,size*count)})};
 }
 function captureRows(trace:WeightTrace, event:Exclude<InspectionEvent,{kind:'step'}>) {
   const x=asArray(event.inputs), y=asArray(event.targets);
-  const bytes=[...x,...y].reduce((n,t)=>n+t.data.byteLength/t.shape[0],0);
+  const bytes=[...x,...y].reduce((n,t)=>n+(t.data.byteLength+(t.lossMask?.byteLength??0))/t.shape[0],0);
   const rows=Math.min(x[0].shape[0],64,Math.floor(2*1024*1024/bytes));
   if (!rows) return;
   trace.inputs=alignPaddedInputs(trace.model,x.map(t=>sample(t,rows)));

@@ -184,7 +184,7 @@ function applyStep(model: Model, id: string, net: LayersModel, guard: ReturnType
       const full = (x: tf.Tensor) => x.rank ? x : tf.mul(tf.onesLike(weight), x);
       const fresh = full(runFormula(rule.state, args));
       const proposed = full(runFormula(rule.update, { ...args, state: fresh }));
-      const scaled = guard?.scaleUpdate(weight.name, weight, proposed) ?? proposed;
+      const scaled = guard?.scaleUpdate(weight.name, weight, proposed, rule.lr) ?? proposed;
       return {
         data: snapshot(guard?.protect(weight.name, scaled) ?? scaled, id),
         state: snapshot(guard?.protect(weight.name, fresh, state) ?? fresh, id),
