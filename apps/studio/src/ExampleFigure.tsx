@@ -1,6 +1,7 @@
 import { memo, type ReactNode } from 'react';
 import { loadIris, loadDigits } from '@gradflow/core';
 import { COLORS } from './theme';
+import startIcon from './start.svg';
 
 // Small, deterministic illustrations. Opening the library never runs a program.
 // All geometry is in a 300 × 148 view box, including labels and plot margins.
@@ -818,8 +819,10 @@ function tokens(id: string) {
     case 'starter':
       return (
         <>
-          <path d="M67 77q0-30 34-30h38q20 0 34 14h56v40H113l-7 6H89l-6-6H67Z" fill={gold} />
-          {text(148, 81, 'when ▶ clicked', COLORS.ink, 14, 600)}
+          <path d="M76 61c30-27 86-27 116 0h26q6 0 6 6v32q0 6-6 6h-89l-7 7h-20l-7-7H82q-6 0-6-6Z" fill={gold} />
+          {text(104, 83, 'when', paper, 14, 600)}
+          <image href={startIcon} x={131} y={71} width={24} height={24}/>
+          {text(187, 83, 'clicked', paper, 14, 600)}
         </>
       );
   }

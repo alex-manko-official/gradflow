@@ -30,6 +30,9 @@ export function defineTheme(): Blockly.Theme {
   return Blockly.Theme.defineTheme('gradflow', {
     name: 'gradflow',
     base: Blockly.Themes.Classic,
+    blockStyles: {
+      gradflow_start: { colourPrimary: COLORS.events, hat: 'cap' },
+    },
     componentStyles: {
       workspaceBackgroundColour: COLORS.paper,
       toolboxBackgroundColour: '#FFFFFF',

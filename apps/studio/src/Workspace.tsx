@@ -12,6 +12,37 @@ import ComponentDialog from './ComponentDialog';
 /** Preview scale for the palette flyout: readable cards, independent of workspace zoom. */
 const FLYOUT_PREVIEW_SCALE = 0.9;
 
+// Older projects could put the start event after another command or inside
+// a loop. Keep both stacks and everything below the event when reopening them.
+function separateStartBlocks(raw: unknown) {
+  type BlockState = Blockly.serialization.blocks.State;
+  const state = raw as { blocks?: { blocks?: BlockState[] } };
+  const roots = state?.blocks?.blocks;
+  if (!Array.isArray(roots)) return state;
+
+  const pending = roots.slice();
+  const misplaced: Blockly.serialization.blocks.ConnectionState[] = [];
+  while (pending.length) {
+    const block = pending.pop()!;
+    for (const edge of [block.next, ...Object.values(block.inputs ?? {})]) {
+      if (!edge?.block) continue;
+      pending.push(edge.block);
+      if (edge.block.type === 'gradflow_when_clicked') misplaced.push(edge);
+    }
+  }
+  if (!misplaced.length) return state;
+
+  // Clone the graph once so the edges refer to the copied blocks, leaving
+  // the original project and any undo snapshot untouched.
+  const copy = structuredClone({roots, misplaced});
+  const right = roots.reduce((max, root) => Math.max(max, root.x ?? 0), 0);
+  copy.misplaced.forEach((edge, i) => {
+    copy.roots.push({...edge.block!, x: right + (i + 1) * 400, y: 40});
+    delete edge.block;
+  });
+  return {...state, blocks: {...state.blocks, blocks: copy.roots}};
+}
+
 export interface WorkspaceHandle {
   workspace: Blockly.WorkspaceSvg | null;
   /** Serialise the current program to Blockly JSON. */
@@ -158,7 +189,7 @@ export default function Workspace({ onWorkspaceReady, onHandle, onChanged, onMod
           Blockly.Events.disable();
           try {
             ws.clear();
-            Blockly.serialization.workspaces.load(state as object, ws, { recordUndo: false });
+            Blockly.serialization.workspaces.load(separateStartBlocks(state), ws, { recordUndo: false });
           } catch (e) {
             // A malformed or newer import must not replace the current project.
             ws.clear();

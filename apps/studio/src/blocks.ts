@@ -12,6 +12,7 @@ import { defineImageBlocks, IMAGE_CATEGORIES } from './imageBlocks';
 import { defineVisualBlocks, VISUAL_CATEGORIES } from './visualBlocks';
 import { defineComposerBlocks, GRAPH_CATEGORY, FIT_CATEGORY, INSPECT_CATEGORY } from './composerBlocks';
 import { COLORS } from './theme';
+import startIcon from './start.svg';
 import { defineLanguageBlocks, LANGUAGE_CATEGORIES } from './languageBlocks';
 import { defineNetworkBlocks, NETWORK_CATEGORIES } from './networkBlocks';
 import { defineModuleBlocks, MODULE_CATEGORY } from './moduleBlocks';
@@ -30,11 +31,11 @@ export function defineGradflowBlocks(): void {
     /* -------------------------------- Events -------------------------------- */
     {
       type: 'gradflow_when_clicked',
-      message0: 'when ▶ clicked',
-      ...stmt,
-      colour: COLORS.events,
-      hat: 'cap',
-      tooltip: 'Starting point of the program — press ▶ Run to execute.',
+      message0: 'when %1 clicked',
+      args0: [{ type: 'field_image', src: startIcon, width: 22, height: 22, alt: 'Run' }],
+      nextStatement: null,
+      style: 'gradflow_start',
+      tooltip: 'Press Run to start here. Attach commands below this block.',
       helpUrl: '',
     },
 
