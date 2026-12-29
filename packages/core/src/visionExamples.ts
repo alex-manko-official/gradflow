@@ -25,9 +25,15 @@ function canvas(prefix: string, introduction: string) {
     assign(name, op('graph_model', { INPUTS: group(...inputs), OUTPUTS: group(...outputs) }));
   const two = () => ({ PH: n(2), PW: n(2) });
   const full = () => ({ HEIGHT: n(8), WIDTH: n(8), ...two() });
-  const patches = () => op('patchify', { ...two(), SY: n(0), SX: n(0) });
+  const patchSize = () => op('dimension', { A: n(2), B: n(1) }, { NAME: 'Patch size', MODE: 'value' });
+  const side = () => op('dimension', { A: n(8), B: patchSize() }, { NAME: 'Grid side', MODE: 'divide' });
+  const patches = (linked = false) => op('patchify', {
+    ...(linked ? { PH: patchSize(), PW: patchSize() } : two()), SY: n(0), SX: n(0),
+  });
   const reconstruct = () => op('unpatchify', { ...full(), SY: n(0), SX: n(0) });
-  const positions = (prefix = 0) => op('learned_position_2d', { ROWS: n(4), COLS: n(4), PREFIX: n(prefix) });
+  const positions = (prefix = 0, linked = false) => op('learned_position_2d', {
+    ROWS: linked ? side() : n(4), COLS: linked ? side() : n(4), PREFIX: n(prefix),
+  });
   const conv = (filters = 8) => op('conv2d', { FILTERS: n(filters), KERNEL: n(3), STRIDE: n(1) }, { PADDING: 'same', BIAS: true });
   const predict = (x = 'samples', index = 1) => op('predict_head', { MODEL: get('model'), X: get(x), INDEX: n(index) });
   const heat = (title: string, data: string, labels?: string) => emit(op('visual_heatmap', {
@@ -177,11 +183,11 @@ function transformer(variant: Variant) {
     put('map', pool(), 'active features');
     put('vectors', op('grid_to_tokens'), 'map');
   } else {
-    put('patches', patches(), 'image');
+    put('patches', patches(variant === 'mini'), 'image');
     put('vectors', dense(8), 'patches');
   }
   put('with CLS', op('cls_token'), 'vectors');
-  put('positioned', positions(1), 'with CLS');
+  put('positioned', positions(1, variant === 'mini'), 'with CLS');
   if (variant === 'explorer') {
     put('normalized', op('layernorm'), 'positioned');
     put('attention', op('multihead_attention', { HEADS: n(4) }), 'normalized');

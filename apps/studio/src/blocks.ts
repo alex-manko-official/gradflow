@@ -641,6 +641,7 @@ export const CATEGORIES: CategoryDef[] = [
   ...NETWORK_CATEGORIES,
   COMPONENT_CATEGORY,
   MODULE_CATEGORY,
+  {id:'shelf',label:'My blocks',hint:'Save branches and formulas for use in other projects',colour:'#675792',blocks:[]},
   ...ADVANCED_CATEGORIES,
   MATH_LAYER_CATEGORY,
   ...WORKSHOP_CATEGORIES,

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as Blockly from 'blockly';
 import { defineGradflowBlocks } from './blocks';
+import { PersonalBlocks, registerShelf } from './PersonalBlocks';
 import { buildPaletteToolbox, registerProjectToolbox } from './toolbox';
 import { defineTheme } from './theme';
 import { moduleMenu } from './moduleBlocks';
@@ -35,6 +36,7 @@ let blocksDefined = false;
 export default function Workspace({ onWorkspaceReady, onHandle, onChanged, onModuleBranch }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const wsRef = useRef<Blockly.WorkspaceSvg | null>(null);
+  const [saving,shelf]=useState<Blockly.Block|null>();
   const [error, setError] = useState<string | null>(null);
   const [componentSource, setComponentSource] = useState<Blockly.BlockSvg | null>(null);
   const callbacksRef = useRef({ onWorkspaceReady, onHandle, onChanged, onModuleBranch });
@@ -73,6 +75,7 @@ export default function Workspace({ onWorkspaceReady, onHandle, onChanged, onMod
       });
       wsRef.current = ws;
       registerProjectToolbox(ws);
+      const unregisterShelf=registerShelf(ws,block=>shelf(block??null));
       const unregisterModules = moduleMenu(ws);
       const unregisterBranch = branchMenu(ws, request => callbacksRef.current.onModuleBranch(request));
       const unregisterComponents = componentMenu(ws, setComponentSource);
@@ -225,6 +228,7 @@ export default function Workspace({ onWorkspaceReady, onHandle, onChanged, onMod
       ws.addChangeListener(onChange);
 
       return () => {
+        unregisterShelf();
         unregisterComponents();
         unregisterModules();
         unregisterBranch();
@@ -247,6 +251,7 @@ export default function Workspace({ onWorkspaceReady, onHandle, onChanged, onMod
   }
   return <>
     <div ref={hostRef} className="workspace-host" aria-label="Block workspace" />
+    {saving!==undefined&&<PersonalBlocks source={saving} close={()=>{shelf(undefined);wsRef.current?.getToolbox()?.refreshSelection();}}/>}
     {componentSource && <ComponentDialog source={componentSource} close={() => setComponentSource(null)} />}
   </>;
 }

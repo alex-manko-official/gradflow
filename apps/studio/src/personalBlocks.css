@@ -1,0 +1,14 @@
+.personal-blocks {margin:auto;padding:20px;width:min(490px,94vw);max-height:85dvh;border-radius:12px;border:1px solid var(--rule);background:var(--paper-hi);color:var(--ink);font:13px/1.5 var(--font-ui);}
+.personal-blocks::backdrop {background:#241e1988;}
+.personal-blocks header,.personal-blocks label,.personal-blocks>div {display:flex;align-items:center;gap:8px;justify-content:space-between;margin:9px 0;}
+.personal-blocks>div {padding:7px; background:var(--paper);overflow-wrap:anywhere;}
+.personal-blocks header {font-size:17px;}
+.personal-blocks>div span {flex:1;}
+.personal-blocks small {display:block;color:var(--ink-soft);}
+.personal-blocks p {color:var(--ink-soft);}
+.personal-blocks [role=alert] {color:var(--red);}
+.personal-blocks input,.personal-blocks button {appearance:auto;min-width:0;background:white;max-width:70%;border:1px solid var(--rule);border-radius:6px;padding:6px;color:var(--ink);font:inherit;}
+.personal-blocks button {cursor:pointer;}
+.personal-blocks button:hover {border-color:var(--accent);color:var(--accent);}
+.personal-blocks form button {background:var(--accent);color:white;}
+.gf-cat-dot.gf-cat-shelf {background:#675792;}

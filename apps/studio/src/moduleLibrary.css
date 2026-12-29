@@ -139,3 +139,10 @@
   .module-library section { padding: 15px; }
   .module-library .ml-inputs { grid-template-columns: 1fr 60px 1.3fr; }
 }
+
+.ml-layout aside .ml-presets {padding:10px 0;border-bottom:1px solid var(--rule);margin:8px 0;overflow:visible;}
+.ml-layout aside .ml-presets select {display:block;width:100%;margin:6px 0;min-width:0;}
+.ml-layout aside .ml-presets p {font-size:12px;margin:6px 0;}
+.ml-presets summary {cursor:pointer;color:var(--accent);}
+.ml-presets>div {display:flex;justify-content:space-between;margin:6px 0;gap:6px;}
+.ml-presets button {max-width:100%;overflow-wrap:anywhere;white-space:normal;}

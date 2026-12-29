@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  architectureModules, architectureModule, type ArchitectureModule,
   moduleHints, modulePlan, inputNode, portRole, diagramId, disposeModel, exportModule, importModule, listModuleNames, makeOp, moduleSettings, restoreModel, saveFrame, testModule,
   type AstBlock, type ProgramFile, type WeightTimeline, type WorkspaceState,
 } from '@gradflow/core';
@@ -151,6 +152,23 @@ type Pending = { text: string; name: string; def: AstBlock; companion: boolean; 
 export default function ModuleLibrary({ state, onApply, onOpen, onClose, timeline, put }: Props) {
   const names = listModuleNames(state);
   const [page, view] = useState<Page>(names.length ? 'inspect' : 'create');
+  const shelfKey='gradflow:modules:v1';
+  const [shelf,saveShelf]=useState<{name:string;text:string}[]>(()=>{
+    try{const data=JSON.parse(localStorage.getItem(shelfKey)??'[]');
+      return Array.isArray(data)?data.filter(v=>typeof v?.name==='string'&&typeof v.text==='string'):[];}
+    catch{return [];}
+  });
+  const [template,preset]=useState<ArchitectureModule>('Transformer encoder');
+  function store(items:typeof shelf){
+    try{localStorage.setItem(shelfKey,JSON.stringify(items));saveShelf(items);warn('');}
+    catch{warn('Browser storage is full. Export the module to a file.');}
+  }
+  function addTemplate(label:string,raw?:string){
+    try{
+      const data=importModule(state,raw??architectureModule(template),freshName(label,names));
+      onApply(data.state);choose(data.name);navigate('inspect');notify('Added '+data.name+'. Insert it from Modules in the layer list.');
+    }catch(e){warn((e as Error).message);}
+  }
   const [picked, choose] = useState(names[0] ?? '');
   const current = find(state, picked) ?? find(state, names[0]);
   const name = current ? nameOf(current) : '';
@@ -245,6 +263,19 @@ export default function ModuleLibrary({ state, onApply, onOpen, onClose, timelin
             const file = e.target.files?.[0]; e.target.value = ''; if (file) void upload(file);
           }} />
         </div>
+        <section className="ml-presets">
+          <label>Architecture presets<select aria-label="Architecture presets" value={template} onChange={e=>preset(e.target.value as ArchitectureModule)}>
+            {Object.keys(architectureModules).map(n=><option key={n}>{n}</option>)}
+          </select></label>
+          <p>{architectureModules[template]}</p>
+          <button disabled={busy} onClick={()=>addTemplate(template)}>+ Add to project</button>
+        </section>
+        {!!shelf.length&&<details className="ml-presets"><summary>My modules · {shelf.length}</summary>
+          {shelf.map(v=><div key={v.name}>
+            <button disabled={busy} onClick={()=>addTemplate(v.name,v.text)}>+ {v.name}</button>
+            <button aria-label={'Remove saved '+v.name} disabled={busy} onClick={()=>store(shelf.filter(x=>x!==v))}>×</button>
+          </div>)}
+        </details>}
         <nav aria-label="Saved modules">
           {names.map((n, i) => <button key={i} disabled={busy} aria-pressed={page === 'inspect' && n === name}
             onClick={() => { choose(n); navigate('inspect'); }}>{n}</button>)}
@@ -260,6 +291,10 @@ export default function ModuleLibrary({ state, onApply, onOpen, onClose, timelin
             <button disabled={busy} onClick={() => { onClose(); onOpen(name); }}>Open definition</button>
             <button disabled={busy} onClick={() => navigate('copy')}>Duplicate</button>
             <button disabled={busy} onClick={() => navigate('export')}>Export…</button>
+            <button disabled={busy} onClick={()=>{
+              try{store([...shelf.filter(v=>v.name!==name),{name,text:exportModule(state,name)}]);}
+              catch(e){warn((e as Error).message);}
+            }}>{shelf.some(v=>v.name===name)?'Update My modules':'Save to My modules'}</button>
           </div>
           <ModuleTest key={current.id} state={state} def={current} />
         </> : page === 'export' ? <>

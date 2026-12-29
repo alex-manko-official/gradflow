@@ -51,7 +51,7 @@ export function buildPaletteToolbox(categories: CategoryDef[] = CATEGORIES) {
       colour: cat.colour,
       tooltip: cat.hint,
       cssconfig: { icon: `gf-cat-dot gf-cat-${cat.id}` },
-      ...(cat.id === 'variables' || cat.id === 'functions' || cat.id === 'components' || cat.id === 'modules'
+      ...(cat.id === 'variables' || cat.id === 'functions' || cat.id === 'components' || cat.id === 'modules' || cat.id === 'shelf'
         ? { custom: 'GF_' + cat.id.toUpperCase() }
         : { contents: cat.blocks.map((type) => ({ kind: 'block', ...paletteBlock(type) })) }),
     })),
