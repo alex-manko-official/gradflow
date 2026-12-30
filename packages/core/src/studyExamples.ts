@@ -18,6 +18,18 @@ function demo(slug:string,name:string,settings:Partial<Study> & Pick<Study,'targ
   return {id:slug,name,blurb:'Practice with synthetic data. Explore features in Data, run cross-validation and export a Kaggle submission.',
     workspace:()=>studyWorkspace(s),files:[{name:s.train,text:train.join('\n')},{name:s.test,text:test.join('\n')},{name:s.sample,text:sample.join('\n')}]};
 }
+export const CLUSTER_EXAMPLE:ExampleInfo={
+  id:'customer-groups',name:'Customer groups · K-means clustering',
+  blurb:'Group customers by orders and basket size. Each row has an ID and two features, with no known group.',
+  files:[{name:'customers.csv',text:['customer_id,orders,average_basket',
+    ...Array.from({length:36},(_,i)=>{
+      const [orders,basket]=[[3,18],[5,90],[20,42]][i%3];
+      return [1001+i,orders+i%5-2,basket+i*7%17-8].join(',');
+    })].join('\n')}],
+  workspace:()=>studyWorkspace({...defaultStudy,model:'K-means',target:'',train:'customers.csv',test:'',sample:'',
+    id:'customer_id',result:'clusters.csv',predictionName:'cluster'}),
+};
+
 export const STUDY_EXAMPLES = [
   demo('titanic','Titanic · Passenger survival',{target:'Survived',id:'PassengerId',second:'Linear'},
     ['Pclass','Sex','Age','Fare','Embarked'],i=>[String(101+i),+(i%3===0 || i%5===1),

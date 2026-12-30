@@ -12,10 +12,25 @@ Practice files contain synthetic data. They demonstrate file contracts and model
 | --- | --- |
 | Titanic | PassengerId and Survived, two classifiers and a probability blend |
 | House Prices | Id and SalePrice with log-transformed targets and RMSLE |
+| Customer groups | Group 36 synthetic customers by order count and average basket size using K-means, with no known labels |
 | Spaceship Titanic | PassengerId and Transported, with a separate group feature used for splitting |
 | Digit Recognizer | Small pixel tables, generated 1-based IDs and a reordered ImageId,Label template |
 | Image labels | Binary probability for the second class from color features |
 | Neural submission | A network editable in Network, one held-out fold, prediction rows and a template check in Blocks |
+
+## Choose a learning task
+
+The task block describes what the model should learn from a table. **Fit** trains the model. You can connect the task directly to Fit or pass it through **Features** to select columns and exclude an ID.
+
+| Task | What the model learns | Example |
+| --- | --- | --- |
+| Classification | Predict a category from a labeled column | Did the passenger survive? |
+| Regression | Predict a number from a labeled column | What is the sale price? |
+| Clustering | Group rows with similar features, without a target column | Which customers have similar ordering patterns? |
+
+Open **Data → Clustering** or **Examples → Competitions → Customer groups** and press **Run**. Visuals shows the number of rows in each group. The result file pairs each customer ID with a cluster number. These numbers identify groups and have no ranking.
+
+For your own data, a single training CSV is enough for clustering. Choose **Clustering** in Data, check the feature columns and row ID, and select the number of clusters. By default, the result covers the training rows. Adding a separate test table assigns its rows to the learned clusters. In Blocks, connect the K-means estimator to Fit, leave validation empty and choose **Labels** on Predict. Supervised metrics and prediction blending require a different task.
 
 ## Use competition files
 
@@ -41,10 +56,11 @@ Choose 2–20 folds. The earliest time window provides training history and has 
 
 Studio loads Python and scikit-learn into a local worker on the first fit. You can continue to use the editor while Python loads. **Stop** cancels a fit. The worker clears its models after each run and can reuse the Python runtime for the next run.
 
-For each fold, a scikit-learn pipeline learns preprocessing on that fold's training rows. Choose mean, median or zero for missing numeric values and standard, min-max or no scaling. One-hot encoding handles unseen categories with zeros and groups infrequent categories above 64 categories per column. Ordinal encoding uses −1 for unknown categories. In Data, RMSLE selects log regression. The model learns log1p targets, inverts the transform on predictions and clips negative outputs to zero. You can choose a task and metric independently in Blocks.
+For each fold, a scikit-learn pipeline learns preprocessing on that fold's training rows. Choose mean, median or zero for missing numeric values and standard, min-max or no scaling. One-hot encoding handles unseen categories with zeros and groups infrequent categories above 64 categories per column. Ordinal encoding uses −1 for unknown categories. For regression, **Target scale** switches between the original numbers and log(1 + y). Choosing RMSLE in Data suggests the log scale. You can change it independently. With log scaling, the model learns from nonnegative targets and converts predictions back to the original units. Older log regression blocks load with that scale selected.
 
 | Estimator block | scikit-learn classes | Editable settings |
 | --- | --- | --- |
+| K-means | KMeans for clustering | Number of clusters, seed |
 | Random forest | RandomForestClassifier, RandomForestRegressor | Trees, maximum depth |
 | Decision tree | DecisionTreeClassifier, DecisionTreeRegressor | Maximum depth |
 | Linear | LogisticRegression, Ridge | C or alpha |
@@ -63,7 +79,7 @@ For binary metrics the positive class is the second sorted label. Multiclass pre
 
 Open **Blocks** and expand **Competitions** at the top of the left panel. To see the pieces already connected, load Titanic in Data and choose **View blocks**. For a new stack, connect file reads and assignments under the start block. Store a value with **set** and use its variable wherever you need that result again.
 
-1. **Data & target** reads a CSV, sets a task and target, and selects columns. Connect the optional test table to restrict automatic feature selection to shared columns. You can train with only a training table.
+1. **Data & task** reads a CSV, defines the learning task and selects columns. Connect the optional test table to restrict automatic feature selection to shared columns. You can train with only a training table.
 2. **Feature engineering** includes filters, joins, grouping, calculations, clipping and encoding. Use the preprocessing block on **Fit** for transformations that should learn inside each fold. Apply manual target encoding only after splitting. Excluding the current row alone cannot prevent other validation labels from leaking.
 3. **Validation** creates a reusable split plan. **Fold rows** selects the training or validation portion by 1-based fold number for custom workflows. **Held-out rows** returns predictions from the folds of a fitted model.
 4. **Estimators** offers a separate block for each model in the table above. Save an estimator in a variable or plug it into **Fit**.

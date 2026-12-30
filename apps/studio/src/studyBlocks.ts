@@ -1,4 +1,4 @@
-import { competitionDefs } from './competitionBlocks';
+import { competitionDefs, defineTaskBlock } from './competitionBlocks';
 import * as Blockly from 'blockly';
 import { classMetrics, continuousMetrics, estimators, foldMethods } from '@eidovel/core';
 import { COLORS } from './theme';
@@ -68,5 +68,6 @@ const defs = [
 ];
 
 export function defineStudyBlocks() {
+  defineTaskBlock();
   Blockly.defineBlocksWithJsonArray(defs.filter(d=>!Blockly.Blocks[d.type]).map(d=>({...d,inputsInline:false})));
 }

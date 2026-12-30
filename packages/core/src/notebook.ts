@@ -38,7 +38,9 @@ function external(engine:Engine,gpu:boolean,s:StudyProgram) {
 }
 
 export function exportStudy(s:StudyProgram, engine:Engine='Study models', gpu=false, format:'py'|'ipynb'='ipynb') {
-  const files=[s.train,s.test,...(s.sample?[s.sample]:[]),s.result,'validation.csv'];
+  const cluster=s.model==='K-means';
+  if(cluster && engine!=='Study models')throw new EidovelError('Use the scikit-learn exporter for K-means.');
+  const files=[s.train,...(cluster&&!s.test?[]:[s.test]),...(s.sample?[s.sample]:[]),s.result,...cluster?[]:['validation.csv']];
   if(files.some(name=>!checkFileName(name)||name!==name.trim()||!name.toLowerCase().endsWith('.csv'))||
     new Set(files.map(x=>x.toLowerCase())).size!==files.length)throw new EidovelError('Use distinct CSV names for inputs and results.');
   if(gpu&&!['XGBoost','CatBoost'].includes(engine))throw new EidovelError('Choose XGBoost or CatBoost for GPU training.');

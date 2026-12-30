@@ -1,5 +1,5 @@
 import type { AstBlock, WorkspaceState } from './interpreter';
-import { foldOptions, modelOptions, preparation, taskField, type FoldOptions, type ModelOptions, type Task, autoPrep } from './competitionConfig';
+import { checkTaskModel, usesLogTarget, foldOptions, modelOptions, preparation, taskField, type FoldOptions, type ModelOptions, type Task, autoPrep } from './competitionConfig';
 import { sklearnImports, sklearnCV, sklearnPrep, sklearnEstimator, sklearnFit } from './sklearn';
 import { alignPython, blendPython, modelPython, oofPython, predictionPython, readCsvPython, scorePython } from './sklearnHelpers';
 import { pandasExpression } from './competitionPandas';
@@ -76,7 +76,9 @@ export function competitionPython(state:WorkspaceState,first?:{imports:string;es
       case 'logic_boolean':return e(f('BOOL')==='TRUE'?'True':'False');
       case 'eidovel_ml_task':{
         const task=taskField(b);
-        return {task,code:'SimpleNamespace(table='+arg('TABLE')+', target='+q('TARGET')+',\n    task='+quote(task)+', columns="*", id="", shared=None)'};
+        const target=task==='Clustering'?'None':q('TARGET');
+        const transform=usesLogTarget(b)?'True':'False';
+        return {task,code:'SimpleNamespace(table='+arg('TABLE')+', target='+target+',\n    task='+quote(task)+', log_target='+transform+',\n    columns="*", id="", shared=None)'};
       }
       case 'eidovel_ml_features':{
         const data=input('DATA');
@@ -89,9 +91,9 @@ export function competitionPython(state:WorkspaceState,first?:{imports:string;es
       case 'eidovel_ml_prepare':return e(sklearnPrep(preparation(b)));
       case 'eidovel_ml_fit':{
         const data=input('DATA'),cv=input('CV','None'),model=input('MODEL');
-        const regression=data.task!=='Classification';
+        const regression=data.task==='Regression';
         if(!data.task||!model.model)throw new Error('Connect features and an estimator to Fit.');
-        if(regression && model.model.model==='Linear SVM')throw new Error('Linear SVM is classification only.');
+        checkTaskModel(data.task,model.model.model,!!cv.cv);
         const group=cv.cv&&['Group','Time series'].includes(cv.cv.split)?cv.cv.key:'';
         const est=first && fitCount++===0 ? first.estimator : child(b,'MODEL')?.type==='variables_get'?model.code+'('+quote(data.task)+', '+(cv.cv?.seed??42)+')':
           sklearnEstimator(model.model,regression,cv.cv?.seed??42);
@@ -101,15 +103,20 @@ export function competitionPython(state:WorkspaceState,first?:{imports:string;es
       case 'eidovel_ml_ensemble':{
         const l=input('LEFT'),r=input('RIGHT'),weight=Number(f('WEIGHT'));
         if(!Number.isFinite(weight)||weight<0||weight>1)throw new Error('Use a weight between 0 and 1.');
+        if(l.task==='Clustering'||r.task==='Clustering')throw new Error('Cluster numbers cannot be blended across models.');
         use(blendPython);return {task:l.task,code:'blend_models('+l.code+', '+r.code+', '+weight+')'};
       }
-      case 'eidovel_ml_predict':
-        use(predictionPython);return e('prediction_table('+[arg('MODEL'),arg('TABLE'),q('OUTPUT'),q('AS')].join(', ')+')');
+      case 'eidovel_ml_predict':{
+        const model=input('MODEL');
+        if(model.task==='Clustering'&&f('OUTPUT')!=='Labels')throw new Error('Use Labels to get cluster numbers.');
+        use(predictionPython);return e('prediction_table('+[model.code,arg('TABLE'),q('OUTPUT'),q('AS')].join(', ')+')');
+      }
       case 'eidovel_ml_oof':use(oofPython);return e('held_out('+arg('MODEL')+')');
       case 'eidovel_ml_align':use(alignPython);return e('align_predictions('+[arg('TABLE'),arg('SAMPLE'),q('MODE')].join(', ')+', rename=True)');
       default: {
         if(b.type.startsWith('eidovel_ml_')) {
           const model=modelOptions(b);
+          if(model.model==='K-means')return {model,code:'lambda task, seed: '+sklearnEstimator(model,false,42)};
           const code=(reg:boolean)=>sklearnEstimator(model,reg,42).replace('random_state=42','random_state=seed');
           return {model,code:'lambda task, seed: '+code(false)+' if task == "Classification" else '+code(true)};
         }

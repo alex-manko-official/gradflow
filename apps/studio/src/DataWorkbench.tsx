@@ -1,7 +1,7 @@
 import { forwardRef, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Blocks, Braces, Check, ChevronLeft, ChevronRight, Download, FileSpreadsheet, FolderOpen, Image, Search, Upload } from 'lucide-react';
 import { classMetrics, continuous, continuousMetrics, correlation, engines, estimators, exportStudy, featureNames,
-  foldMethods, hasCompetitionBlocks, profile, readStudy, studyWorkspace, type Engine, type StudyProgram, type Table, type WorkspaceState } from '@eidovel/core';
+  foldMethods, taskTypes, hasCompetitionBlocks, profile, readStudy, studyWorkspace, type Engine, type StudyProgram, type Table, type WorkspaceState } from '@eidovel/core';
 import { bytes, downloadFile, uploadFile, type FileLibrary, type StudioFile } from './fileLibrary';
 import { inferStudy, pictureTables, sampleFile } from './studyFiles';
 import './dataWorkbench.css';
@@ -28,10 +28,10 @@ function Welcome({choose}:{choose:Props['example']}) {
       <path d="M193 111l97-84" fill="none" stroke="#2455dc" strokeWidth="1.5"/>
     </svg>
     <h2>Start with your data</h2>
-    <p>Drop training and test CSVs here. Add a sample submission to match its IDs and columns. Run the model or edit the generated blocks.</p>
+    <p>Drop a CSV here to group similar rows. For predictions, add training and test CSVs and an optional sample submission.</p>
     <div className="data-demos">
       <strong>Try a practice dataset</strong>
-      {Object.entries({titanic:'Titanic', 'house-prices':'House Prices', spaceship:'Spaceship Titanic','digit-submission':'Digit Recognizer','photo-submission':'Image labels'}).map(([id,name])=>
+      {Object.entries({titanic:'Titanic', 'house-prices':'House Prices', 'customer-groups':'Clustering', spaceship:'Spaceship Titanic','digit-submission':'Digit Recognizer','photo-submission':'Image labels'}).map(([id,name])=>
         <button key={id} onClick={()=>choose(id)}>{name}<ArrowRight size={14}/></button>)}
     </div>
   </section>;
@@ -90,15 +90,16 @@ function ExportOptions({s,notify}:{s:StudyProgram;notify:(msg:string)=>void}) {
       const body=exportStudy(s,engine,gpu,format);
       const link=document.createElement('a');
       link.href=URL.createObjectURL(new Blob([body],{type:format==='py'?'text/x-python':'application/x-ipynb+json'}));
-      link.download='eidovel-'+s.target.replace(/[^\w-]/g,'-')+'.'+format;
+      link.download='eidovel-'+(s.target||'clusters').replace(/[^\w-]/g,'-')+'.'+format;
       link.click();window.setTimeout(()=>URL.revokeObjectURL(link.href),1000);
     } catch(e){notify((e as Error).message);}
   };
   return <details className="data-export">
     <summary><Braces size={16}/>Python &amp; Kaggle Notebook</summary>
+    {s.model==='K-means'?<p>Export the clustering workflow with scikit-learn and attach the input CSVs.</p>:<>
     <p>Study models uses the same scikit-learn steps as Blocks. Attach the CSVs on Kaggle or place them beside the script. Choose another backend below to replace the first estimator.</p>
     <label>First model in Python<select aria-label="First model in Python" value={engine} onChange={e=>{choose(e.target.value as Engine);useGPU(false);}}>{options(engines)}</select></label>
-    {['XGBoost','CatBoost'].includes(engine)&&<label className="data-check"><input type="checkbox" checked={gpu} onChange={e=>useGPU(e.target.checked)}/>Use NVIDIA GPU</label>}
+    {['XGBoost','CatBoost'].includes(engine)&&<label className="data-check"><input type="checkbox" checked={gpu} onChange={e=>useGPU(e.target.checked)}/>Use NVIDIA GPU</label>}</>}
     <div className="data-actions"><button onClick={()=>save('ipynb')}><Download/>Notebook</button><button onClick={()=>save('py')}><Download/>Script</button></div>
   </details>;
 }
@@ -113,6 +114,7 @@ export default forwardRef<DataHandle,Props>(function DataWorkbench({library,stat
   const preview=useMemo(()=>custom?sampleFile(inspected):undefined,[custom,inspected]);
   const inferred=useMemo(()=>inferStudy(library.files),[library.files]);
   const s=draft ?? current ?? inferred;
+  const cluster=s.model==='K-means',k=cluster?s.firstOptions?.size??3:3;
   const [role,selectRole]=useState<Role>('train');
   const [error,warn]=useState(''),[progress,notify]=useState('');
   const [drag,dragging]=useState(false);
@@ -121,10 +123,31 @@ export default forwardRef<DataHandle,Props>(function DataWorkbench({library,stat
   const source=(role:Role)=>csv.find(f=>f.name===s[role]);
   const train=source('train'),test=source('test'),sample=source('sample');
   const a=useMemo(()=>sampleFile(train),[train]), b=useMemo(()=>sampleFile(test),[test]), c=useMemo(()=>sampleFile(sample),[sample]);
+  const predictionTable=cluster&&!s.test?a.table:b.table;
+  const rowID=(cols:string[])=>cols.find(x=>/^(id|filename)$/i.test(x)||/(?:[_ -]id|Id|ID)$/.test(x))??'';
+  const setTask=(task:string)=>{
+    const reg=task==='Regression';
+    if(task==='Clustering'){
+      // Do not turn a known answer column into a feature on a labeled data set.
+      const id=a.table.columns.includes(s.id)?s.id:rowID(a.table.columns);
+      const features=s.test && s.features==='*' && !s.target.includes(',')&&!a.table.columns.some(c=>c.includes(','))
+        ?a.table.columns.filter(c=>c!==s.target&&c!==id&&b.table.columns.includes(c)).join(',')||'*':s.features;
+      edit({model:'K-means',target:'',features,id,test:'',sample:'',second:'None',firstOptions:undefined,secondOptions:undefined,
+        metric:'Accuracy',output:'Labels',key:'',split:'K-fold',result:'clusters.csv',predictionName:'cluster',logTarget:undefined});
+      selectRole('train');
+      return;
+    }
+    const base=cluster?inferStudy(csv,{train:s.train,test:s.test||inferred.test,sample:s.sample||inferred.sample}):s;
+    setDraft({...base,metric:reg?'RMSE':'Accuracy',logTarget:false,split:reg?'K-fold':'Stratified',output:reg?'Values':'Labels',key:'',second:'None',
+      model:reg&&base.model==='Linear SVM'?'Linear':base.model});
+    warn('');
+  };
   const changeRole=(key:Role,name:string)=>{
     const roles={train:s.train,test:s.test,sample:s.sample,[key]:name};
     const next=inferStudy(csv,roles);
-    setDraft(key==='sample'?{...s,...roles}:next);
+    const columns=sampleFile(csv.find(f=>f.name===(roles.test||roles.train))).table.columns;
+    if(cluster)edit({...roles,...key==='sample'?{}:{features:'*',id:columns.includes(s.id)?s.id:rowID(columns)}});
+    else setDraft(key==='sample'?{...s,...roles}:next);
     if(name) selectRole(key);
     else selectRole('train');
     warn('');
@@ -146,25 +169,32 @@ export default forwardRef<DataHandle,Props>(function DataWorkbench({library,stat
       const updated=[...loaded,...csv.filter(f=>!loaded.some(x=>x.name===f.name))];
       const incoming=inferStudy(loaded);
       const next=inferStudy(updated,{train:incoming.train || s.train,test:incoming.test || s.test,sample:incoming.sample || (folder||incoming.train&&incoming.test?'':s.sample)});
-      setDraft(next);selectRole('train');
+      if(cluster){
+        const id=rowID(sampleFile(loaded.find(f=>f.name===next.train)).table.columns);
+        edit({train:next.train,test:incoming.test||'',sample:incoming.sample||'',features:'*',id});
+      }else setDraft(next);
+      selectRole('train');
     }catch(e){warn((e as Error).message);}
     finally{notify('');}
   };
-  const regression=continuous(s.metric);
+  const regression=!cluster && continuous(s.metric);
   const models=estimators.filter(x=>!regression||x!=='Linear SVM');
-  const byKey=['Time series','Group'].includes(s.split);
+  const byKey=!cluster&&['Time series','Group'].includes(s.split);
   let issue=a.error||b.error||c.error||'', count=0;
   if (!issue) {
-    if (!train || !test || s.sample && !sample) issue='Choose training and test files, and add the selected template.';
-    else if (new Set([s.train,s.test,...s.sample ? [s.sample]:[]]).size!==(s.sample?3:2)) issue='Choose different files for each role.';
+    if(cluster && (!train || s.test&&!test || s.sample&&!sample))issue='Choose a training CSV and check the optional files.';
+    else if (!cluster && (!train || !test || s.sample && !sample)) issue='Choose training and test files, and add the selected template.';
+    else if (new Set([s.train,s.test,s.sample].filter(Boolean)).size!==[s.train,s.test,s.sample].filter(Boolean).length) issue='Choose different files for each role.';
     else if (byKey && !s.key) issue='Choose a group or time column.';
     else if (!Number.isInteger(s.seed)||s.seed<0||s.seed>2147483647) issue='Use a whole seed from 0 to 2147483647.';
-    else if (!Number.isInteger(s.folds)||s.folds<2||s.folds>20) issue='Choose 2–20 folds.';
-    else if (s.id && !b.table.columns.includes(s.id)) issue='Choose an ID in the test file.';
+    else if (cluster && (!Number.isInteger(k)||k<2||k>512)) issue='Choose 2–512 clusters.';
+    else if (cluster && a.table.rows.length<501 && k>a.table.rows.length)issue='Use at least one row per cluster.';
+    else if (!cluster && (!Number.isInteger(s.folds)||s.folds<2||s.folds>20)) issue='Choose 2–20 folds.';
+    else if (s.id && !predictionTable.columns.includes(s.id)) issue='Choose an ID in the table used for predictions.';
     else if (s.sample && s.id && !c.table.columns.includes(s.id)) issue='Choose a shared ID for test and template.';
     else if (!s.result.trim() || !/\.csv$/i.test(s.result) || /[\\/:*?"<>|]/.test(s.result) || s.result==='validation.csv') issue='Choose a valid CSV filename for predictions.';
     else if ([s.result,'validation.csv'].some(x=>csv.some(f=>f.name.toLowerCase()===x.toLowerCase() && !['result','snapshot'].includes(f.source)))) issue='An input uses a result filename. Rename it before running.';
-    else try{count=featureNames(a.table,b.table,s).length;}catch(e){issue=(e as Error).message;}
+    else try{count=featureNames(a.table,predictionTable,s).length;}catch(e){issue=(e as Error).message;}
   }
   const prepare=()=>{
     if (busy||progress) return false;
@@ -224,7 +254,7 @@ export default forwardRef<DataHandle,Props>(function DataWorkbench({library,stat
           <div className="data-sources">
           {roles.map(([key,title])=><label key={key}>{title}
             <select aria-label={title} value={s[key]} onChange={e=>changeRole(key,e.target.value)}>
-              <option value="">{key==='sample'?'Optional':'Choose file'}</option>
+              <option value="">{key==='sample'?'Optional':cluster&&key==='test'?'Use training rows':'Choose file'}</option>
               {s[key]&&!source(key)&&<option value={s[key]}>{s[key]} (missing)</option>}
               {options(roleOptions.map(f=>f.name))}
             </select>
@@ -237,20 +267,26 @@ export default forwardRef<DataHandle,Props>(function DataWorkbench({library,stat
             </div>
             {table.columns.length>0?<DataGrid key={view+source(view)?.name} table={table} shared={b.table.columns} canChoose={view==='train'} s={s} edit={edit}/>:<p>Add a CSV to inspect its columns.</p>}
           </section>
-          <ExportOptions s={s} notify={warn}/>
+          <ExportOptions key={cluster?'cluster':'supervised'} s={s} notify={warn}/>
         </div>
         <aside className="data-setup">
-          <h3>Prediction</h3>
+          <h3>Learning task</h3>
+          <label>Task<select aria-label="Task" value={cluster?'Clustering':regression?'Regression':'Classification'} onChange={e=>setTask(e.target.value)}>
+            {options(taskTypes)}
+          </select></label>
+          <p>{cluster?'Group similar rows without a target column.':regression?'Predict a number, such as a price.':'Predict a category, such as yes or no.'}</p>
           <div className="data-fields">
-            <label>Target<select aria-label="Target" value={s.target} onChange={e=>edit({target:e.target.value,features:'*'})}>{options(cols)}</select></label>
-            <label>Row ID<select aria-label="Row ID" value={s.id} onChange={e=>edit({id:e.target.value,features:'*'})}><option value="">Row order</option>{options(b.table.columns)}</select></label>
-            <label>Task<select aria-label="Task" value={regression?'Regression':'Classification'} onChange={e=>{
-              const reg=e.target.value==='Regression';
-              edit({metric:reg?'RMSE':'Accuracy',split:reg?'K-fold':'Stratified',output:reg?'Values':'Labels',key:'',second:'None',model:s.model==='Linear SVM'?'Linear':s.model});
-            }}>{options(['Classification','Regression'])}</select></label>
-            <label>Metric<select aria-label="Metric" value={s.metric} onChange={e=>edit({metric:e.target.value as StudyProgram['metric']})}>{options(regression?continuousMetrics:classMetrics)}</select></label>
+            {!cluster&&<label>Target<select aria-label="Target" value={s.target} onChange={e=>edit({target:e.target.value,features:'*'})}>{options(cols)}</select></label>}
+            <label>Row ID<select aria-label="Row ID" value={s.id} onChange={e=>edit({id:e.target.value,features:'*'})}><option value="">Row order</option>{options(predictionTable.columns)}</select></label>
+            {cluster&&<label>Clusters<input aria-label="Clusters" type="number" min={2} max={512} value={k||''} onChange={e=>edit({
+              firstOptions:{model:'K-means',size:Number(e.target.value),seed:s.seed,depth:0}
+            })}/></label>}
           </div>
+          {!cluster&&<label>Metric<select aria-label="Metric" value={s.metric} onChange={e=>edit({metric:e.target.value as StudyProgram['metric'],logTarget:e.target.value==='RMSLE'})}>{options(regression?continuousMetrics:classMetrics)}</select></label>}
+          {regression&&<label>Target scale<select aria-label="Target scale" value={(s.logTarget??s.metric==='RMSLE')?'log':'original'} onChange={e=>edit({logTarget:e.target.value==='log'})}>
+            <option value="original">Original</option><option value="log">log(1 + y)</option></select></label>}
           <h3>Training</h3>
+          {cluster?<label>K-means seed<input aria-label="Seed" type="number" min="0" max="2147483647" value={s.seed} onChange={e=>edit({seed:Number(e.target.value)})}/></label>:<>
           <label>Model<select aria-label="Model" value={s.model} onChange={e=>edit({model:e.target.value as StudyProgram['model'],second:'None'})}>{options(models)}</select></label>
           <div className="data-fields">
             <label>Validation<select aria-label="Validation" value={s.split} onChange={e=>edit({split:e.target.value as StudyProgram['split'],key:''})}>{options(foldMethods.filter(x=>!regression||x!=='Stratified'))}</select></label>
@@ -262,9 +298,10 @@ export default forwardRef<DataHandle,Props>(function DataWorkbench({library,stat
             <label>Second model<select aria-label="Second model" value={s.second} onChange={e=>edit({second:e.target.value as StudyProgram['second']})}>{options(['None',...models.filter(m=>m!==s.model)])}</select></label>
             {s.second!=='None'&&<label>First model weight · {Math.round(s.weight*100)}%<input type="range" min="0" max="1" step=".05" value={s.weight} onChange={e=>edit({weight:Number(e.target.value)})}/></label>}
             <label>Seed<input type="number" min="0" max="2147483647" value={s.seed} onChange={e=>edit({seed:Number(e.target.value)})}/></label>
-          </details>
-          <h3>Submission</h3>
-          {!regression&&<label>Predict<select aria-label="Predict" value={s.output} onChange={e=>edit({output:e.target.value as StudyProgram['output']})}>{options(['Labels','Probability','All classes'])}</select></label>}
+          </details></>}
+          <h3>{cluster?'Cluster assignments':'Submission'}</h3>
+          {cluster&&<p>Each {s.test?'test':'training'} row receives a cluster number starting at 0.</p>}
+          {!cluster&&!regression&&<label>Predict<select aria-label="Predict" value={s.output} onChange={e=>edit({output:e.target.value as StudyProgram['output']})}>{options(['Labels','Probability','All classes'])}</select></label>}
           <label>Result file<input value={s.result} onChange={e=>edit({result:e.target.value.trim()})}/></label>
           {s.output==='Probability'&&<p>Probability of the second sorted class.</p>}
           {!s.id&&<p>Uses 1-based row numbers, or the template’s IDs in row order.</p>}
@@ -278,7 +315,7 @@ export default forwardRef<DataHandle,Props>(function DataWorkbench({library,stat
       <button disabled={busy||!!progress} onClick={()=>setDraft(inferred)}>New setup</button>
       <button className="data-primary" onClick={close}><Blocks/>Edit blocks</button>
     </footer> : !!(roleOptions.length||current||manual)&&<footer className="data-footer">
-      <span className={issue?'is-issue':''}>{issue || (output?<><Check size={16}/>Checked · {s.result}</>:<><FileSpreadsheet size={16}/>{count} features · {s.folds} folds · {s.metric}</>)}</span>
+      <span className={issue?'is-issue':''}>{issue || (output?<><Check size={16}/>Checked · {s.result}</>:<><FileSpreadsheet size={16}/>{count} features · {cluster?k+' clusters':s.folds+' folds · '+s.metric}</>)}</span>
       {draft && (current||manual) && !same(s,current) && <button onClick={()=>{setDraft();warn('');}}>Reset</button>}
       {output&&<button className="data-primary" onClick={()=>downloadFile(output)}><Download/>Download CSV</button>}
       <button disabled={busy||!!issue||!!progress} onClick={()=>{if(prepare())close();}}><Blocks/>{same(s,current)?'View blocks':'Build blocks'}</button>

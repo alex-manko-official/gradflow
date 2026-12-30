@@ -19,6 +19,7 @@ const guide: [string, Topic, string][] = [
   ['digits-cnn', 'Vision', 'Read handwritten digits from 8 × 8 pixel images.'],
   ['titanic','Competitions','Blend two classifiers and check passenger IDs on a small synthetic dataset.'],
   ['house-prices','Competitions','Score a price model with RMSLE and export predictions in template order.'],
+  ['customer-groups','Competitions','Find groups in unlabeled data using K-means and compare their sizes.'],
   ['spaceship','Competitions','Keep travel groups together across folds and predict True or False.'],
   ['digit-submission','Competitions','Predict 8 × 8 patterns and generate image IDs from row positions.'],
   ['neural-submission','Competitions','Build a custom network in Blocks, check a held-out fold and export its predictions.'],

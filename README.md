@@ -135,7 +135,9 @@ Open **Data** beside Blocks and Network. Try **Titanic** on the welcome screen o
 4. **Run** builds editable blocks, trains on folds, checks the output and writes `validation.csv` and `submission.csv` to **Files**. **Experiments** keeps scores and recent predictions in this tab.
 5. Download the checked CSV or open **Python** in the inspector to save the script or notebook. Attach the input files separately.
 
-To build your own program, expand **Competitions** at the top of the left panel in **Blocks**. Pick a target and features, connect an estimator to **Fit**, and store the fitted model in a variable. Use **Predict** as often as needed. Validation, scoring, blending, template alignment and file export are separate steps. **Data** can inspect the CSVs of a custom program without changing its blocks.
+To build your own program, expand **Competitions** at the top of the left panel in **Blocks**. Choose Classification to predict a category, Regression to predict a number or Clustering to group similar rows. Select features, connect an estimator to **Fit**, and store the fitted model in a variable. Use **Predict** as often as needed. Validation, scoring, blending, template alignment and file export are separate steps. **Data** can inspect the CSVs of a custom program without changing its blocks.
+
+Try **Data → Clustering** to group customers from one unlabeled CSV and inspect group sizes in Visuals.
 
 See the [data and competitions guide](docs/competitions.md) for examples, validation, model options and export limits.
 

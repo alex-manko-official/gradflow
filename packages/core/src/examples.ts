@@ -2,7 +2,7 @@
  * Built-in example workspaces. They are plain Blockly workspace JSON, loaded
  * via Blockly.serialization.workspaces.load and saved the same way.
  */
-import { STUDY_EXAMPLES } from './studyExamples';
+import { CLUSTER_EXAMPLE, STUDY_EXAMPLES } from './studyExamples';
 import { MODULE_EXAMPLES } from './moduleExamples';
 import { WORKSHOP_EXAMPLES } from './workshopExamples';
 import { VISION_EXAMPLES } from './visionExamples';
@@ -745,6 +745,7 @@ export const EXAMPLES: ExampleInfo[] = [
   ...WORKSHOP_EXAMPLES,
   ...VISION_EXAMPLES,
   ...STUDY_EXAMPLES,
+  CLUSTER_EXAMPLE,
   {
     id:'neural-submission',name:'Neural submission · Your own network',
     blurb:'Use custom network blocks, a validation fold and a CSV template to classify synthetic digits.',

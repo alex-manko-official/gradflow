@@ -4,7 +4,7 @@ import type { FoldOptions, ModelOptions, Preparation } from './competitionConfig
 // The standalone program reuses these definitions with ordinary sklearn objects.
 export const sklearnImports=`import numpy as np
 import pandas as pd
-from sklearn import ensemble, linear_model, metrics, neighbors, neural_network, svm, tree
+from sklearn import cluster, ensemble, linear_model, metrics, neighbors, neural_network, svm, tree
 from sklearn.base import clone
 from sklearn.compose import ColumnTransformer, make_column_selector
 from sklearn.impute import SimpleImputer
@@ -26,6 +26,7 @@ export function sklearnPrep(p:Preparation) {
 export function sklearnEstimator(m:ModelOptions,reg:boolean,seed:number) {
   const suffix=reg?'Regressor':'Classifier',rand='random_state='+seed;
   switch(m.model) {
+    case 'K-means':return 'cluster.KMeans(n_clusters='+m.size+', n_init=10, random_state='+(m.seed??42)+')';
     case 'Random forest':return 'ensemble.RandomForest'+suffix+'(n_estimators='+m.size+', max_depth='+m.depth+', '+rand+', n_jobs=1)';
     case 'Decision tree':return 'tree.DecisionTree'+suffix+'(max_depth='+m.depth+', '+rand+')';
     case 'Linear':return reg?'linear_model.Ridge(alpha='+m.size+')':'linear_model.LogisticRegression('+(m.size===1?'':'C='+m.size+', ')+'max_iter=500, '+rand+')';
@@ -55,14 +56,19 @@ export const sklearnFit=String.raw`def frame(table, columns):
             X[col] = values.map(lambda v: "" if pd.isna(v) else str(v)).astype(object)
     return X
 
-def predict_one(model, X, task):
+def predict_one(model, X, task, log_target=False):
     if task == "Classification":
         return model.predict_proba(X)
     values = model.predict(X).reshape(-1, 1)
-    return np.maximum(0, np.expm1(values)) if task == "Log regression" else values
+    return np.maximum(0, np.expm1(values)) if log_target else values
 
-def fit_models(pipeline, X, y, task, cv=None, groups=None):
-    target = np.log1p(y) if task == "Log regression" else y
+def fit_models(pipeline, X, y, task, cv=None, groups=None, log_target=False):
+    if task == "Clustering":
+        if cv is not None:
+            raise ValueError("Disconnect validation folds for clustering")
+        model = clone(pipeline).fit(X)
+        return [model], np.empty((0, 0)), np.empty(0, dtype=int)
+    target = np.log1p(y) if log_target else y
     width = len(np.unique(y)) if task == "Classification" else 1
     oof = np.zeros((len(X), width))
     fold = np.zeros(len(X), dtype=int)
@@ -86,9 +92,11 @@ def fit_models(pipeline, X, y, task, cv=None, groups=None):
         model = clone(pipeline).fit(X.iloc[train_idx], target[train_idx])
         models.append(model)
         if len(valid_idx):
-            oof[valid_idx] = predict_one(model, X.iloc[valid_idx], task)
+            oof[valid_idx] = predict_one(model, X.iloc[valid_idx], task, log_target)
             fold[valid_idx] = k
     return models, oof, fold
 
-def predict_models(models, X, task):
-    return np.mean([predict_one(model, X, task) for model in models], axis=0)`;
+def predict_models(models, X, task, log_target=False):
+    if task == "Clustering":
+        return models[0].predict(X).reshape(-1, 1)
+    return np.mean([predict_one(model, X, task, log_target) for model in models], axis=0)`;

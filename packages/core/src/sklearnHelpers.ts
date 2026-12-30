@@ -30,6 +30,10 @@ export const modelPython=String.raw`def train_table(data, pipeline, cv=None, key
         raise ValueError("Check feature names. Exclude target, ID and split keys.")
     if task != "Classification" and isinstance(cv, StratifiedKFold):
         raise ValueError("Choose a non-stratified split for regression")
+    if task == "Clustering":
+        models, oof, fold = fit_models(pipeline, frame(table, names), None, task, cv)
+        return SimpleNamespace(data=data, y=None, classes=[], fold=fold, oof=oof,
+                               predict=lambda t: predict_models(models, frame(t, names), task))
     values = table[target]
     if values.isna().any():
         raise ValueError("Missing targets")
@@ -47,14 +51,14 @@ export const modelPython=String.raw`def train_table(data, pipeline, cv=None, key
             raise ValueError("Too few examples per class for this split")
     else:
         y = values.to_numpy(dtype=float)
-        if task == "Log regression" and min(y) < 0:
-            raise ValueError("Log regression needs nonnegative targets")
+        if data.log_target and min(y) < 0:
+            raise ValueError("Log scaling needs nonnegative targets")
     groups = table[key].to_numpy() if key else None
     if groups is not None and pd.isna(groups).any():
         raise ValueError("Missing validation keys")
-    models, oof, fold = fit_models(pipeline, frame(table, names), y, task, cv, groups)
+    models, oof, fold = fit_models(pipeline, frame(table, names), y, task, cv, groups, data.log_target)
     return SimpleNamespace(data=data, y=y, classes=classes, fold=fold, oof=oof,
-                           predict=lambda t: predict_models(models, frame(t, names), task))`;
+                           predict=lambda t: predict_models(models, frame(t, names), task, data.log_target))`;
 
 export const blendPython=String.raw`def blend_models(left, right, weight):
     if (left.data.table is not right.data.table or left.data.target != right.data.target
@@ -67,7 +71,10 @@ export const blendPython=String.raw`def blend_models(left, right, weight):
 
 export const predictionPython=String.raw`def prediction_table(model, table, mode, name=""):
     data = model.data
-    if (mode == "Values") != (not model.classes):
+    clustering = data.task == "Clustering"
+    if clustering and mode != "Labels":
+        raise ValueError("Use Labels for cluster numbers")
+    if not clustering and (mode == "Values") != (not model.classes):
         raise ValueError("Use Values for regression and labels or probabilities for classification")
     if data.id:
         ids = table[data.id].to_numpy()
@@ -81,7 +88,9 @@ export const predictionPython=String.raw`def prediction_table(model, table, mode
     if mode == "All classes":
         result = pd.DataFrame(p, columns=list(map(str, model.classes)))
     else:
-        if mode == "Probability":
+        if clustering:
+            values = p[:, 0].astype(int)
+        elif mode == "Probability":
             if len(model.classes) != 2:
                 raise ValueError("Probability needs two classes")
             values = np.clip(p[:, 1], 0, 1)
@@ -89,7 +98,7 @@ export const predictionPython=String.raw`def prediction_table(model, table, mode
             values = p[:, 0]
         else:
             values = np.asarray(model.classes)[p.argmax(axis=1)]
-        result = pd.DataFrame({name or data.target: values})
+        result = pd.DataFrame({name or data.target or "cluster": values})
     result.insert(0, data.id or "Id", ids)
     result.attrs["row_ids"] = not data.id
     return result`;

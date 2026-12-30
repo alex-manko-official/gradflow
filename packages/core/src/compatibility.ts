@@ -1,4 +1,4 @@
-/** Only translate format tags and Blockly node types. User text, variable
+/** Migrate format tags, block types and versioned block fields. User text, variable
  * names, block IDs, file contents and arbitrary JSON data must round-trip. */
 export function canonicalFormat(value: unknown): unknown {
   return typeof value === 'string' ? value.replace(/^gradflow(?=[.-])/, 'eidovel') : value;
@@ -18,6 +18,13 @@ export function upgradeBlockTypes(root: unknown): void {
     const node = item as Record<string, unknown>;
     if (typeof node.type === 'string' && node.type.startsWith('gradflow_')) {
       node.type = 'eidovel_' + node.type.slice('gradflow_'.length);
+    }
+    if(node.type==='eidovel_ml_task' && node.fields && typeof node.fields==='object'){
+      const fields=node.fields as Record<string,unknown>;
+      if(fields.TASK==='Log regression'){
+        fields.TASK='Regression';
+        fields.TRANSFORM='Log1p';
+      }
     }
     if (node.inputs && typeof node.inputs === 'object') {
       for (const input of Object.values(node.inputs)) pending.push(input);

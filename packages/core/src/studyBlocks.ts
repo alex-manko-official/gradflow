@@ -2,12 +2,12 @@ import type { AstBlock, WorkspaceState } from './interpreter';
 import { defaultStudy, type Study } from './study';
 import { outputFileName } from './files';
 
-import { autoPrep, estimatorType, foldOptions, modelFields, modelOptions, preparation, taskField, type Preparation, type ModelOptions } from './competitionConfig';
+import { autoPrep, estimatorType, foldOptions, modelFields, modelOptions, preparation, taskField, usesLogTarget, type Preparation, type ModelOptions } from './competitionConfig';
 import { continuous, type ScoreName } from './validation';
 
 export interface StudyProgram extends Study {
   train:string; test:string; sample:string; result:string;
-  preprocessing?:Preparation; firstOptions?:ModelOptions; secondOptions?:ModelOptions; predictionName?:string;
+  logTarget?:boolean; preprocessing?:Preparation; firstOptions?:ModelOptions; secondOptions?:ModelOptions; predictionName?:string;
 }
 export function studySettings(b: AstBlock) {
   const values = { ...defaultStudy };
@@ -71,32 +71,39 @@ export function studyWorkspace(s:StudyProgram):WorkspaceState {
   const write=(name:string,file:string)=>make('eidovel_write_file',{FORMAT:'csv'},{FILE:path(file),VALUE:get(name)});
   const assign=(name:string,value:AstBlock)=>make('eidovel_set',{NAME:ref(name)},{VALUE:val(value)});
   const prep=s.preprocessing??autoPrep;
-  const task=s.metric==='RMSLE'?'Log regression':continuous(s.metric)?'Regression':'Classification';
+  const cluster=s.model==='K-means';
+  const task=cluster?'Clustering':continuous(s.metric)?'Regression':'Classification';
+  const transform=task==='Regression' && (s.logTarget??s.metric==='RMSLE');
+  const withTest=!cluster||!!s.test;
+  const taskFields={TASK:task,...cluster?{}:{TARGET:s.target},...transform?{TRANSFORM:'Log1p'}:{}};
   const fit=(model:Study['model'],params?:ModelOptions)=>make('eidovel_ml_fit',{},{
-    MODEL:val(make(estimatorType(model),modelFields(model,params))),
-    DATA:get('features'),PREP:get('preprocessing'),CV:get('folds'),
+    MODEL:val(make(estimatorType(model),{...modelFields(model,params),...cluster?{SEED:s.seed}:{}})),
+    DATA:get('features'),PREP:get('preprocessing'),...cluster?{}:{CV:get('folds')},
   });
   const start={...make('eidovel_when_clicked'),x:38,y:36};
-  const blocks:AstBlock[]=[start,read('train',s.train),read('test',s.test)];
+  const blocks:AstBlock[]=[start,read('train',s.train)];
+  if(withTest)blocks.push(read('test',s.test));
   if(s.sample)blocks.push(read('sample',s.sample));
   blocks.push(
-    assign('task',make('eidovel_ml_task',{TARGET:s.target,TASK:task},{TABLE:get('train')})),
-    assign('features',make('eidovel_ml_features',{FEATURES:s.features,ID:s.id},{DATA:get('task'),SHARED:get('test')})),
+    assign('task',make('eidovel_ml_task',taskFields,{TABLE:get('train')})),
+    assign('features',make('eidovel_ml_features',{FEATURES:s.features,ID:s.id},{DATA:get('task'),...withTest?{SHARED:get('test')}:{} })),
     assign('preprocessing',make('eidovel_ml_prepare',{FILL:prep.fill,SCALE:prep.scale,ENCODE:prep.encode})),
-    assign('folds',make('eidovel_ml_folds',{SPLIT:s.split,FOLDS:s.folds,SEED:s.seed,KEY:s.key})),
-    assign(s.second==='None'?'model':'first',fit(s.model,s.firstOptions)),
   );
-  if(s.second!=='None')blocks.push(
+  if(!cluster)blocks.push(assign('folds',make('eidovel_ml_folds',{SPLIT:s.split,FOLDS:s.folds,SEED:s.seed,KEY:s.key})));
+  blocks.push(assign(cluster||s.second==='None'?'model':'first',fit(s.model,s.firstOptions)));
+  if(!cluster && s.second!=='None')blocks.push(
     assign('second',fit(s.second,s.secondOptions)),
     assign('model',make('eidovel_ml_ensemble',{WEIGHT:s.weight},{LEFT:get('first'),RIGHT:get('second')})),
   );
-  blocks.push(
+  if(!cluster)blocks.push(
     make('eidovel_ml_evaluate',{METRIC:s.metric},{MODEL:get('model')}),
     assign('validation',make('eidovel_ml_oof',{},{MODEL:get('model')})),
-    assign('predictions',make('eidovel_ml_predict',{OUTPUT:s.output,AS:s.predictionName??''},{MODEL:get('model'),TABLE:get('test')})),
   );
+  blocks.push(assign('predictions',make('eidovel_ml_predict',{OUTPUT:cluster?'Labels':s.output,AS:s.predictionName??''},
+    {MODEL:get('model'),TABLE:get(withTest?'test':'train')})));
   if(s.sample)blocks.push(assign('submission',make('eidovel_ml_align',{MODE:s.output},{TABLE:get('predictions'),SAMPLE:get('sample')})));
-  blocks.push(write('validation','validation.csv'),write(s.sample?'submission':'predictions',s.result));
+  if(!cluster)blocks.push(write('validation','validation.csv'));
+  blocks.push(write(s.sample?'submission':'predictions',s.result));
   blocks.slice(1).forEach((block,i)=>blocks[i].next={block});
   return {variables:[...variables].map(([name,id])=>({name,id})),blocks:{languageVersion:0,blocks:[start]}};
 }
@@ -139,19 +146,25 @@ export function readStudy(state:WorkspaceState):StudyProgram|undefined {
   const items=all.map(b=>b.type==='eidovel_set'?child(b,'VALUE'):b).filter((b):b is AstBlock=>!!b);
   const one=(key:string)=>items.find(b=>b.type==='eidovel_ml_'+key);
   const task=one('task'),features=one('features'),folds=one('folds'),prep=one('prepare'),output=one('predict');
-  if(!task||!features||!folds||!prep||!output)return;
+  if(!task||!features||!prep||!output)return;
   const models=items.filter(b=>b.type==='eidovel_ml_fit').map(b=>child(b,'MODEL'));
   if(!models[0])return;
   const file=(b:AstBlock)=>getField(child(b,'FILE'),'TEXT');
-  const [train,test,sample='']=all.filter(b=>b.type==='eidovel_read_file').map(file);
+  const files=all.filter(b=>b.type==='eidovel_read_file').map(file);
+  const sample=one('align')?files.pop()??'':'';
+  const [train,test='']=files;
   const metric=getField(one('evaluate'),'METRIC') as ScoreName;
-  if(!train||!test||!metric)return;
+  if(!train)return;
   try {
     const firstOptions=modelOptions(models[0]),secondOptions=models[1]?modelOptions(models[1]):undefined;
+    const cluster=taskField(task)==='Clustering';
+    if(!cluster && (!test||!metric||!folds))return;
+    if(secondOptions?.model==='K-means')return;
     const plan:StudyProgram={
-      train,test,sample,result:file(all.at(-1)!),target:getField(task,'TARGET'),features:getField(features,'FEATURES'),
+      ...defaultStudy,train,test,sample,result:file(all.at(-1)!),target:cluster?'':getField(task,'TARGET'),features:getField(features,'FEATURES'),
+      ...taskField(task)==='Regression'?{logTarget:usesLogTarget(task)}:{},
       id:getField(features,'ID'),model:firstOptions.model,firstOptions,secondOptions,second:secondOptions?.model??'None',
-      weight:Number(one('ensemble')?.fields?.WEIGHT??.5),...foldOptions(folds),metric,
+      weight:Number(one('ensemble')?.fields?.WEIGHT??.5),...(cluster?{seed:firstOptions.seed??42}:{...foldOptions(folds!),metric}),
       preprocessing:preparation(prep),output:getField(output,'OUTPUT') as Study['output'],predictionName:getField(output,'AS'),
     };
     if(taskField(task)==='Classification' && continuous(metric))return;

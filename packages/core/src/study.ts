@@ -8,7 +8,7 @@ export interface Study {
   target: string;
   id: string;
   features: string;
-  model: Estimator;
+  model: Estimator | 'K-means';
   second: Estimator | 'None';
   weight: number;
   split: FoldMethod;
@@ -31,8 +31,8 @@ export const defaultStudy: Study = { target:'target',id:'id',features:'*',model:
   split:'Stratified',folds:3,seed:42,key:'',metric:'Accuracy',output:'Labels' };
 
 export function featureNames(train: Table, test: Table, s: Study) {
-  column(train,s.target);
-  if (s.target === s.id) throw new EidovelError('Choose a target different from the row ID.');
+  if(s.model!=='K-means')column(train,s.target);
+  if (s.target && s.target === s.id) throw new EidovelError('Choose a target different from the row ID.');
   const exclude = [s.target,s.id,...(['Group','Time series'].includes(s.split) ? [s.key] : [])];
   const names = s.features.trim() === '*' ? train.columns.filter(name => !exclude.includes(name) && test.columns.includes(name)) :
     s.features.split(',').map(name => name.trim()).filter(Boolean);
@@ -97,6 +97,7 @@ export function encoder(train: Table, test: Table, indices: number[], names: str
 
 export async function runStudy(train: Table, test: Table, s: Study, sample?: Table,
     progress: (message:string) => void = () => {}, tick: Checkpoint = async () => {}) {
+  if(s.model==='K-means')throw new EidovelError('Connect K-means to Fit in a clustering program.');
   const names = featureNames(train,test,s), regression = continuous(s.metric);
   if (!test.rows.length || !train.rows.length) throw new EidovelError('Provide nonempty training and test files.');
   if (s.id) uniqueIds(test,s.id);

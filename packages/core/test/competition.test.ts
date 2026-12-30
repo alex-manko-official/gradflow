@@ -5,7 +5,8 @@ import { readStudy, studyWorkspace, upgradeStudy } from '../src/studyBlocks';
 import { STUDY_EXAMPLES } from '../src/studyExamples';
 import { workspaceToPython } from '../src/python';
 import { type FitHost, compactFit } from '../src/competition';
-import { pythonNotebook } from '../src/notebook';
+import { upgradeBlockTypes } from '../src/compatibility';
+import { exportStudy, pythonNotebook } from '../src/notebook';
 
 const demo=STUDY_EXAMPLES[0];
 const base={...readStudy(demo.workspace())!,second:'None' as const,sample:''};
@@ -27,6 +28,66 @@ async function run(state:WorkspaceState,fitCompetition?:FitHost) {
   },{isStopped:()=>false,waitIfPaused:async()=>{}});
   try {await runner.run();return {error,writes,reports};}finally{runner.dispose();}
 }
+
+describe('Learning tasks',()=>{
+  const cluster={...base,model:'K-means' as const,test:'',result:'groups.csv',target:'',features:'Pclass,Fare',
+    firstOptions:{model:'K-means' as const,seed:42,size:2,depth:0}};
+  it('clusters a single table without a target, validation or a separate test table',async()=>{
+    const s=studyWorkspace(cluster);
+    expect(find(s,'task').fields).toEqual({TASK:'Clustering'});
+    expect(find(s,'fit').inputs?.CV).toBeUndefined();
+    expect(readStudy(s)).toMatchObject({model:'K-means',target:'',test:'',firstOptions:{size:2}});
+    expect(studyWorkspace(readStudy(s)!)).toEqual(s);
+    const {writes,error,reports}=await run(s);
+    expect(error).toBeUndefined();
+    expect(reports).toEqual([]);
+    expect([...writes.keys()]).toEqual(['groups.csv']);
+    const [header,...rows]=writes.get('groups.csv')!.trim().split(/\r?\n/);
+    expect(header).toBe('PassengerId,cluster');
+    expect(rows).toHaveLength(48);
+    expect(new Set(rows.map(r=>r.split(',')[1]))).toEqual(new Set(['0','1']));
+    const python=exportStudy(cluster,'Study models',false,'py');
+    expect(python).toContain('cluster.KMeans(n_clusters=2');
+    expect(python).toContain('target=None');
+    expect(python).toContain('clone(pipeline).fit(X)');
+    expect(python).not.toContain('validation.csv');
+    expect(JSON.parse(exportStudy(cluster)).nbformat).toBe(4);
+  });
+  it('assigns new test rows to learned clusters and preserves their IDs',async()=>{
+    const s=studyWorkspace({...cluster,test:base.test,seed:123});
+    expect(readStudy(s)?.seed).toBe(123);
+    const result=await run(s);
+    expect(result.error).toBeUndefined();
+    expect(result.writes.get('groups.csv')?.trim().split(/\r?\n/)).toHaveLength(13);
+    expect(workspaceToPython(s)).toContain('prediction_table(model, test,');
+  });
+  it('rejects incompatible models, cross-validation and probability output',async()=>{
+    for(const [type,pattern] of [['task',/K-means/],['folds',/disconnect validation/i],['predict',/Labels/]] as const){
+      const s=studyWorkspace(cluster);
+      if(type==='task')find(s,'task').fields={TASK:'Classification',TARGET:'Survived'};
+      if(type==='folds')find(s,'fit').inputs!.CV={block:{id:'cv',type:'eidovel_ml_folds'}};
+      if(type==='predict')find(s,'predict').fields!.OUTPUT='Probability';
+      expect((await run(s)).error?.message).toMatch(pattern);
+      expect(workspaceToPython(s)).toMatch(/^# Competition script incomplete/);
+    }
+  });
+  it('migrates log regression to a regression task with a separate target scale',()=>{
+    const s=STUDY_EXAMPLES[1].workspace(),task=find(s,'task');
+    expect(task.fields).toMatchObject({TASK:'Regression',TRANSFORM:'Log1p'});
+    const original=workspaceToPython(s);
+    task.fields!.TASK='Log regression';
+    delete task.fields!.TRANSFORM;
+    expect(workspaceToPython(s)).toEqual(original);
+    upgradeBlockTypes(s.blocks?.blocks);
+    expect(task.fields).toMatchObject({TASK:'Regression',TRANSFORM:'Log1p'});
+    expect(readStudy(s)?.logTarget).toBe(true);
+    task.fields!.TRANSFORM='None';
+    const normal=readStudy(s)!;
+    expect(normal.logTarget).toBe(false);
+    expect(normal.metric).toBe('RMSLE');
+    expect(workspaceToPython(studyWorkspace(normal))).toContain('log_target=False');
+  });
+});
 
 describe('Competition blocks',()=>{
   it('round-trips model and fold-local preprocessing choices into the runtime and Python',async()=>{

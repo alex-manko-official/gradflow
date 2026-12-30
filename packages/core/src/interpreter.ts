@@ -1085,6 +1085,15 @@ export class WorkspaceRunner {
       try {
         const result=(yield competitionValue(block,inputs,this.events.fitCompetition??compactFit,tick)) as Value;
         if(this.control.isStopped())throw new StopSignal();
+        if(block.type==='eidovel_ml_predict' && isTable(result)){
+          const model=inputs('MODEL');
+          if(model&&typeof model==='object'&&'kind' in model&&model.kind==='competition'&&model.type==='fitted'&&model.value.spec.task==='Clustering'){
+            const counts=Array<number>(model.value.spec.size).fill(0);
+            for(const row of result.rows)counts[Number(row[1])]++;
+            this.events.onPrint?.('Assigned '+result.rows.length+' rows to '+counts.filter(Boolean).length+' clusters · '+result.columns[1],block.id);
+            this.emitChart({kind:'bars',title:'Rows per cluster',blockId:block.id,bars:counts.map((value,i)=>({label:'Cluster '+i,value}))});
+          }
+        }
         if(block.type==='eidovel_ml_align' && isTable(result))this.events.onPrint?.('Checked '+result.rows.length+' predictions · '+result.columns.join(', '),block.id);
         return result;
       }catch(e){

@@ -26,6 +26,7 @@ self.onmessage=async({data}:MessageEvent<Job>)=>{
     try {
       ns.set('payload',data.payload);
       ns.set('slot',data.slot);
+      ns.set('log_target',!!data.spec.logTarget);
       const s=data.spec;
       if(matrix){
         ns.set('matrix',matrix);
@@ -35,7 +36,10 @@ self.onmessage=async({data}:MessageEvent<Job>)=>{
 d = json.loads(payload)
 names = d["names"]
 if "matrix" in locals():
-    X = pd.DataFrame(np.frombuffer(matrix, dtype=np.float32 if precision == 4 else np.float64).reshape(-1,len(names)), columns=names, copy=False)
+    values = np.frombuffer(matrix, dtype=np.float32 if precision == 4 else np.float64)
+    if d.get("task") == "Clustering":
+        values = values.astype(np.float64, copy=False)
+    X = pd.DataFrame(values.reshape(-1,len(names)), columns=names, copy=False)
 else:
     X = frame(pd.DataFrame(d["rows"],columns=names), names)
 `;
@@ -43,13 +47,14 @@ else:
 pipeline = make_pipeline(${sklearnPrep(s)}, ${sklearnEstimator(s,s.task!=='Classification',s.cv?.seed??42)})
 with warnings.catch_warnings(record=True) as caught:
     warnings.simplefilter("always", ConvergenceWarning)
-    models, oof, fold = fit_models(pipeline, X, np.asarray(d["labels"]), d["task"], ${sklearnCV(s.cv)}, d.get("keys"))
+    warnings.filterwarnings("ignore", message="JsProxy.as_object_map.*deprecated")
+    models, oof, fold = fit_models(pipeline, X, np.asarray(d["labels"]), d["task"], ${sklearnCV(s.cv)}, d.get("keys"), log_target)
 messages = list(dict.fromkeys(str(w.message) for w in caught if issubclass(w.category, (ConvergenceWarning, RuntimeWarning, UserWarning))))
 _fitted[slot] = (models, d["task"])
 json.dumps(dict(oof=oof.tolist(), fold=fold.tolist(), messages=messages[:3]), allow_nan=False)
 `:`
 models, task = _fitted[slot]
-json.dumps(predict_models(models, X, task).tolist(), allow_nan=False)
+json.dumps(predict_models(models, X, task, log_target).tolist(), allow_nan=False)
 `;
       const result=py.runPython(inputs+code,{locals:ns});
       self.postMessage({result:JSON.parse(result)});

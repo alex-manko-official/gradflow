@@ -5,27 +5,30 @@ import { foldMethods, type FoldMethod } from './validation';
 
 export const modelTypes = {
   forest:'Random forest', tree:'Decision tree', linear:'Linear',
-  dense:'Dense', sgd:'SGD', knn:'KNN', svm:'Linear SVM',
+  dense:'Dense', sgd:'SGD', knn:'KNN', svm:'Linear SVM', kmeans:'K-means',
 } as const;
 export type ModelKey=keyof typeof modelTypes;
-export type Task='Classification'|'Regression'|'Log regression';
+export const taskTypes=['Classification','Regression','Clustering'] as const;
+export type Task=typeof taskTypes[number];
+export type ModelName=Estimator|'K-means';
 export type Preparation={fill:'Mean'|'Median'|'Zero'; scale:'Standard'|'Min-max'|'None'; encode:'One-hot'|'Ordinal'};
 export const autoPrep:Preparation={fill:'Mean',scale:'Standard',encode:'One-hot'};
-export type ModelOptions={model:Estimator; size:number; depth:number; iterations?:number};
+export type ModelOptions={model:ModelName; size:number; depth:number; iterations?:number; seed?:number};
 export type FoldOptions={split:FoldMethod;folds:number;seed:number;key:string};
 export type Recipe={task:Task; target:string; id:string; features:string; columns:string[]};
-export type FitSpec=ModelOptions & Preparation & {cv?:FoldOptions;task:Task};
+export type FitSpec=ModelOptions & Preparation & {cv?:FoldOptions;task:Task;logTarget?:boolean};
 
-const defaults:Record<Estimator,number>={'Random forest':24,'Decision tree':1,Linear:1,SGD:6,Dense:24,KNN:5,'Linear SVM':1};
-export function modelFields(name:Estimator,options?:ModelOptions) {
+const defaults:Record<ModelName,number>={'K-means':3,'Random forest':24,'Decision tree':1,Linear:1,SGD:6,Dense:24,KNN:5,'Linear SVM':1};
+export function modelFields(name:ModelName,options?:ModelOptions) {
   const size=options?.model===name?options.size:defaults[name];
   const depth=options?.model===name?options.depth:10;
+  if (name==='K-means') return {SIZE:size,SEED:options?.seed??42};
   if (name==='Dense') return {SIZE:size,ITERATIONS:options?.model===name?options.iterations??300:300};
   if (name==='Decision tree') return {DEPTH:depth};
   if (name==='Random forest') return {SIZE:size,DEPTH:depth};
   return {SIZE:size};
 }
-export function estimatorType(name:Estimator) {
+export function estimatorType(name:ModelName) {
   return 'eidovel_ml_'+Object.keys(modelTypes).find(k=>modelTypes[k as ModelKey]===name);
 }
 
@@ -40,7 +43,17 @@ function option<T extends string>(value:unknown,options:readonly T[]):T {
   return value as T;
 }
 export function taskField(b:AstBlock) {
-  return option(b.fields?.TASK,['Classification','Regression','Log regression'] as const);
+  return b.fields?.TASK==='Log regression'?'Regression':option(b.fields?.TASK,taskTypes);
+}
+export function usesLogTarget(b:AstBlock) {
+  return b.fields?.TASK==='Log regression'||(taskField(b)==='Regression'&&b.fields?.TRANSFORM==='Log1p');
+}
+export function checkTaskModel(task:Task,model:ModelName,validation:boolean) {
+  if(task==='Clustering') {
+    if(model!=='K-means')throw new EidovelError('Choose K-means from Estimators to group similar rows.');
+    if(validation)throw new EidovelError('Disconnect validation folds for clustering. Use Predict with Labels to see the groups.');
+  } else if(model==='K-means')throw new EidovelError('K-means needs a Clustering task without a target column.');
+  if(task==='Regression'&&model==='Linear SVM')throw new EidovelError('Linear SVM is classification only. Choose a regression estimator.');
 }
 export function preparation(b:AstBlock):Preparation {
   const f=b.fields??{};
@@ -54,6 +67,7 @@ export function modelOptions(b:AstBlock):ModelOptions {
   const key=b.type.slice('eidovel_ml_'.length);
   if(!Object.hasOwn(modelTypes,key))throw new EidovelError('Connect a competition estimator.');
   const model=modelTypes[key as ModelKey];
+  if(model==='K-means')return {model,size:bounded(b.fields?.SIZE,3,2,512),depth:0,seed:bounded(b.fields?.SEED,42,0,2147483647)};
   const strength=model==='Linear'||model==='Linear SVM';
   return {model,size:bounded(b.fields?.SIZE,defaults[model],strength?.001:1,strength?1000:512,!strength),
     depth:bounded(b.fields?.DEPTH,10,1,50),

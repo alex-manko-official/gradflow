@@ -28,12 +28,13 @@ export default function DataPreview({files,program}:{files:StudioFile[];program?
   const source=files.find(f=>f.name===s.train), test=files.find(f=>f.name===s.test);
   const table=useMemo(()=>sampleFile(source).table,[source]);
   const [picked,choose]=useState('');
-  const col=table.columns.includes(picked)?picked:s.target;
+  const cluster=s.model==='K-means';
+  const col=table.columns.includes(picked)?picked:cluster?table.columns.find(c=>c!==s.id)??'':s.target;
   const index=table.columns.indexOf(col);
   const {bars,missing}=useMemo(()=>distribution(table.rows.map(row=>row[index])),[table,index]);
   const peak=Math.max(1,...bars.map(x=>x.n));
   const size=useMemo(()=>{
-    try{return featureNames(table,sampleFile(test).table,s).length;}catch{return 0;}
+    try{return featureNames(table,cluster&&!test?table:sampleFile(test).table,s).length;}catch{return 0;}
   },[s,table,test]);
   if(!source || index<0) return <div className="empty-visuals">
     <h3>From data to predictions</h3>
@@ -51,9 +52,11 @@ export default function DataPreview({files,program}:{files:StudioFile[];program?
     <p>{missing} missing · {table.rows.length-missing} observed</p>
     {!!size && <div className="data-plan">
       <strong>{s.model}{s.second!=='None'?' + '+s.second:''}</strong>
+      {cluster?<><span>{size} features · {s.firstOptions?.size??3} clusters · seed {s.seed}</span>
+        <p>Press <strong>Run</strong> to group similar rows and create <strong>{s.result}</strong>.</p></>:<>
       <span>{size} features · {s.metric}</span>
       <span>{s.split} · {s.folds} folds · seed {s.seed}</span>
-      <p>Press <strong>Run</strong> to check held-out rows and create <strong>{s.result}</strong>.</p>
+      <p>Press <strong>Run</strong> to check held-out rows and create <strong>{s.result}</strong>.</p></>}
     </div>}
   </section>;
 }

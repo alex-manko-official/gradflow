@@ -80,7 +80,7 @@ export function sklearnRuntime(signal:AbortSignal,progress:(text:string)=>void,p
         const chunk={...table,rows:table.rows.slice(i,i+batch)};
         const values=await numericBuffer(chunk,names,tick);
         const rows=values?undefined:featureRows(chunk,names);
-        const part=await request<number[][]>('predict',id,{names,rows},spec,values);
+        const part=await request<number[][]>('predict',id,{names,rows,task:spec.task},spec,values);
         for(const row of part)result.push(row);
       }
       return result;

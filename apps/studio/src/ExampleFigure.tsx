@@ -114,6 +114,15 @@ function plot(id: string) {
         </g>)}
       </>;
     case 'house-prices': return plot('regression');
+    case 'customer-groups': return <>
+      <path d="M27 15V130H281" fill="none" stroke={rule} strokeWidth={1.4}/>
+      {[blue,teal,purple].map((color,j)=><g key={j} transform={'translate('+[67,114,225][j]+' '+[102,35,78][j]+')'}>
+        <ellipse rx={37} ry={23} stroke={color} fill={color} fillOpacity={.06} strokeOpacity={.45} strokeDasharray="3 3"/>
+        {range(12).map(i=><circle key={i} cx={26*Math.cos(i*2.4+j)*Math.sqrt((i+2)/13)}
+          cy={17*Math.sin(i*2.4+j)*Math.sqrt((i+2)/13)} r={3.1} fill={color} opacity={.8}/>)}
+        <path d="M-5 0H5M0 -5V5" stroke={color} strokeWidth={2.2} strokeLinecap="round"/>
+      </g>)}
+    </>;
     case 'spaceship': return <>
       {[blue,purple,green].map((c,i)=><g key={i}>
         {grid(34+88*i,26,4,4,15,(r,k)=>.25+((r*k+2*i)%5)*.16,c)}

@@ -1,4 +1,5 @@
-import { classMetrics, continuousMetrics, foldMethods } from '@eidovel/core';
+import * as Blockly from 'blockly';
+import { classMetrics, continuousMetrics, foldMethods, taskTypes } from '@eidovel/core';
 import type { CategoryDef } from './blocks';
 import { COLORS } from './theme';
 
@@ -7,13 +8,13 @@ const category=(id:string,label:string,colour:string,hint:string,blocks:string[]
   id:'comp-'+id,label,colour,hint,blocks:blocks.map(x=>x==='variables_get'?x:'eidovel_'+x),
 });
 export const COMPETITION_CATEGORIES=[
-  category('data','Data & target',data,'Load CSVs and define what to predict',[
+  category('data','Data & task',data,'Choose what to predict or which rows to group',[
     'read_file','set','variables_get','ml_task','ml_features','profile','correlation','table_select','table_column']),
   category('prepare','Feature engineering',prep,'Clean, combine and transform tables',[
     'ml_prepare','filter','join','group','compute','date_part','deduplicate','clip','encode',
     'table_drop_missing','table_fill_missing','table_mean_missing','table_one_hot','table_standardize','table_min_max']),
   category('split','Validation',data,'Partition rows and inspect held-out predictions',['ml_folds','fold_rows','ml_oof']),
-  category('estimators','Estimators',model,'Choose a scikit-learn estimator',['ml_forest','ml_tree','ml_linear','ml_sgd','ml_knn','ml_svm','ml_dense']),
+  category('estimators','Estimators',model,'Choose a scikit-learn estimator',['ml_forest','ml_tree','ml_linear','ml_sgd','ml_knn','ml_svm','ml_dense','ml_kmeans']),
   category('train','Fit & predict',training,'Train once and predict on any table',['ml_fit','ml_predict','ml_ensemble','set','variables_get']),
   category('scores','Scoring & blends',evaluation,'Measure validation performance or combine predictions',['ml_evaluate','score','ml_ensemble','blend','show']),
   category('output','Submissions',evaluation,'Align IDs and download results',['ml_align','submission','prediction_rows','write_file']),
@@ -34,11 +35,37 @@ const table=(name='TABLE')=>input(name,'Table');
 function reporter(name:string,colour:string,output:string,message0:string,args0:unknown[],tooltip:string) {
   return {type:'eidovel_ml_'+name,colour,output,message0,args0,tooltip};
 }
+// Keep fields attached when hidden so switching tasks or undoing an edit
+// preserves the column name and the regression transform.
+export function defineTaskBlock() {
+  if(Blockly.Blocks.eidovel_ml_task)return;
+  Blockly.Blocks.eidovel_ml_task={init(this:Blockly.Block){
+    const select=new Blockly.FieldDropdown(taskTypes.map((name):[string,string]=>[name,name]));
+    this.appendValueInput('TABLE').setCheck('Table').appendField(select,'TASK').appendField('using');
+    const action=new Blockly.FieldLabel('predict category in');
+    const column=new Blockly.FieldTextInput('target');
+    this.appendDummyInput('GOAL').appendField(action).appendField(column,'TARGET');
+    const scale=this.appendDummyInput('SCALE').appendField('target scale')
+      .appendField(new Blockly.FieldDropdown([['Original','None'],['log(1 + y)','Log1p']]),'TRANSFORM');
+    const update=(task:string)=>{
+      const group=task==='Clustering',regression=task==='Regression';
+      action.setValue(group?'group similar rows · no target':regression?'predict number in':'predict category in');
+      column.setVisible(!group);
+      scale.setVisible(regression);
+      this.setTooltip(group?'Use K-means to group similar rows without a target column. Connect this task to Features or Fit.':
+        (regression?'Predict a numeric value. Log scaling learns log(1 + y) and converts predictions back.':'Predict a category, such as a species or a yes/no label.')+
+        ' Pick the training table and type the name of the column to predict. Connect this task to Features or Fit.');
+    };
+    this.setInputsInline(false);
+    this.setOutput(true,'LearningTask');
+    this.setColour(data);
+    update(select.getValue()??taskTypes[0]);
+    select.setValidator(next=>{update(next);return next;});
+  }};
+}
+
 export const competitionDefs=[
-  reporter('task',data,'LearningTask','%1 on %2 target %3',[
-    choose('TASK',['Classification','Regression','Log regression']),table(),field('TARGET','target')],
-    'Choose a labeled training table. Log regression learns log(1 + y) and transforms predictions back.'),
-  reporter('features',data,'FeatureSet','features of %1 columns %2 ID %3 shared with (optional) %4',[
+  reporter('features',data,'FeatureSet','features for %1 columns %2 row ID %3 shared with (optional) %4',[
     input('DATA',['LearningTask','FeatureSet']),field('FEATURES','*'),field('ID','id'),table('SHARED')],
     'Select comma-separated columns or * for all shared columns. Target, ID and split keys are excluded. Leave ID empty for row order.'),
   reporter('prepare',prep,'Preprocessor','fill %1 scale %2 categories %3',[
@@ -47,6 +74,8 @@ export const competitionDefs=[
   reporter('folds',data,'FoldPlan','%1 × %2 seed %3 group or time %4',[
     choose('SPLIT',foldMethods),number('FOLDS',3,2,20),number('SEED',42,0,2147483647),field('KEY','')],
     'Reuse a validation plan across estimators. Choose a column for Group or Time series.'),
+  reporter('kmeans',model,'Estimator','K-means · clusters %1 seed %2',[number('SIZE',3,2,512),number('SEED',42,0,2147483647)],
+    'Group similar rows into clusters. Connect to Fit with a Clustering task and no validation folds. Predict Labels returns the group number.'),
   reporter('forest',model,'Estimator','random forest · trees %1 depth %2',[size(24),depth()],'RandomForestClassifier or RandomForestRegressor.'),
   reporter('tree',model,'Estimator','decision tree · depth %1',[depth()],'DecisionTreeClassifier or DecisionTreeRegressor.'),
   reporter('linear',model,'Estimator','linear · C or alpha %1',[strength()],'LogisticRegression uses C for classification. Ridge uses alpha for regression.'),
@@ -62,7 +91,7 @@ export const competitionDefs=[
     'Combine two fitted models on matching folds. Connect another blend to include more models.'),
   reporter('predict',evaluation,'Table','predict %1 with %2 on %3 name %4',[
     choose('OUTPUT',outputs),predictor(),table(),field('AS','')],
-    'Return a table. Leave the name empty to use the target. Probability uses the second sorted class.'),
+    'Return a table. Use Labels for class names or cluster numbers. Probability uses the second sorted class.'),
   reporter('oof',evaluation,'Table','held-out rows of %1',[predictor()],'Ground truth and out-of-fold predictions in training row order.'),
   reporter('align',evaluation,'Table','align %1 to sample %2 check %3',[table(),table('SAMPLE'),choose('MODE',outputs)],
     'Check IDs and predictions, reorder rows and match the template header. Use Export to write a file.'),

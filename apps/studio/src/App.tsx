@@ -113,7 +113,7 @@ export default function App() {
   const [imagePrompt, setImagePrompt] = useState<ImagePrompt | null>(null);
   const [python, setPython] = useState('');
   const customData=useMemo(()=>dataOpen&&!dataDraft&&hasCompetitionBlocks(workspaceState)&&!readStudy(workspaceState),[dataOpen,dataDraft,workspaceState]);
-  const visiblePython=useMemo(()=>dataOpen && dataDraft && dataDraft.train && dataDraft.test
+  const visiblePython=useMemo(()=>dataOpen && dataDraft && dataDraft.train && (dataDraft.test||dataDraft.model==='K-means')
     ? workspaceToPython(studyWorkspace(dataDraft)) : python,[dataOpen,dataDraft,python]);
   const { lines, pushLine, clearHistory } = useTerminalHistory();
   const { rows, update: updateVariables, clear: clearVariables, flush: flushVariables } = useVariables();
@@ -442,13 +442,13 @@ export default function App() {
         onFinish: () => {
           if (run.isStopped()) return;
           completed = true;
+          const study=readStudy(state);
+          if(study) {
+            const result=find(study.result);
+            if(result)sources.add(result);
+            lastStudy.current={program:study,files:sources};
+          }
           for (const report of reports) {
-            const study=readStudy(state);
-            if(study) {
-              const result=find(study.result);
-              if(result) sources.add(result);
-              lastStudy.current={program:study,files:sources};
-            }
             experiments.recordStudy({title:study?.train ?? projectName,report:study?{...report,settings:study}:report,state,time:Date.now(),
               file:study ? find(study.result) : undefined});
           }
@@ -901,7 +901,7 @@ export default function App() {
                 applyGraph(next);setDataEdit(true);
                 if(program && !readStudy(workspaceState)){
                   const name=exampleId && (projectName==='Untitled'||projectName===currentExample?.name.split(' · ')[0])
-                    ? program.target+' prediction' : projectName;
+                    ? program.model==='K-means'?'Row clusters':program.target+' prediction' : projectName;
                   priorDataProject.current={name:projectName,id:exampleId};
                   setProjectName(name);setExampleId('');persist(name,'');
                 }
