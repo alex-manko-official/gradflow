@@ -84,11 +84,11 @@ const prepDefs = [
 export const TABLE_CATEGORIES: CategoryDef[] = [
   {
     id: 'tables', label: 'Tables', colour: tableColour, hint: 'CSV, JSON, columns and custom datasets',
-    blocks: tableDefs.map(def => def.type),
+    blocks: [...tableDefs.map(def => def.type), 'eidovel_profile','eidovel_correlation','eidovel_join','eidovel_group','eidovel_filter','eidovel_deduplicate','eidovel_compute'],
   },
   {
     id: 'preprocessing', label: 'Preprocessing', colour: prepColour, hint: 'Missing cells, encoding and scaling',
-    blocks: prepDefs.map(def => def.type),
+    blocks: [...prepDefs.map(def => def.type),'eidovel_date_part','eidovel_clip','eidovel_encode'],
   },
 ];
 

@@ -106,6 +106,34 @@ function curve(values: number[], color: string, points = false, dashed = false, 
 
 function plot(id: string) {
   switch (id) {
+    case 'titanic':
+      return <>
+        {[0,1,2].map(r=><g key={r}>
+          {text(45,40+r*34,'Fold '+(r+1),muted)}
+          {[0,1,2].map(c=><rect key={c} x={83+c*65} y={24+r*34} width="60" height="25" rx="4" fill={r===c?green:blue} opacity={r===c?.91:.28}/>)}
+        </g>)}
+      </>;
+    case 'house-prices': return plot('regression');
+    case 'spaceship': return <>
+      {[blue,purple,green].map((c,i)=><g key={i}>
+        {grid(34+88*i,26,4,4,15,(r,k)=>.25+((r*k+2*i)%5)*.16,c)}
+        {text(64+88*i,112,'Group '+(i+1),c)}
+      </g>)}
+    </>;
+    case 'neural-submission': return <>
+      {grid(20,35,8,8,10,(r,c)=>digitSamples()[1][r*8+c],blue)}
+      <path d="M108 74H124M204 74H222" stroke={muted} strokeWidth={1.5}/>
+      {box(164,74,78,'Dense',purple,40)}
+      {[0,1,2].map((r)=><rect key={r} x={224} y={46+r*20} rx={3} width={r===1?52:18} height={15} fill={green} opacity={r===1?1:.4}/>)}
+    </>;
+    case 'digit-submission': return imageFigure('digits-cnn');
+    case 'photo-submission': return <>
+      {grid(38,34,8,8,10,(r,c)=>(r+c>4&&r+c<10&&Math.abs(r-c)<6)?.85:.08,green)}
+      {text(200,40,'Leaf',green)}
+      <rect x="150" y="52" width="102" height="16" rx="3" fill={green}/>
+      <rect x="150" y="78" width="32" height="16" rx="3" fill={purple}/>
+      {text(200,114,'Flower',purple)}
+    </>;
     case 'iris': {
       const iris = (irisData ??= loadIris());
       return (

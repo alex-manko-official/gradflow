@@ -35,7 +35,7 @@ export function acceptsFile(request: FileRequest, name: string): boolean {
 }
 
 export function fileSizeLimit(kind: FileKind): number {
-  return kind === 'model' || kind === 'weights' ? MODEL_FILE_MAX_BYTES : DATA_FILE_MAX_BYTES;
+  return kind === 'csv' ? 128 * 1024 * 1024 : kind === 'model' || kind === 'weights' ? MODEL_FILE_MAX_BYTES : DATA_FILE_MAX_BYTES;
 }
 
 export function checkFileName(value: Value, blockId?: string): string {

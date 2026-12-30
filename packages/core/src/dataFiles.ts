@@ -32,14 +32,40 @@ function unquoted(text: string): TableCell {
 }
 
 /** State is kept across physical lines for quoted fields containing line breaks. */
-function parseCsv(text: string, blockId?: string): Table {
+export function previewCsv(text: string, rows = 500): Table {
+  return parseCsv(text.replace(/^\uFEFF/, ''), undefined, rows);
+}
+
+function parseCsv(text: string, blockId?: string, limit = Infinity): Table {
   text = text.replace(/^(?:[ \t]*\r?\n)+/, '');
   const sep = delimiter(text);
   let columns: string[] | undefined;
   const rows: TableCell[][] = [];
-  let i = 0;
-  while (i < text.length) {
+  let i = 0, numericOnly = true;
+  while (i < text.length && rows.length < limit) {
     if (text[i] === '\r' || text[i] === '\n') { i++; continue; }
+    // Large pixel tables are typically unquoted bytes. Retain packed integer rows
+    // and avoid allocating a substring per pixel. Fall back on the full CSV codec.
+    if (columns && columns.length >= 32) {
+      const start = i;
+      const bytes: number[] = [];
+      while (i < text.length) {
+        const first = i;
+        let v = 0;
+        while (text.charCodeAt(i) >= 48 && text.charCodeAt(i) <= 57 && i-first < 3) v = v*10 + text.charCodeAt(i++)-48;
+        if (first === i || v > 255 || (i-first > 1 && text[first] === '0')) break;
+        bytes.push(v);
+        if (text[i] !== sep || bytes.length >= columns.length) break;
+        i++;
+      }
+      if (bytes.length === columns.length && (i === text.length || text[i] === '\r' || text[i] === '\n')) {
+        const cells = (rows.length+1)*columns.length;
+        if (!numericOnly || cells > 36_000_000 || rows.length >= 200_000) checkSize(rows.length+1,columns.length,blockId);
+        rows.push(bytes);
+        continue;
+      }
+      i = start;
+    }
     const row: TableCell[] = [];
     const fail = (why: string) => new EidovelError(
       `CSV ${columns ? 'row ' + (rows.length + 1) : 'header'}, field ${row.length + 1}. ${why}`, { blockId },
@@ -71,7 +97,10 @@ function parseCsv(text: string, blockId?: string): Table {
         raw = text.slice(start, i).trim();
       }
       row.push(quoted || !columns ? raw : unquoted(raw));
-      checkSize(rows.length + 1, row.length, blockId);
+      if (columns && typeof row[row.length-1] !== 'number') numericOnly = false;
+      if (!numericOnly || !columns || row.length > columns.length || rows.length >= 200_000 || (rows.length+1)*row.length > 36_000_000) {
+        checkSize(rows.length + 1, row.length, blockId);
+      }
       if (text[i] !== sep) break;
       i++;
     }

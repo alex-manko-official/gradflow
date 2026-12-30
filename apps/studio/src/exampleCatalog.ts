@@ -8,6 +8,7 @@ export const topics = {
   Sequences: COLORS.data,
   Training: COLORS.training,
   'Data & plots': COLORS.control,
+  'Competitions': COLORS.evaluate,
 } as const;
 export type Topic = keyof typeof topics;
 
@@ -16,6 +17,12 @@ const guide: [string, Topic, string][] = [
   ['xor', 'Basics', 'Learn XOR with two inputs and one hidden layer.'],
   ['iris', 'Basics', 'Classify three iris species from flower measurements.'],
   ['digits-cnn', 'Vision', 'Read handwritten digits from 8 × 8 pixel images.'],
+  ['titanic','Competitions','Blend two classifiers and check passenger IDs on a small synthetic dataset.'],
+  ['house-prices','Competitions','Score a price model with RMSLE and export predictions in template order.'],
+  ['spaceship','Competitions','Keep travel groups together across folds and predict True or False.'],
+  ['digit-submission','Competitions','Predict 8 × 8 patterns and generate image IDs from row positions.'],
+  ['neural-submission','Competitions','Build a custom network in Blocks, check a held-out fold and export its predictions.'],
+  ['photo-submission','Competitions','Predict the probability of a leaf from synthetic color features.'],
   ['regression', 'Basics', 'Fit a straight line to six points using mean squared error.'],
   ['mini-transformer', 'Sequences', 'Train a small language model to generate text one character at a time.'],
   ['mini-vit', 'Vision', 'Classify digits with a CLS token and two Transformer encoders.'],

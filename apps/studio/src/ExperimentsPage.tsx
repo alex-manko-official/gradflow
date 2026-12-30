@@ -3,12 +3,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getBackend } from '@tensorflow/tfjs';
 import {
   experimentWorkspace, measureRun, runCandidate, serializeProject, sweepGrid, sweepParameters, sweepLimit,
-  type ChartSpec, type Experiment, type WorkspaceState,
+  type StudyReport, type ChartSpec, type Experiment, type WorkspaceState,
 } from '@eidovel/core';
 import Brand from './Brand';
 import { Plot } from './visuals';
 import { COLORS } from './theme';
-import type { FileLibrary, StudioFile } from './fileLibrary';
+import { downloadFile, type FileLibrary, type StudioFile } from './fileLibrary';
 import './experiments.css';
 
 const palette = [COLORS.accent, COLORS.training, COLORS.data, COLORS.control, COLORS.model, COLORS.output];
@@ -35,6 +35,15 @@ const maxRecent = 48;
 export function useExperiments() {
   const [visible, show] = useState(current);
   const [runs, setRuns] = useState<Experiment[]>([]);
+  type Entry={title:string;report:StudyReport;state:WorkspaceState;time:number;file?:StudioFile};
+  const [studies,setStudies]=useState<Entry[]>([]);
+  const recordStudy=useCallback((entry:Entry)=>setStudies(old=>{
+    let total=0;
+    return [entry,...old].slice(0,maxRecent).filter(item=>{
+      total+=item.file?.size??0;
+      return total<=64*1024*1024;
+    });
+  }),[]);
   useEffect(() => {
     const sync = () => show(current());
     window.addEventListener('hashchange', sync);
@@ -61,7 +70,7 @@ export function useExperiments() {
       show(false);
     }
   };
-  return { runs, setRuns, visible, start, publish, open, close };
+  return { studies, setStudies, recordStudy, runs, setRuns, visible, start, publish, open, close };
 }
 
 function saveExperiment(item: Experiment) {
@@ -299,8 +308,29 @@ export default function ExperimentsPage(props: Props) {
       {basis ? <Sweep {...props} title={source?.title ?? title} state={source?.state ?? state}
         sourceName={source ? label(source) : title} stop={stop} running={running} setRunning={setRunning} onFinish={finish}/> :
         <>
+          {!!experiments.studies.length && <section className="exp-panel study-log">
+            <h2>Cross-validation</h2>
+            <p>Out-of-fold scores from this session. Compare models on the same target, metric and split.</p>
+            {experiments.studies.map((item,index)=>{
+              const {settings:s,scores,scored,rows,features}=item.report;
+              return <article key={index}>
+                <strong>{item.title} · {s.target}</strong>
+                <small>{new Date(item.time).toLocaleTimeString()} · {s.split} × {s.folds} · Seed {s.seed} · {features} features · {scored}/{rows} rows</small>
+                {scores.map((record,i)=><div className="study-score" key={i}>
+                  <span>{record.name}{record.name==='Blend'?' · '+Math.round(s.weight*100)+'% first':''}</span>
+                  <b>{s.metric} {fixed(record.score)}</b>
+                  <small>Folds · {record.folds.map(fixed).join(' / ')}</small>
+                </div>)}
+                <div className="exp-buttons">
+                  {item.file&&<button onClick={()=>downloadFile(item.file!)}>Download predictions</button>}
+                  <button disabled={disabled} onClick={()=>{apply(item.state);close();}}>Edit blocks in Studio</button>
+                  <button onClick={()=>experiments.setStudies(old=>old.filter(x=>x!==item))}>Remove run</button>
+                </div>
+              </article>;
+            })}
+          </section>}
           {chosen.length>0 && <Comparison runs={chosen}/>}
-          {!runs.length ? <section className="exp-panel exp-empty">
+          {!runs.length ? experiments.studies.length ? null : <section className="exp-panel exp-empty">
             <svg viewBox="0 0 240 112" width="240" height="112" fill="none" stroke="var(--accent)" aria-hidden>
               {[22,56,90].map((y,i) => <g key={y}>
                 <path d={`M18 56 C68 56 48 ${y} 92 ${y} H148 C192 ${y} 172 56 222 56`} strokeWidth="1.5"/>

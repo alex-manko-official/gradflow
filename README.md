@@ -1,10 +1,10 @@
 # <img src="apps/studio/public/eidovel-mark.svg" alt="" width="32" height="32" align="middle"> Eidovel
 
-Build, train and inspect neural networks in your browser without writing code. Connect blocks in **Studio**, open **Network** to see how tensors change shape across layers, then follow a prediction back to the weights and activations that produced it.
+Build, train and inspect neural networks in your browser without writing code. Start with **Data** to explore a dataset, compare models and prepare a competition submission. Open **Blocks** to customize the program or **Network** to inspect and edit a neural architecture.
 
 The name **Eidovel** draws on the Greek *eidos*, meaning “form” or “image”. The goal is to make the structure and behavior of a complex neural network visible and understandable.
 
-Training runs locally with TensorFlow.js. The browser uses WebGL when available and falls back to the CPU. No API key or training server is required.
+Visual neural networks run locally with TensorFlow.js. Tabular studies train on the CPU and can also be exported as Python scripts or notebooks. The browser uses WebGL when available and falls back to the CPU. No API key or training server is required.
 
 ## Quick start
 
@@ -123,6 +123,18 @@ Graph axes count from zero within each sample. A reduction over `all` keeps one 
 
 For two branches, connect two graph nodes. To feed a data tensor into a network, declare an input and supply the tensor at training or prediction time. Use **Graph math → Gather** for nonconsecutive indices. Powers, argmax, standard deviation and conversion to lists operate on data outside the graph.
 
+## From data to a competition submission
+
+Open **Data** beside Blocks and Network. Try **Titanic** on the welcome screen or choose **Examples → Competitions**. The practice files are synthetic.
+
+1. Add training and test CSVs together. Include the competition's sample submission when available.
+2. Check the target, ID, selected features, task and metric. Choose **Labels**, **Probability**, **All classes** or a regression task according to the required answer.
+3. Choose a validation method and model. Optionally compare a second model and blend their predictions.
+4. **Run** builds editable blocks, trains on folds, checks the output and writes `validation.csv` and `submission.csv` to **Files**. **Experiments** keeps scores and recent predictions in this tab.
+5. Download the checked CSV, or open **Python & Kaggle Notebook** in Data to run a standalone study on another machine. Attach the input files yourself.
+
+See the [data and competitions guide](docs/competitions.md) for examples, split assumptions, model differences and export limits.
+
 ## Use your own data
 
 1. Click **Files** in the top toolbar. In the drawer on the left, click **Add files** or drop a UTF-8 CSV, JSON or TXT file into the panel. Click the filename to open its preview. A CSV needs a header with distinct column names.
@@ -135,7 +147,7 @@ CSV prediction exports include the winning label and each class probability for 
 
 **Preprocessing** can drop incomplete rows, fill missing values, one-hot encode categories, standardize columns or scale them by their minimum and maximum. To avoid learning from test rows, provide the training table in **fit on (optional)** when transforming held-out data. An unseen category produces zeros in that feature's indicator columns.
 
-Files stay in memory until you refresh or close the tab. Each data file may use up to 8 MiB, each model or weights file up to 32 MiB. The tab holds up to 100 files and 96 MiB in total. Download individual items or export the whole project to keep them. Importing a project with files replaces the library. Importing a blocks-only project keeps the current library.
+Files stay in memory until you refresh or close the tab. Each CSV can use up to 128 MiB, each JSON or TXT file up to 8 MiB and each model or weights file up to 32 MiB. The tab holds up to 100 files and 192 MiB in total. Download individual items or export the whole project to keep them. Importing a project with files replaces the library. Importing a blocks-only project keeps the current library.
 
 ## Build a network
 
@@ -313,7 +325,7 @@ Use small models and batches for classroom experiments. Training happens on the 
 | Resource | Limit |
 | --- | --- |
 | Tensor | 16 axes, 4,194,304 values |
-| Table | 200,000 rows, 4,096 columns, 2,000,000 cells |
+| Table | 200,000 rows, 4,096 columns, 2,000,000 cells for general operations, 36,000,000 for numeric CSV input |
 | Functional model | Up to 64 inputs and 64 outputs, 256 layers |
 | Formula | Up to 96 terms and operations |
 | Custom optimizer | One state tensor per trainable parameter tensor |

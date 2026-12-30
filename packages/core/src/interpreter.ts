@@ -75,6 +75,10 @@ import {
 import { INPUT_TYPES, type InputRequest, type InputType } from './input';
 import { compileNetwork, isNetworkBlock, newNetworkValue, isRegression } from './network';
 import { evalTensorOp, isTensorOp } from './tensorOps';
+import { asTable } from './tableData';
+import { studySettings } from './studyBlocks';
+import { runStudy, type StudyReport } from './study';
+import { evalDataOp, isDataOp } from './dataOps';
 import { evalTableBlock, isTableBlock } from './table';
 import { graphValue, batches, asArray, type Batches } from './graph';
 import { layerData } from './nativeNetwork';
@@ -174,6 +178,7 @@ export interface InterpreterEvents extends FileHost, ImageHost {
   onError?: (err: EidovelError) => void;
   /** Called when training updates an epoch (progress text). */
   onProgress?: (text: string) => void;
+  onStudy?: (report: StudyReport) => void;
 }
 
 export type InspectionEvent =
@@ -497,6 +502,40 @@ export class WorkspaceRunner {
       return undefined;
     }
     switch (block.type) {
+      case 'eidovel_cross_validate': {
+        const train=asTable(yield* input('TRAIN'),id), test=asTable(yield* input('TEST'),id);
+        const sample=yield* input('SAMPLE',null);
+        const pred=this.varName(block.fields?.PRED,'predictions'), oof=this.varName(block.fields?.OOF,'validation');
+        if (pred===oof) return fail('Choose different variables for predictions and validation.');
+        let last=0;
+        const tick=async()=>{
+          if (Date.now()-last>=16) { await sleep(0);last=Date.now(); }
+          if (this.control.isStopped()) throw new StopSignal();
+          if (this.control.waitBetweenEpochs) await this.control.waitBetweenEpochs();
+          else await this.control.waitIfPaused();
+          if (this.control.isStopped()) throw new StopSignal();
+        };
+        try {
+          const s=studySettings(block);
+          const result=(yield runStudy(train,test,s,sample===null ? undefined : asTable(sample,id),this.events.onProgress,tick)) as Awaited<ReturnType<typeof runStudy>>;
+          if (this.control.isStopped()) throw new StopSignal();
+          this.scope.set(pred,result.predictions);
+          this.scope.set(oof,result.validation);
+          const { report } = result;
+          this.events.onStudy?.(report);
+          this.events.onPrint?.(report.scored+' of '+report.rows+' rows validated · '+report.features+' features · '+s.split,id);
+          if (s.output==='Probability') this.events.onPrint?.('Positive class · '+report.classes[1],id);
+          for (const score of report.scores) {
+            this.events.onPrint?.(score.name+' · '+s.metric+' '+score.score.toFixed(5)+' · folds '+score.folds.map(x=>x.toFixed(4)).join(' / '),id);
+            this.emitChart({kind:'bars',title:score.name+' · '+s.metric,bars:score.folds.map((value,i)=>({label:'Fold '+(i+1),value}))});
+          }
+          this.events.onPrint?.('Checked '+result.predictions.rows.length+' predictions · '+result.predictions.columns.join(', '),id);
+          return undefined;
+        } catch(e) {
+          if (e instanceof StopSignal) throw e;
+          throw new EidovelError((e as Error).message,{blockId:id});
+        }
+      }
       case 'eidovel_read_file':
       case 'eidovel_load_model':
       case 'eidovel_load_weights': {
@@ -1015,6 +1054,11 @@ export class WorkspaceRunner {
       return value;
     }
     if (isTensorOp(block.type)) return evalTensorOp(block, yield* this.collectInputs(block));
+    if (isDataOp(block.type)) {
+      const values=yield* this.collectInputs(block);
+      try { return evalDataOp(block,values); }
+      catch(e) { throw new EidovelError((e as Error).message,{blockId:block.id}); }
+    }
     if (isTableBlock(block.type)) {
       const value = evalTableBlock(block, yield* this.collectInputs(block));
       if (isDataset(value)) this.emitChart(datasetPreview(value));

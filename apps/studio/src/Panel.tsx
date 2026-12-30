@@ -37,6 +37,7 @@ interface TerminalProps {
   progress: string;
   mobileOpen: boolean;
   preview?: NetworkCheck;
+  dataPreview?: ReactNode;
   openNetwork: () => void;
   onClear: () => void;
   onSelectBlock: (blockId: string) => void;
@@ -122,7 +123,7 @@ function PythonTab({ code }: { code: string }) {
     <div className="python-tab">
       <div className="python-head">
         <p>
-          <strong>PyTorch preview</strong><br/>Updated as you edit the blocks.
+          <strong>Python preview</strong><br/>Updated as you edit the blocks.
         </p>
         <button type="button" className="small-btn" onClick={copy}>
           {copied ? 'Copied' : 'Copy'}
@@ -184,7 +185,7 @@ const TERMINAL_STATUS: Record<RunState, string> = {
 };
 
 function TerminalTab({
-  active, lines, input, mobileOpen, preview, openNetwork, runState, progress, onClear, onSelectBlock,
+  active, lines, input, mobileOpen, preview, dataPreview, openNetwork, runState, progress, onClear, onSelectBlock,
 }: TerminalProps & { active: boolean }) {
   const log = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -203,7 +204,7 @@ function TerminalTab({
         </button>
       </div>}
       <div className="console-lines" ref={log} role="log" aria-live="polite">
-        {!lines.length && !input && runState === 'idle' && (
+        {!lines.length && !input && runState === 'idle' && (dataPreview ??
           <div className="empty-visuals terminal-empty">
             <NetworkPreview model={preview} open={openNetwork}/>
             <h3>Ready to run</h3>

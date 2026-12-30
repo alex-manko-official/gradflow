@@ -1,6 +1,6 @@
 import { Images, ChevronRight } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { acceptsFile, canonicalFormat, extensions, formatNumber, isTable, parseDataFile } from '@eidovel/core';
+import { acceptsFile, canonicalFormat, extensions, formatNumber, isTable, previewCsv } from '@eidovel/core';
 import { bytes, downloadFile, uploadFile, type FileLibrary, type PendingFile, type StudioFile } from './fileLibrary';
 import ImagePicker, { ImageBrowser } from './ImagePicker';
 import type { ImageRequest, Value } from '@eidovel/core';
@@ -23,11 +23,11 @@ function Preview({ file }: { file: StudioFile }) {
   return useMemo(() => {
     try {
       if (file.kind === 'csv') {
-        const table = parseDataFile(file.text, 'csv');
+        const table = previewCsv(file.text, file.size > 1048576 ? 7 : Infinity);
         if (!isTable(table)) return null;
         return (
           <>
-            <p className="file-note">{table.rows.length} rows × {table.columns.length} columns · first {Math.min(6, table.rows.length)} rows</p>
+            <p className="file-note">{file.size > 1048576 && table.rows.length > 6 ? '7+' : table.rows.length} rows × {table.columns.length} columns · first {Math.min(6, table.rows.length)} rows</p>
             <div className="file-table" tabIndex={0}>
               <table>
                 <thead><tr>{table.columns.slice(0, 40).map((col, i) => <th key={i} title={col}>{col}</th>)}</tr></thead>

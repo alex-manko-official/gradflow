@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import FilesPanel, { type FilePanelProps } from './FilesPanel';
 import { bytes } from './fileLibrary';
 
-export default function FilesDrawer({ close, ...panel }: FilePanelProps & { close: () => void }) {
+export default function FilesDrawer({ close, openData, ...panel }: FilePanelProps & { close: () => void; openData?:()=>void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const waiting = !!(panel.image || panel.pending);
   const files = panel.library.files;
@@ -22,6 +22,7 @@ export default function FilesDrawer({ close, ...panel }: FilePanelProps & { clos
           <h2 id="files-title">Files</h2>
           <span>{files.length} {files.length === 1 ? 'file' : 'files'} · {bytes(files.reduce((n, file) => n + file.size, 0))}</span>
         </div>
+        {!waiting && openData && files.some(f=>f.kind==='csv') && <button className="tool-btn" onClick={openData}>Open Data</button>}
         <button type="button" className="tool-btn" onClick={close} title="Escape">
           {waiting ? 'Stop & close' : 'Close'} <span aria-hidden>×</span>
         </button>

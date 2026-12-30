@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Brand from './Brand';
 import { readStudioStorage } from './storage';
 import {
-  Blocks, Clock3, FlaskConical, FolderClosed, LayoutGrid, Network, PanelLeft, PanelRight,
+  Blocks, Table2, Clock3, FlaskConical, FolderClosed, LayoutGrid, Network, PanelLeft, PanelRight,
   Pause, Play, Square, StepForward, TerminalSquare, Undo2, X,
 } from 'lucide-react';
 import { CanvasScale, HistoryControls, PanelDivider, ProjectMenu, useCompact } from './StudioTools';
@@ -11,7 +11,7 @@ import ExperimentsPage, { useExperiments } from './ExperimentsPage';
 import * as Blockly from 'blockly';
 import * as tf from '@tensorflow/tfjs';
 import {
-  EXAMPLES, WeightTimeline,
+  EXAMPLES, WeightTimeline, readStudy, type StudyProgram, type StudyReport,
   readNetworks, checkNetwork, architectureChart, isModel,
   StopSignal,
   WorkspaceRunner,
@@ -29,6 +29,8 @@ import Workspace, { type WorkspaceHandle } from './Workspace';
 import type { ModuleBranchRequest } from './moduleBranch';
 import ModuleBranchDialog from './ModuleBranchDialog';
 import Palette from './Palette';
+import DataPreview from './DataPreview';
+import DataWorkbench, { type DataHandle } from './DataWorkbench';
 import NetworkWorkbench from './NetworkWorkbench';
 import ShapeBadges from './ShapeBadges';
 import Panel, { TAB_LABELS, type PanelTab, type PendingInput, type TerminalLine } from './Panel';
@@ -86,6 +88,12 @@ function useTerminalHistory() {
 
 export default function App() {
   const [ws, setWs] = useState<Blockly.WorkspaceSvg | null>(null);
+  const [dataOpen,setDataOpen]=useState(false);
+  const dataRef=useRef<DataHandle>(null);
+  const [dataEdit,setDataEdit]=useState(false);
+  const [dataDraft,setDataDraft]=useState<StudyProgram>();
+  const lastStudy=useRef<{program:StudyProgram;files:WeakSet<StudioFile>}>();
+  const priorDataProject=useRef<{name:string;id:string}>();
   const [networkOpen,setNetworkOpen]=useState(false);
   const [networkBar, setNetworkBar] = useState<HTMLDivElement | null>(null);
   const [networkDirty,setNetworkDirty]=useState(false);
@@ -206,6 +214,7 @@ export default function App() {
 
   const schedulePersist = useCallback(() => {
     setBeforeEdit(null);
+    setDataDraft(undefined);
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(() => {
       refreshPython();
@@ -229,6 +238,9 @@ export default function App() {
     setStepMode(false);
     handleRef.current?.highlight(null);
     if (reset) {
+      setDataOpen(false);
+      setDataDraft(undefined);
+      priorDataProject.current=undefined;
       setNetworkOpen(false);
       setNetworkDirty(false);
       setBeforeEdit(null);
@@ -263,7 +275,11 @@ export default function App() {
         showToast('TensorFlow.js is still loading…');
         return;
       }
+      if (dataRef.current && !dataRef.current.prepare()) return;
       const state = h.save() as WorkspaceState;
+      const reports:StudyReport[]=[];
+      const sources=new WeakSet<StudioFile>();
+      lastStudy.current=undefined;
       const run = new RunControl(mode === 'step', setRunState);
       const measurement = experiments.start(projectName, state);
       let completed = false;
@@ -293,6 +309,7 @@ export default function App() {
       // A stopped run may still be unwinding a training promise. Never let it
       // write into the next run or into a newly loaded workspace.
       const events: InterpreterEvents = {
+        onStudy: report => reports.push(report),
         onInspect: (model,event) => {
           if (captureRef.current!==run) return;
           measurement.inspect(model,event);
@@ -344,7 +361,7 @@ export default function App() {
         onReadFile: async (request) => {
           if (run.isStopped()) throw new StopSignal();
           const known = request.name && find(request.name);
-          if (known) return known;
+          if (known) {sources.add(known);return known;}
           h.highlight(request.blockId);
           setFilesOpen(true);
           setProgress('');
@@ -364,6 +381,7 @@ export default function App() {
           });
           await reply;
           if (!selected || run.isStopped()) throw new StopSignal();
+          sources.add(selected);
           return selected;
         },
         onWriteFile: (file) => {
@@ -417,6 +435,16 @@ export default function App() {
         onFinish: () => {
           if (run.isStopped()) return;
           completed = true;
+          for (const report of reports) {
+            const study=readStudy(state);
+            if(study) {
+              const result=find(study.result);
+              if(result) sources.add(result);
+              lastStudy.current={program:study,files:sources};
+            }
+            experiments.recordStudy({title:study?.train ?? projectName,report,state,time:Date.now(),
+              file:study ? find(study.result) : undefined});
+          }
           const seen = new Map<string,ChartSpec>();
           for (const value of runner.context.globals.values()) {
             if (isModel(value) && value.layers.length) {
@@ -472,7 +500,7 @@ export default function App() {
         }
       }
     },
-    [backendReady, clearHistory, clearVariables, experiments.start, find, flushVariables, projectName, pushLine, put, showToast, stopProgram, updateVariables, ws],
+    [backendReady, clearHistory, clearVariables, experiments.start, experiments.recordStudy, find, flushVariables, projectName, pushLine, put, showToast, stopProgram, updateVariables, ws],
   );
 
   const runProgram = useCallback(() => {
@@ -523,6 +551,7 @@ export default function App() {
       } catch {
         /* quota */
       }
+      if(readStudy(state)) {setDataOpen(true);setMobilePanel(false);}
       if (announce) showToast(`Loaded “${ex.name}”`);
       return true;
     },
@@ -544,6 +573,7 @@ export default function App() {
           setExampleId(saved.exampleId ?? 'xor');
           const state = h.save() as WorkspaceState;
           setWorkspaceState(state);
+          if(readStudy(state)) setDataOpen(true);
           setPython(workspaceToPython(state));
           return;
         }
@@ -563,6 +593,7 @@ export default function App() {
   const addFileBlock = (file: StudioFile) => {
     if (!ws) return;
     if (networkDirty) return showToast('Apply or discard your network changes first.');
+    setDataOpen(false);
     setNetworkOpen(false);
     const type = file.kind === 'model' ? 'eidovel_load_model'
       : file.kind === 'weights' ? 'eidovel_load_weights' : 'eidovel_read_file';
@@ -579,7 +610,11 @@ export default function App() {
     const h = handleRef.current;
     if (!h) return;
     let text: string;
-    try { text = serializeProject(projectName, h.save() as WorkspaceState, files.slice().reverse()); }
+    try {
+      const current=h.save() as WorkspaceState;
+      const snapshot=dataRef.current?.snapshot();
+      text=serializeProject(projectName,snapshot ?? current,files.slice().reverse());
+    }
     catch (e) { showToast((e as Error).message); return; }
     const blob = new Blob([text], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -595,7 +630,7 @@ export default function App() {
     (file: File) => {
       const h = handleRef.current;
       if (!h) return;
-      if (file.size > PROJECT_MAX_BYTES) return showToast('Project exceeds 208 MiB.');
+      if (file.size > PROJECT_MAX_BYTES) return showToast('Project exceeds 400 MiB.');
       const reader = new FileReader();
       reader.onerror = () => showToast('Could not read the project file.');
       reader.onload = () => {
@@ -613,6 +648,7 @@ export default function App() {
           try { h.load(parsed.state); }
           catch (e) { h.load(previous); throw e; }
           if (parsed.files) replace(parsed.files);
+          if(readStudy(parsed.state)) setDataOpen(true);
           h.clearMarks();
           const name = parsed.name ?? 'Imported program';
           setProjectName(name);
@@ -648,7 +684,7 @@ export default function App() {
       // Text fields keep all typing shortcuts, including slashes in replies and paths.
       if (target.closest('input, textarea, select, [contenteditable]') &&
           !(target.id === 'terminal-answer' && e.key === 'Escape')) return;
-      if (e.key === '/' && !networkOpen && !e.altKey && !e.ctrlKey && !e.metaKey && !document.querySelector('dialog[open]')) {
+      if (e.key === '/' && !dataOpen && !networkOpen && !e.altKey && !e.ctrlKey && !e.metaKey && !document.querySelector('dialog[open]')) {
         e.preventDefault();
         ws?.getToolbox()?.clearSelection();
         closeLibrary(false);
@@ -665,15 +701,15 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [gallery.visible, experiments.visible, filesOpen, networkDirty, networkOpen, runProgram, stopProgram, ws]);
+  }, [gallery.visible, experiments.visible, filesOpen, networkDirty, networkOpen, dataOpen, runProgram, stopProgram, ws]);
 
   const openNetwork=useCallback(()=>{
     ws?.getToolbox()?.clearSelection();
-    refreshPython();setNetworkOpen(true);setMobilePanel(false);
+    setDataOpen(false);refreshPython();setNetworkOpen(true);setMobilePanel(false);
   },[ws,refreshPython]);
   const focusBlock=(id?:string)=>{
     if (networkDirty) {showToast('Apply or discard your network changes first.');return;}
-    setNetworkOpen(false);setMobilePanel(false);
+    setDataOpen(false);setNetworkOpen(false);setMobilePanel(false);
     if (!id || !ws?.getBlockById(id)) return;
     requestAnimationFrame(()=>{ws.centerOnBlock(id,true);handleRef.current?.highlight(id);});
   };
@@ -684,9 +720,14 @@ export default function App() {
     if (!undo && JSON.stringify(previous)!==JSON.stringify(expected)) throw new Error('Blocks changed. Discard these edits and reopen Network.');
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
     h.load(next);
+    setDataDraft(undefined);
+    const restore=undo && dataEdit ? priorDataProject.current : undefined;
+    if(restore){setProjectName(restore.name);setExampleId(restore.id);}
+    priorDataProject.current=undefined;
+    setDataEdit(false);
     setBeforeEdit(undo?null:previous);
     h.clearMarks();
-    refreshPython();persist();setSnapshots([]);setTimeline(new WeightTimeline());setCharts([]);clearVariables();setRunState('idle');
+    refreshPython();persist(restore?.name,restore?.id);setSnapshots([]);setTimeline(new WeightTimeline());setCharts([]);clearVariables();setRunState('idle');
   };
   /* ----------------------------- renders ------------------------------- */
   const currentExample = useMemo(() => EXAMPLES.find(e => e.id === exampleId), [exampleId]);
@@ -789,7 +830,7 @@ export default function App() {
       <div className="body">
         <main className="stage">
           <div className="stage-toolbar">
-            {!networkOpen && <div className="library-title">
+            {!networkOpen && !dataOpen && <div className="library-title">
               {!libraryClosed && <strong>Block library</strong>}
               <button type="button" className="icon-btn" aria-expanded={!libraryClosed}
                 aria-label="Block library" title={libraryClosed ? 'Show block library' : 'Hide block library'}
@@ -802,18 +843,21 @@ export default function App() {
               </button>
             </div>}
             <div className="editor-switch" role="group" aria-label="Editor view">
-              <button type="button" aria-pressed={!networkOpen} onClick={()=>focusBlock()}><Blocks/>Blocks</button>
+              <button type="button" aria-pressed={!networkOpen&&!dataOpen} onClick={()=>focusBlock()}><Blocks/>Blocks</button>
+              <button type="button" aria-pressed={dataOpen} disabled={networkDirty} onClick={()=>{
+                ws?.getToolbox()?.clearSelection();refreshPython();setNetworkOpen(false);setMobilePanel(false);setDataOpen(true);
+              }}><Table2/>Data</button>
               <button type="button" aria-pressed={networkOpen} onClick={openNetwork}><Network/>Network
                 {!!problems && !networkOpen && <span className="issue-count" title="Check layer connections">{problems}</span>}
               </button>
             </div>
             <div className="network-bar" ref={setNetworkBar}/>
             <div className="stage-meta">
-              {beforeEdit && !networkDirty && <button className="tool-btn" title="Undo network"
-                aria-label="Undo network" disabled={!!runRef.current} onClick={()=>applyGraph(beforeEdit,true)}>
-                <Undo2/><span>Undo network</span>
+              {beforeEdit && !networkDirty && <button className="tool-btn" title={dataEdit?'Undo data program':'Undo network'}
+                aria-label={dataEdit?'Undo data program':'Undo network'} disabled={!!runRef.current} onClick={()=>applyGraph(beforeEdit,true)}>
+                <Undo2/><span>{dataEdit?'Undo data program':'Undo network'}</span>
               </button>}
-              {!networkOpen && ws && <HistoryControls ws={ws}/>}
+              {!networkOpen && !dataOpen && ws && <HistoryControls ws={ws}/>}
               <button className="icon-btn mobile-panel-btn" type="button" aria-expanded={showPanel}
                 title={showPanel ? 'Hide output panel' : 'Show output panel'} aria-label={showPanel ? 'Close panel' : TAB_LABELS[tab]}
                 onClick={togglePanel}>
@@ -842,7 +886,20 @@ export default function App() {
                 showToast('Created module. Use Undo network to restore the previous blocks.');
               }} />}
             <Palette workspace={ws} onSpawned={() => {refreshPython(); if (small) closeLibrary(true)}} />
-            {networkOpen ? <NetworkWorkbench navigation={networkBar} state={workspaceState} plans={networkPlans} snapshots={snapshots}
+            {dataOpen ? <DataWorkbench ref={dataRef} library={library} state={workspaceState} draft={dataDraft} setDraft={setDataDraft}
+              busy={!!runRef.current||archiving} completed={runState==='done'?lastStudy.current:undefined} files={()=>setFilesOpen(true)}
+              apply={next=>{
+                const program=readStudy(next);
+                applyGraph(next);setDataEdit(true);
+                if(program && !readStudy(workspaceState)){
+                  const name=exampleId && (projectName==='Untitled'||projectName===currentExample?.name.split(' · ')[0])
+                    ? program.target+' prediction' : projectName;
+                  priorDataProject.current={name:projectName,id:exampleId};
+                  setProjectName(name);setExampleId('');persist(name,'');
+                }
+              }}
+              example={id=>loadExample(id,false)} close={()=>focusBlock()}/>
+              : networkOpen ? <NetworkWorkbench navigation={networkBar} state={workspaceState} plans={networkPlans} snapshots={snapshots}
               timeline={timeline} files={files} put={put} dirty={networkDirty}
               onApply={applyGraph} onDirty={setNetworkDirty} goTo={focusBlock}
               busy={runState==='running'||runState==='paused'||runState==='waiting'||archiving}/>
@@ -865,9 +922,9 @@ export default function App() {
               <span className="status-right mono">
                 {backendReady && <span className="backend-label" title="TensorFlow.js backend">
                   {tf.getBackend() === 'webgl' ? 'WebGL' : 'CPU'} · </span>}
-                {python ? `${python.split('\n').length} lines of PyTorch` : 'PyTorch preview'}
+                {python ? `${python.split('\n').length} lines of Python` : 'Python preview'}
               </span>
-              {!networkOpen && ws && <CanvasScale ws={ws}/>}
+              {!networkOpen && !dataOpen && ws && <CanvasScale ws={ws}/>}
             </div>
           </div>
         </main>
@@ -876,6 +933,7 @@ export default function App() {
           {!narrow && <PanelDivider/>}
           <Panel
             tab={tab}
+            dataPreview={dataOpen ? <DataPreview files={files} program={dataDraft ?? readStudy(workspaceState)}/> : undefined}
             preview={networkOpen ? undefined : networkChecks[0]}
             openNetwork={openNetwork}
             onTab={setTab}
@@ -895,7 +953,7 @@ export default function App() {
         </div>
       </div>
 
-      {filesOpen && <FilesDrawer library={library} pending={pendingFile} image={imagePrompt} addBlock={addFileBlock}
+      {filesOpen && <FilesDrawer openData={networkDirty ? undefined : ()=>{setFilesOpen(false);ws?.getToolbox()?.clearSelection();refreshPython();setNetworkOpen(false);setMobilePanel(false);setDataOpen(true);}} library={library} pending={pendingFile} image={imagePrompt} addBlock={addFileBlock}
         close={() => {
           if (pendingFile || imagePrompt) stopProgram();
           else setFilesOpen(false);
@@ -914,7 +972,7 @@ export default function App() {
     )}
     {experiments.visible && <ExperimentsPage experiments={experiments} title={projectName} state={workspaceState}
       files={files} put={put} disabled={networkDirty || archiving || !!runRef.current || !backendReady}
-      apply={next=>applyGraph(next)} />}
+      apply={next=>{applyGraph(next);focusBlock();}} />}
     {toast && <div className="toast" role="status">{toast}</div>}
   </>;
 }

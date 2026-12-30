@@ -6,9 +6,9 @@ import { serializeModel } from './modelFile';
 import type { WorkspaceState } from './interpreter';
 
 export const PROJECT_FILES = 100;
-export const PROJECT_FILE_BYTES = 96 * 1024 * 1024;
+export const PROJECT_FILE_BYTES = 192 * 1024 * 1024;
 // Room for escaping file contents inside JSON, plus workspace state.
-export const PROJECT_MAX_BYTES = 208 * 1024 * 1024;
+export const PROJECT_MAX_BYTES = 400 * 1024 * 1024;
 export type ProjectFile = ProgramFile & { source: 'upload' | 'result' | 'example' | 'snapshot' };
 export interface Project {
   format: 'eidovel-project';
@@ -36,7 +36,7 @@ function checkedFiles(files: unknown): ProjectFile[] {
     const size = bytes(text);
     check(size <= fileSizeLimit(kind), `${name} exceeds the file size limit.`);
     total += size;
-    check(total <= PROJECT_FILE_BYTES, 'The project library exceeds 96 MiB.');
+    check(total <= PROJECT_FILE_BYTES, 'The project library exceeds 192 MiB.');
     return { name, text, source };
   });
 }
@@ -49,12 +49,12 @@ export function serializeProject(name: string, state: WorkspaceState, files: rea
     ? { format: 'eidovel-project', version: 2, name, state, files: checkedFiles(files) }
     : { format: 'eidovel-project', version: 1, name, state };
   const text = JSON.stringify(value, null, files.length ? undefined : 2);
-  check(bytes(text) <= PROJECT_MAX_BYTES, 'Project exceeds 208 MiB. Remove large files and export again.');
+  check(bytes(text) <= PROJECT_MAX_BYTES, 'Project exceeds 400 MiB. Remove large files and export again.');
   return text;
 }
 
 export function parseProject(text: string): Project {
-  check(bytes(text) <= PROJECT_MAX_BYTES, 'Project exceeds 208 MiB.');
+  check(bytes(text) <= PROJECT_MAX_BYTES, 'Project exceeds 400 MiB.');
   let value: Project;
   try { value = JSON.parse(text); }
   catch { throw new EidovelError('Choose a valid Eidovel project JSON file.'); }
@@ -83,7 +83,8 @@ export async function collectProjectFiles(
   const seen = new Set<Value>();
   const names = new Set<string>();
   const visit = async (label: string, value: Value) => {
-    if (seen.has(value)) return;
+    // Wide numeric source tables stay in Files. Avoid making a second multi-megabyte CSV for every read.
+    if (seen.has(value) || isTable(value) && value.columns.length * value.rows.length > 2_000_000) return;
     if (isModel(value)) {
       if (value.status !== 'trained' || !value.native) return;
     } else if (!isDictionary(value) && !isTable(value) && !isReport(value)) return;

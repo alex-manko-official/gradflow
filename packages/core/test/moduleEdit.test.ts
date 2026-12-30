@@ -14,7 +14,10 @@ import { type Model } from '../src/ir';
 import { exportModule } from '../src/moduleFile';
 
 beforeAll(async()=>{await tf.setBackend('cpu');await tf.ready();});
-it.each(EXAMPLES.slice(-8))('edits and verifies $name without evaluating the program',({workspace})=>{
+// These eight diagrams have a connected network that can be isolated for a module probe.
+const probeExamples = ['cnn-transformer','mlp-mixer','mini-swin','masked-autoencoder','vit-segmentation',
+  'custom-vision-attention','architecture-comparison','multi-task-vision'].map(id=>EXAMPLES.find(e=>e.id===id)!);
+it.each(probeExamples)('edits and verifies $name without evaluating the program',({workspace})=>{
   const state=workspace();
   const [plan]=readNetworks(state);
   expect(plan.locked).toBeUndefined();
@@ -69,7 +72,7 @@ it('retains the identity at zero residual strength and counts shared weights onc
   call.op.fields!.WEIGHTS='shared';
   expect(checkNetwork(repeated).params).toBe(544);
 });
-it.each(EXAMPLES.slice(-8))('isolates $name for one forward and backward pass',async({workspace})=>{
+it.each(probeExamples)('isolates $name for one forward and backward pass',async({workspace})=>{
   const before=tf.memory().numTensors;
   const state=workspace();
   const [plan]=readNetworks(state);

@@ -2,6 +2,7 @@
  * Built-in example workspaces. They are plain Blockly workspace JSON, loaded
  * via Blockly.serialization.workspaces.load and saved the same way.
  */
+import { STUDY_EXAMPLES } from './studyExamples';
 import { MODULE_EXAMPLES } from './moduleExamples';
 import { WORKSHOP_EXAMPLES } from './workshopExamples';
 import { VISION_EXAMPLES } from './visionExamples';
@@ -360,6 +361,36 @@ const studyFile = {
   text: 'hours,method,target\n2,solo,retry\n,group,pass\n1,solo,retry\n4,group,pass\n3,solo,pass\n2,group,retry\n',
 };
 
+/** Ordinary neural blocks can use the same test IDs, validation folds and template as Data. */
+function neuralSubmission():WorkspaceState {
+  counter=14500;
+  usedVars=new Set();
+  const read=(name:string)=>statement('eidovel_read_file',{NAME:name,FORMAT:'csv'},{FILE:stringExpr('digit-submission-'+name+'.csv')});
+  const dataset=(name:string,part:string)=>assign(name,blk(statement('eidovel_dataset_from_table',{TASK:'classification'},{
+    TABLE:blk(statement('eidovel_fold_rows',{PART:part,SPLIT:'Stratified',SEED:42,FOLDS:3,TARGET:'label',KEY:''},{
+      TABLE:v('train'),INDEX:numberExpr(1),
+    })),FEATURES:stringExpr('*'),TARGET:stringExpr('label'),
+  })));
+  const pixels=(A:Node)=>blk(statement('eidovel_tensor_binary',{OP:'div'},{A,B:numberExpr(255)}));
+  const predict=blk(statement('eidovel_predict',{},{
+    MODEL:modelVar(),X:pixels(blk(statement('eidovel_tensor',{},{LIST:blk(statement('eidovel_table_rows',{},{TABLE:v('test')}))}))),
+  }));
+  return workspace([hat(chain([
+    read('train'),read('test'),read('sample'),
+    dataset('learn','train'),dataset('holdout','validation'),
+    sequential([dense(12),blk(statement('eidovel_relu')),dense(3),blk(statement('eidovel_softmax'))]),
+    compileModelBlock('adam',.008,'crossentropy'),
+    statement('eidovel_train',{},{
+      MODEL:modelVar(),X:pixels(featuresOf('learn')),Y:labelsOf('learn'),EPOCHS:numberExpr(8),BATCH:numberExpr(8),
+    }),
+    print(blk(statement('eidovel_accuracy',{},{
+      MODEL:modelVar(),X:pixels(featuresOf('holdout')),Y:labelsOf('holdout'),
+    }))),
+    assign('answers',blk(statement('eidovel_prediction_rows',{MODE:'Labels',AS:'Label',COLUMN:'ImageId'},{PREDICTIONS:predict}))),
+    exportCsv('submission.csv',blk(statement('eidovel_submission',{COLUMN:'ImageId',MODE:'Labels'},{TABLE:v('answers'),OTHER:v('sample')}))),
+  ]))]);
+}
+
 export function csvWorkshopExample(): WorkspaceState {
   counter = 7000;
   usedVars = new Set();
@@ -713,4 +744,10 @@ export const EXAMPLES: ExampleInfo[] = [
   ...MODULE_EXAMPLES,
   ...WORKSHOP_EXAMPLES,
   ...VISION_EXAMPLES,
+  ...STUDY_EXAMPLES,
+  {
+    id:'neural-submission',name:'Neural submission · Your own network',
+    blurb:'Use custom network blocks, a validation fold and a CSV template to classify synthetic digits.',
+    files:STUDY_EXAMPLES.find(example=>example.id==='digit-submission')!.files,workspace:neuralSubmission,
+  },
 ];
