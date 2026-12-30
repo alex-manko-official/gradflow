@@ -76,6 +76,9 @@ import { INPUT_TYPES, type InputRequest, type InputType } from './input';
 import { compileNetwork, isNetworkBlock, newNetworkValue, isRegression } from './network';
 import { evalTensorOp, isTensorOp } from './tensorOps';
 import { asTable } from './tableData';
+import { isTable } from './ir';
+import { competitionReport, competitionValue, compactFit, type FitHost } from './competition';
+import type { ScoreName } from './validation';
 import { studySettings } from './studyBlocks';
 import { runStudy, type StudyReport } from './study';
 import { evalDataOp, isDataOp } from './dataOps';
@@ -179,6 +182,7 @@ export interface InterpreterEvents extends FileHost, ImageHost {
   /** Called when training updates an epoch (progress text). */
   onProgress?: (text: string) => void;
   onStudy?: (report: StudyReport) => void;
+  fitCompetition?: FitHost;
 }
 
 export type InspectionEvent =
@@ -502,6 +506,21 @@ export class WorkspaceRunner {
       return undefined;
     }
     switch (block.type) {
+      case 'eidovel_ml_evaluate': {
+        const model=yield* input('MODEL');
+        try {
+          const report=competitionReport(model,block.fields?.METRIC as ScoreName);
+          this.events.onStudy?.(report);
+          this.events.onPrint?.(report.scored+' of '+report.rows+' rows validated · '+report.features+' features · '+report.settings.split,id);
+          if(report.classes.length===2)this.events.onPrint?.('Positive class · '+report.classes[1],id);
+          for(const result of report.scores) {
+            const title=result.name+' · '+report.settings.metric;
+            this.events.onPrint?.(title+' '+result.score.toFixed(5)+' · folds '+result.folds.map(x=>x.toFixed(4)).join(' / '),id);
+            this.emitChart({kind:'bars',title,bars:result.folds.map((value,i)=>({label:'Fold '+(i+1),value}))});
+          }
+          return undefined;
+        }catch(e){throw new EidovelError((e as Error).message,{blockId:id});}
+      }
       case 'eidovel_cross_validate': {
         const train=asTable(yield* input('TRAIN'),id), test=asTable(yield* input('TEST'),id);
         const sample=yield* input('SAMPLE',null);
@@ -1054,6 +1073,25 @@ export class WorkspaceRunner {
       return value;
     }
     if (isTensorOp(block.type)) return evalTensorOp(block, yield* this.collectInputs(block));
+    if(block.type.startsWith('eidovel_ml_')) {
+      const inputs=yield* this.collectInputs(block);
+      let last=0;
+      const tick=async()=>{
+        if(Date.now()-last>=16){await sleep(0);last=Date.now();}
+        if(this.control.isStopped())throw new StopSignal();
+        await (this.control.waitBetweenEpochs?.()??this.control.waitIfPaused());
+        if(this.control.isStopped())throw new StopSignal();
+      };
+      try {
+        const result=(yield competitionValue(block,inputs,this.events.fitCompetition??compactFit,tick)) as Value;
+        if(this.control.isStopped())throw new StopSignal();
+        if(block.type==='eidovel_ml_align' && isTable(result))this.events.onPrint?.('Checked '+result.rows.length+' predictions · '+result.columns.join(', '),block.id);
+        return result;
+      }catch(e){
+        if(e instanceof StopSignal)throw e;
+        throw new EidovelError((e as Error).message,{blockId:block.id});
+      }
+    }
     if (isDataOp(block.type)) {
       const values=yield* this.collectInputs(block);
       try { return evalDataOp(block,values); }

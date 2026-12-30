@@ -26,7 +26,7 @@ export function inferStudy(files:StudioFile[],roles:Partial<StudyProgram>={}) {
   const pixels=a.columns.length>256;
   const multi=c.columns.length>2;
   const s:StudyProgram={...defaultStudy,train,test,sample,id,target,result:'submission.csv',
-    model:pixels ? 'Linear' : 'Random forest',output:regression?'Values':multi?'All classes':'Labels',
+    model:pixels && !regression ? 'SGD' : 'Random forest',output:regression?'Values':multi?'All classes':'Labels',
     split:regression?'K-fold':'Stratified',metric:regression ? (/saleprice/i.test(target)?'RMSLE':'RMSE') : multi?'Log loss':'Accuracy'};
   return s;
 }

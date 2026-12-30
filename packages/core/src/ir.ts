@@ -181,6 +181,7 @@ export function isDictionary(value: unknown): value is Dictionary {
 }
 
 export type Value =
+  | import('./competition').MLValue
   | number
   | string
   | boolean
@@ -292,6 +293,7 @@ function formatValue(v: Value, parents: Set<object>): string {
     parents.delete(v);
     return result;
   }
+  if (typeof v==='object' && v && 'kind' in v && v.kind==='competition') return v.description;
   if (isTensor(v)) return `${formatShape(v.shape)} ${formatTensorRows(v)}`;
   if (isTable(v)) {
     const header = v.columns.slice(0, 8).join(' · ');
@@ -432,6 +434,7 @@ export function shortType(v: Value): string {
   if (typeof v === 'boolean') return 'boolean';
   if (Array.isArray(v)) return 'list';
   if (isDictionary(v)) return 'dictionary';
+  if (typeof v==='object' && v && 'kind' in v && v.kind==='competition') return v.type;
   if (isTable(v)) return 'table';
   if (isTensor(v)) return `tensor ${formatShape(v.shape)}`;
   if (isDataset(v)) return 'dataset';

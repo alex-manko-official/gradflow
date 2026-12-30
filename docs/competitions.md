@@ -39,31 +39,57 @@ With a shared ID, Eidovel rejects blank or duplicate test IDs and checks the tem
 
 Choose 2–20 folds. The earliest time window provides training history and has no out-of-fold predictions. All other methods hold out each row once. The pooled score uses all held-out predictions together. It can differ from the unweighted mean of fold scores.
 
-Inside each fold, numeric features use the training mean, standard deviation and clipping at eight standard deviations. Missing numeric cells map to the training mean. Categories use one-hot encoding up to 32 categories and frequency encoding above that. Unknown categories map to zero. RMSLE uses log1p targets, inverts the transform on predictions and clips negative outputs to zero. Check the competition's exact scoring definition.
+Studio loads Python and scikit-learn into a local worker on the first fit. You can continue to use the editor while Python loads. **Stop** cancels a fit. The worker clears its models after each run and can reuse the Python runtime for the next run.
 
-The browser models are linear regression or logistic classification, a 24-unit dense network, a decision tree, a 24-tree random forest, five-nearest neighbors and a linear hinge classifier. The latter uses softmax scores without probability calibration. **Blend models & seed** fits a second estimator on identical partitions and combines probabilities or regression values before taking labels. The weight applies to the first model. Each fold contributes equally to final test predictions.
+For each fold, a scikit-learn pipeline learns preprocessing on that fold's training rows. Choose mean, median or zero for missing numeric values and standard, min-max or no scaling. One-hot encoding handles unseen categories with zeros and groups infrequent categories above 64 categories per column. Ordinal encoding uses −1 for unknown categories. In Data, RMSLE selects log regression. The model learns log1p targets, inverts the transform on predictions and clips negative outputs to zero. You can choose a task and metric independently in Blocks.
+
+| Estimator block | scikit-learn classes | Editable settings |
+| --- | --- | --- |
+| Random forest | RandomForestClassifier, RandomForestRegressor | Trees, maximum depth |
+| Decision tree | DecisionTreeClassifier, DecisionTreeRegressor | Maximum depth |
+| Linear | LogisticRegression, Ridge | C or alpha |
+| Linear SGD | SGDClassifier with log loss, SGDRegressor | Epochs |
+| Nearest neighbors | KNeighborsClassifier, KNeighborsRegressor | Neighbor count |
+| Linear SVM | SVC with a linear kernel and probability estimation | C, classification only |
+| Dense MLP | MLPClassifier, MLPRegressor | Hidden units, maximum iterations |
+
+If the optimizer reaches its limit, Terminal shows a convergence warning. Increase the MLP iteration limit or adjust preprocessing and compare validation scores.
+
+**Blend models & seed** fits a second estimator on identical partitions and combines probabilities or regression values before taking labels. The weight applies to the first model. Each fold contributes equally to final test predictions.
 
 For binary metrics the positive class is the second sorted label. Multiclass precision, recall, F1, IoU, Dice and ranking scores use macro averaging. IoU and Dice here apply to class decisions, including flattened pixel decisions. mAP uses average precision on class probabilities. Object detection competitions may additionally require bounding boxes, matching and specific overlap thresholds.
 
 ## Customize in Blocks
 
-- **Tables** provides profiling, correlation, inner and left joins, Group By, filters, deduplication and arithmetic columns. **Preprocessing** includes date parts, clipping, label encoding and target means. The training table's own target mean encoder excludes the current row. Fit supervised transforms separately on each training fold.
-- **Datasets → fold rows** takes a 1-based index, partition, method and seed. Use matching training and validation blocks inside a loop to train custom models on multiple splits.
-- **Training → cross-validate** accepts ordinary tables and produces prediction and validation tables. Other blocks can compute, filter or export those tables.
-- **Evaluate** includes scoring, blending by ID, making prediction rows from a neural network and checking them against a template. See **Neural submission** for a working program.
+Open **Blocks** and expand **Competitions** at the top of the left panel. To see the pieces already connected, load Titanic in Data and choose **View blocks**. For a new stack, connect file reads and assignments under the start block. Store a value with **set** and use its variable wherever you need that result again.
+
+1. **Data & target** reads a CSV, sets a task and target, and selects columns. Connect the optional test table to restrict automatic feature selection to shared columns. You can train with only a training table.
+2. **Feature engineering** includes filters, joins, grouping, calculations, clipping and encoding. Use the preprocessing block on **Fit** for transformations that should learn inside each fold. Apply manual target encoding only after splitting. Excluding the current row alone cannot prevent other validation labels from leaking.
+3. **Validation** creates a reusable split plan. **Fold rows** selects the training or validation portion by 1-based fold number for custom workflows. **Held-out rows** returns predictions from the folds of a fitted model.
+4. **Estimators** offers a separate block for each model in the table above. Save an estimator in a variable or plug it into **Fit**.
+5. **Fit & predict** trains an estimator using a task or feature selection. Leave validation empty for a full-data fit. Save the fitted model and connect it to several predictions on different tables. Choose labels, binary probability, class probabilities or regression values for each prediction.
+6. **Scoring & blends** lets you attach several **Evaluate** statements to the same validated model. To blend fitted models, use a common training table, target and folds. Connect blends together for more than two models. The separate table blend matches rows by ID.
+7. **Submissions** aligns a prediction table to a sample and checks IDs. **Export** writes the table to Files. Omit both steps to inspect results in Variables or continue transforming the table.
+
+After a custom edit, **Data** lets you inspect inputs and results. **Run** still executes your connected program. Choose **New setup** to prepare a replacement and **Reset** to discard that draft. Older standard Data programs open as editable steps. An older validation block in a hand-built program stays in place to preserve the rest of the stack.
+
+## Image inputs
+
+- **Neural submission** demonstrates a trainable network, a held-out partition, prediction rows and a template check.
+
 - **Image folder** reads a folder containing `train/<class>/<filename>` and `test/<filename>`. Supply at least two classes and enough examples for the chosen folds. Studio converts images to 8 × 8 RGB features for a quick baseline and uses test filenames as IDs. Only the derived CSVs are added to Files. Use the [image loader](image-loader.md) for higher-resolution neural training and augmentation.
 
 ## Python and Kaggle Notebook
 
-Expand **Python & Kaggle Notebook** in Data. Download a notebook for a notebook environment or a script for local execution. The exporter uses the visible Data settings. Custom block sequences, previously trained weights, manually added transforms and external files are outside this export. The inspector's Python tab remains a reading of the block program.
+Open **Python** in the right inspector. The program starts at `main()`. Use **Imports**, **Program**, **Estimator**, **Fit** and **Predict** to inspect the code. **Copy**, **.py** and **.ipynb** include all the definitions needed by the connected steps. The compiler follows the actual assignments, models, predictions and file writes, including supported manual table operations. A disconnected required input or unsupported step explains what prevents export. Custom neural networks retain the educational PyTorch preview.
 
-For local execution, install NumPy, pandas, scikit-learn and the selected optional backend. Place the input CSVs beside the script and run it from that directory. For a Kaggle Notebook, attach the same CSVs with unique filenames under `/kaggle/input` and run the cells in order. The notebook writes the prediction and validation CSVs to `/kaggle/working`. Confirm that the competition accepts the notebook environment and output format.
+For local execution, install NumPy, pandas, scikit-learn and the selected optional backend. Place the input CSVs beside the script and run it from that directory. For a Kaggle Notebook, attach the same CSVs with unique filenames under `/kaggle/input` and run the cells in order. The default program writes the prediction and validation CSVs to `/kaggle/working`. Confirm that the competition accepts the notebook environment and output format.
 
-**Study models** uses scikit-learn implementations. Other choices replace the first model with XGBoost, LightGBM or CatBoost. XGBoost and CatBoost also offer GPU training on compatible installations. Enable an accelerator in the environment first. Seeds keep each implementation repeatable where supported. Python estimators, fold assignments and numerical results can differ from the browser.
+In Data, **Python & Kaggle Notebook → Study models** exports the same scikit-learn workflow. Optional export choices replace the first estimator with XGBoost, LightGBM or CatBoost. XGBoost and CatBoost also offer GPU training on compatible installations. Enable an accelerator in the environment first. Results can vary with package versions, numerical precision and the selected backend. Only output files connected in the program are written.
 
 ## Capacity and persistence
 
 - Each CSV can use up to 128 MiB. A project can hold 100 files totaling 192 MiB. The serialized project limit is 400 MiB.
 - General tables support up to 200,000 rows, 4,096 columns and 2,000,000 cells. Fully numeric CSV inputs can contain 36,000,000 cells. Wide numeric tables skip automatic snapshot duplication. A single neural tensor still has a separate limit of 4,194,304 values.
-- Use Linear for wide pixel tables. Very large tree or KNN workloads can exceed browser limits. Export the study or reduce the feature set.
+- Try Linear SGD for wide pixel tables. Very large tree or KNN workloads can exceed browser limits. Export the study or reduce the feature set.
 - Files and experiment history live in this tab. Export a project to keep blocks and files. Download earlier results from Experiments before closing the tab. A new run can replace a result with the same filename.

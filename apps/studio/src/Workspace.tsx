@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { upgradeStudy, type WorkspaceState } from '@eidovel/core';
 import * as Blockly from 'blockly';
 import { defineEidovelBlocks } from './blocks';
 import { PersonalBlocks, registerShelf } from './PersonalBlocks';
@@ -189,7 +190,7 @@ export default function Workspace({ onWorkspaceReady, onHandle, onChanged, onMod
           Blockly.Events.disable();
           try {
             ws.clear();
-            Blockly.serialization.workspaces.load(separateStartBlocks(state), ws, { recordUndo: false });
+            Blockly.serialization.workspaces.load(separateStartBlocks(upgradeStudy(state as WorkspaceState)), ws, { recordUndo: false });
           } catch (e) {
             // A malformed or newer import must not replace the current project.
             ws.clear();

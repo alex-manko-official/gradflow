@@ -4,7 +4,7 @@ Build, train and inspect neural networks in your browser without writing code. S
 
 The name **Eidovel** draws on the Greek *eidos*, meaning “form” or “image”. The goal is to make the structure and behavior of a complex neural network visible and understandable.
 
-Visual neural networks run locally with TensorFlow.js. Tabular studies train on the CPU and can also be exported as Python scripts or notebooks. The browser uses WebGL when available and falls back to the CPU. No API key or training server is required.
+Visual neural networks run locally with TensorFlow.js. Competition blocks train with scikit-learn in a local Python worker. You can export the connected program as a Python script or Jupyter notebook. The browser uses WebGL when available and falls back to the CPU. No API key or training server is required.
 
 ## Quick start
 
@@ -16,6 +16,8 @@ npm run dev
 ```
 
 Open [the studio](http://localhost:5173). Vite requires port 5173 to be free.
+
+The first development start or build needs network access to download the Python packages pinned by Pyodide. Studio verifies their checksums and caches them in `apps/studio/public/sklearn/`. The built site serves these files locally. The first competition fit loads Python, pandas and scikit-learn in the browser. No system Python installation is needed.
 
 **Export your current project before loading an example.** Eidovel autosaves one workspace in browser storage. Loading another project replaces it. Click the project name beside the Eidovel logo and choose **Export project** or **Import project** to move a `.eidovel.json` project between browsers. Export includes the program, variable definitions and **all files in the current tab**, including training snapshots. Review **Files** in the top toolbar before sharing a project. Remove any private data, including files left by earlier examples.
 
@@ -77,7 +79,7 @@ For a wider canvas, hide the block library or the output panel. On desktop, drag
 
 - **Run** (Ctrl+Enter) opens **Terminal** even if the output panel is hidden. You can switch tabs during a run. A prompt or an error brings Terminal back into view. Use `print` for output and `ask` to store a reply in a variable. The input field appears only when the program requests a value. Press Enter or **Send**. Invalid replies leave the prompt open. Switching tabs preserves your draft. Stop cancels a pending question. Click an output or error line to find its block.
 - **Visuals** keeps a gallery of up to 24 figures per run, with list and grid views.
-- **Python** shows a live PyTorch-style translation. It is an educational preview. Some operations use Eidovel helpers, so copied snippets may require additional code. The interpreter executes the blocks directly.
+- **Python** shows runnable scikit-learn code for supported competition programs, with **.py** and **.ipynb** downloads. Neural programs have an educational PyTorch-style preview that uses Eidovel helpers.
 - **Variables** shows globals and the current function's locals. Changed values briefly highlight. Expand collections, tensors and models to inspect their contents, shapes, trainable parameter counts, optimizer and loss. A `?` marks a size that depends on the training input. Large or deeply nested values have bounded previews.
 
 | Input type | Example replies |
@@ -131,9 +133,11 @@ Open **Data** beside Blocks and Network. Try **Titanic** on the welcome screen o
 2. Check the target, ID, selected features, task and metric. Choose **Labels**, **Probability**, **All classes** or a regression task according to the required answer.
 3. Choose a validation method and model. Optionally compare a second model and blend their predictions.
 4. **Run** builds editable blocks, trains on folds, checks the output and writes `validation.csv` and `submission.csv` to **Files**. **Experiments** keeps scores and recent predictions in this tab.
-5. Download the checked CSV, or open **Python & Kaggle Notebook** in Data to run a standalone study on another machine. Attach the input files yourself.
+5. Download the checked CSV or open **Python** in the inspector to save the script or notebook. Attach the input files separately.
 
-See the [data and competitions guide](docs/competitions.md) for examples, split assumptions, model differences and export limits.
+To build your own program, expand **Competitions** at the top of the left panel in **Blocks**. Pick a target and features, connect an estimator to **Fit**, and store the fitted model in a variable. Use **Predict** as often as needed. Validation, scoring, blending, template alignment and file export are separate steps. **Data** can inspect the CSVs of a custom program without changing its blocks.
+
+See the [data and competitions guide](docs/competitions.md) for examples, validation, model options and export limits.
 
 ## Use your own data
 

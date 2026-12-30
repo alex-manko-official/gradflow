@@ -17,8 +17,8 @@ import { imagePython } from './images';
 import { visualPython } from './visuals';
 import { composerPython, optionPython } from './composerPython';
 import { tensorPython } from './tensorOps';
+import { competitionPython } from './competitionPython';
 import { isDataOp } from './dataOps';
-import { studySettings } from './studyBlocks';
 import { tablePython } from './tablePython';
 import { extensions, fileKind, outputFileName, type FileKind } from './files';
 
@@ -298,12 +298,6 @@ class PyEmitter {
       return;
     }
     switch (block.type) {
-      case 'eidovel_cross_validate': {
-        const pred=this.varField(block.fields?.PRED,'predictions'),oof=this.varField(block.fields?.OOF,'validation');
-        this.line('# Download an executable notebook or script from Data.');
-        return this.line(pred+', '+oof+' = cross_validate('+this.expr(inp('TRAIN'))+', '+this.expr(inp('TEST'))+
-          ', template='+(inp('SAMPLE') ? this.expr(inp('SAMPLE')) : 'None')+', settings='+JSON.stringify(studySettings(block))+')');
-      }
       case 'eidovel_read_file':
       case 'eidovel_write_file':
       case 'eidovel_load_model':
@@ -832,7 +826,7 @@ class PyEmitter {
 
 /** Convert a saved Blockly workspace into a PyTorch preview string. */
 export function workspaceToPython(state: WorkspaceState): string {
-  return new PyEmitter(state).generate();
+  return competitionPython(state) ?? new PyEmitter(state).generate();
 }
 
 export type { WorkspaceState };

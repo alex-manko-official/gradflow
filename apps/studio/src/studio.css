@@ -38,6 +38,13 @@
 .small-btn { border: 1px solid var(--rule); padding: 5px 10px; }
 .python-tab { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .python-head { display: flex; align-items: start; justify-content: space-between; gap: 12px; padding: 16px 18px; }
+.python-actions { display:flex; flex-wrap:wrap; gap:5px; justify-content:flex-end; }
+.python-actions .small-btn { padding:5px 8px; }
+.python-head:has(.python-actions button + button) { flex-wrap:wrap; gap:10px; }
+.python-jump { display:flex; flex-wrap:wrap; gap:4px; padding:0 12px 10px; }
+.python-jump button { background:transparent; border:0; border-radius:var(--radius); padding:4px 6px; color:var(--accent); font-weight:500; }
+.python-jump button:hover,.python-jump button:focus-visible { background:var(--accent-soft); }
+.python-code.python-script { position:relative; white-space:pre-wrap; overflow-wrap:anywhere; }
 .python-head p { margin: 0; color: var(--ink-soft); }
 .python-head strong { color: var(--ink); font-weight: 600; }
 .python-code { margin: 0; flex: 1; padding: 16px; overflow: auto; background: var(--paper);

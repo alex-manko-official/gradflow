@@ -11,7 +11,7 @@ import ExperimentsPage, { useExperiments } from './ExperimentsPage';
 import * as Blockly from 'blockly';
 import * as tf from '@tensorflow/tfjs';
 import {
-  EXAMPLES, WeightTimeline, readStudy, type StudyProgram, type StudyReport,
+  EXAMPLES, WeightTimeline, hasCompetitionBlocks, readStudy, type StudyProgram, type StudyReport,
   readNetworks, checkNetwork, architectureChart, isModel,
   StopSignal,
   WorkspaceRunner,
@@ -20,7 +20,7 @@ import {
   serializeProject,
   upgradeBlockTypes,
   PROJECT_MAX_BYTES,
-  workspaceToPython,
+  workspaceToPython, studyWorkspace,
   type InterpreterEvents,
   type ChartSpec,
   type WorkspaceState,
@@ -34,6 +34,7 @@ import DataWorkbench, { type DataHandle } from './DataWorkbench';
 import NetworkWorkbench from './NetworkWorkbench';
 import ShapeBadges from './ShapeBadges';
 import Panel, { TAB_LABELS, type PanelTab, type PendingInput, type TerminalLine } from './Panel';
+import { sklearnRuntime } from './sklearnRuntime';
 import { RunControl, type RunState } from './RunControl';
 import { useVariables } from './Variables';
 import type { ImagePrompt } from './FilesPanel';
@@ -111,6 +112,9 @@ export default function App() {
   const [charts, setCharts] = useState<ChartSpec[]>([]);
   const [imagePrompt, setImagePrompt] = useState<ImagePrompt | null>(null);
   const [python, setPython] = useState('');
+  const customData=useMemo(()=>dataOpen&&!dataDraft&&hasCompetitionBlocks(workspaceState)&&!readStudy(workspaceState),[dataOpen,dataDraft,workspaceState]);
+  const visiblePython=useMemo(()=>dataOpen && dataDraft && dataDraft.train && dataDraft.test
+    ? workspaceToPython(studyWorkspace(dataDraft)) : python,[dataOpen,dataDraft,python]);
   const { lines, pushLine, clearHistory } = useTerminalHistory();
   const { rows, update: updateVariables, clear: clearVariables, flush: flushVariables } = useVariables();
   const [input, setInput] = useState<PendingInput | null>(null);
@@ -308,7 +312,10 @@ export default function App() {
 
       // A stopped run may still be unwinding a training promise. Never let it
       // write into the next run or into a newly loaded workspace.
+      const sklearn=sklearnRuntime(run.abort.signal,text=>{if(!run.isStopped())setProgress(text);},
+        text=>{if(!run.isStopped())pushLine('out',text);});
       const events: InterpreterEvents = {
+        fitCompetition:sklearn.fit,
         onStudy: report => reports.push(report),
         onInspect: (model,event) => {
           if (captureRef.current!==run) return;
@@ -442,7 +449,7 @@ export default function App() {
               if(result) sources.add(result);
               lastStudy.current={program:study,files:sources};
             }
-            experiments.recordStudy({title:study?.train ?? projectName,report,state,time:Date.now(),
+            experiments.recordStudy({title:study?.train ?? projectName,report:study?{...report,settings:study}:report,state,time:Date.now(),
               file:study ? find(study.result) : undefined});
           }
           const seen = new Map<string,ChartSpec>();
@@ -460,6 +467,7 @@ export default function App() {
       try {
         await runner.run();
       } finally {
+        sklearn.dispose();
         if (runRef.current === run) {
           runRef.current = null;
           h.highlight(null);
@@ -922,7 +930,7 @@ export default function App() {
               <span className="status-right mono">
                 {backendReady && <span className="backend-label" title="TensorFlow.js backend">
                   {tf.getBackend() === 'webgl' ? 'WebGL' : 'CPU'} · </span>}
-                {python ? `${python.split('\n').length} lines of Python` : 'Python preview'}
+                {visiblePython ? `${visiblePython.split('\n').length} lines of Python` : 'Python preview'}
               </span>
               {!networkOpen && !dataOpen && ws && <CanvasScale ws={ws}/>}
             </div>
@@ -933,13 +941,13 @@ export default function App() {
           {!narrow && <PanelDivider/>}
           <Panel
             tab={tab}
-            dataPreview={dataOpen ? <DataPreview files={files} program={dataDraft ?? readStudy(workspaceState)}/> : undefined}
+            dataPreview={dataOpen && !customData ? <DataPreview files={files} program={dataDraft ?? readStudy(workspaceState)}/> : undefined}
             preview={networkOpen ? undefined : networkChecks[0]}
             openNetwork={openNetwork}
             onTab={setTab}
             charts={charts}
             onRemoveVisual={(chart) => setCharts(current => current.filter(c => c.slot !== chart.slot))}
-            python={python}
+            python={visiblePython}
             lines={lines}
             input={input}
             variables={rows}

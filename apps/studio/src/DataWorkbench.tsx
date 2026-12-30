@@ -1,7 +1,7 @@
 import { forwardRef, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Blocks, Braces, Check, ChevronLeft, ChevronRight, Download, FileSpreadsheet, FolderOpen, Image, Search, Upload } from 'lucide-react';
 import { classMetrics, continuous, continuousMetrics, correlation, engines, estimators, exportStudy, featureNames,
-  foldMethods, profile, readStudy, studyWorkspace, type Engine, type StudyProgram, type Table, type WorkspaceState } from '@eidovel/core';
+  foldMethods, hasCompetitionBlocks, profile, readStudy, studyWorkspace, type Engine, type StudyProgram, type Table, type WorkspaceState } from '@eidovel/core';
 import { bytes, downloadFile, uploadFile, type FileLibrary, type StudioFile } from './fileLibrary';
 import { inferStudy, pictureTables, sampleFile } from './studyFiles';
 import './dataWorkbench.css';
@@ -16,7 +16,7 @@ type Role='train'|'test'|'sample';
 const roles: [Role,string][]=[['train','Training data'],['test','Test data'],['sample','Submission template']];
 const short=(n:number|null)=>n===null?'—':Number(n.toPrecision(4)).toLocaleString('en',{maximumFractionDigits:5});
 const options=(items:readonly string[])=>items.map(x=><option key={x} value={x}>{x}</option>);
-const same=(a:StudyProgram,b?:StudyProgram)=>!!b && (Object.keys(a) as (keyof StudyProgram)[]).every(k=>a[k]===b[k]);
+const same=(a:StudyProgram,b?:StudyProgram)=>!!b && (Object.keys(a) as (keyof StudyProgram)[]).every(k=>JSON.stringify(a[k])===JSON.stringify(b[k]));
 
 function Welcome({choose}:{choose:Props['example']}) {
   return <section className="data-welcome">
@@ -96,7 +96,7 @@ function ExportOptions({s,notify}:{s:StudyProgram;notify:(msg:string)=>void}) {
   };
   return <details className="data-export">
     <summary><Braces size={16}/>Python &amp; Kaggle Notebook</summary>
-    <p>Export these Data settings with native Python estimators. Attach the same CSVs on Kaggle or place them beside the script. Native training can give different scores.</p>
+    <p>Study models uses the same scikit-learn steps as Blocks. Attach the CSVs on Kaggle or place them beside the script. Choose another backend below to replace the first estimator.</p>
     <label>First model in Python<select aria-label="First model in Python" value={engine} onChange={e=>{choose(e.target.value as Engine);useGPU(false);}}>{options(engines)}</select></label>
     {['XGBoost','CatBoost'].includes(engine)&&<label className="data-check"><input type="checkbox" checked={gpu} onChange={e=>useGPU(e.target.checked)}/>Use NVIDIA GPU</label>}
     <div className="data-actions"><button onClick={()=>save('ipynb')}><Download/>Notebook</button><button onClick={()=>save('py')}><Download/>Script</button></div>
@@ -106,6 +106,11 @@ function ExportOptions({s,notify}:{s:StudyProgram;notify:(msg:string)=>void}) {
 export default forwardRef<DataHandle,Props>(function DataWorkbench({library,state,draft,setDraft,busy,apply,close,files,example,completed},ref) {
   const csv=library.files.filter(f=>f.kind==='csv');
   const current=useMemo(()=>readStudy(state),[state]);
+  const manual=useMemo(()=>!current && hasCompetitionBlocks(state),[current,state]);
+  const custom=manual && !draft;
+  const [picked,pick]=useState('');
+  const inspected=csv.find(f=>f.name===picked)??csv.find(f=>/train/i.test(f.name))??csv[0];
+  const preview=useMemo(()=>custom?sampleFile(inspected):undefined,[custom,inspected]);
   const inferred=useMemo(()=>inferStudy(library.files),[library.files]);
   const s=draft ?? current ?? inferred;
   const [role,selectRole]=useState<Role>('train');
@@ -137,6 +142,7 @@ export default forwardRef<DataHandle,Props>(function DataWorkbench({library,stat
           loaded.push(await uploadFile(file,library.put));
         }
       }
+      if(custom){pick(loaded[0]?.name??'');return;}
       const updated=[...loaded,...csv.filter(f=>!loaded.some(x=>x.name===f.name))];
       const incoming=inferStudy(loaded);
       const next=inferStudy(updated,{train:incoming.train || s.train,test:incoming.test || s.test,sample:incoming.sample || (folder||incoming.train&&incoming.test?'':s.sample)});
@@ -171,7 +177,7 @@ export default forwardRef<DataHandle,Props>(function DataWorkbench({library,stat
     }
     return true;
   };
-  useImperativeHandle(ref,()=>({prepare,snapshot:()=>{
+  useImperativeHandle(ref,()=>({prepare:()=>custom?!busy&&!progress:prepare(),snapshot:()=>{
     if(!draft || same(s,current)) return;
     if(issue) throw new Error(issue);
     if(!current && state.blocks?.blocks?.[0]?.next) throw new Error('Build the data blocks first, or switch to Blocks to export the current program.');
@@ -201,9 +207,18 @@ export default forwardRef<DataHandle,Props>(function DataWorkbench({library,stat
         </div>
       </header>
       {(error||progress)&&<div className={'data-message'+(error?' is-error':'')} role="status">{error||progress}</div>}
-      {!current && roleOptions.length>0 && state.blocks?.blocks?.[0]?.next &&
+      {!custom && !current && roleOptions.length>0 && state.blocks?.blocks?.[0]?.next &&
         <p className="data-hint">Data settings create a new training program. Switch to Blocks to run your existing logic.</p>}
-      {!roleOptions.length&&!current ? <Welcome choose={example}/> :
+      {custom ? <>
+        <section className="data-setup">
+          <h3>Custom competition program</h3>
+          <p>Run uses your connected blocks. Edit the model in Blocks or download the program from Python.</p>
+          {csv.length>0&&<label>Inspect CSV<select value={inspected?.name} onChange={e=>pick(e.target.value)}>{options(csv.map(f=>f.name))}</select></label>}
+        </section>
+        {preview?.table.columns.length ? <section className="data-sheet custom-sheet">
+          <DataGrid key={inspected.name} table={preview.table} shared={[]} canChoose={false} s={{...s,id:'',target:'',key:''}} edit={edit}/>
+        </section> : <p>{preview?.error || 'Add CSV files to inspect their columns here.'}</p>}
+      </> : !roleOptions.length&&!current ? <Welcome choose={example}/> :
       <fieldset disabled={busy||!!progress} className="data-layout">
         <div className="data-main">
           <div className="data-sources">
@@ -257,9 +272,14 @@ export default forwardRef<DataHandle,Props>(function DataWorkbench({library,stat
       </fieldset>}
       <p className="data-note">Files stay in this tab. Export the project to keep them. Image folders use train/class-name/ and test/ with 8 × 8 RGB features.</p>
     </div>
-    {!!(roleOptions.length||current)&&<footer className="data-footer">
+    {custom ? <footer className="data-footer">
+      <span>{inspected && bytes(inspected.size)}</span>
+      {inspected && <button onClick={()=>downloadFile(inspected)}><Download/>Download CSV</button>}
+      <button disabled={busy||!!progress} onClick={()=>setDraft(inferred)}>New setup</button>
+      <button className="data-primary" onClick={close}><Blocks/>Edit blocks</button>
+    </footer> : !!(roleOptions.length||current||manual)&&<footer className="data-footer">
       <span className={issue?'is-issue':''}>{issue || (output?<><Check size={16}/>Checked · {s.result}</>:<><FileSpreadsheet size={16}/>{count} features · {s.folds} folds · {s.metric}</>)}</span>
-      {draft && current && !same(s,current) && <button onClick={()=>{setDraft();warn('');}}>Reset</button>}
+      {draft && (current||manual) && !same(s,current) && <button onClick={()=>{setDraft();warn('');}}>Reset</button>}
       {output&&<button className="data-primary" onClick={()=>downloadFile(output)}><Download/>Download CSV</button>}
       <button disabled={busy||!!issue||!!progress} onClick={()=>{if(prepare())close();}}><Blocks/>{same(s,current)?'View blocks':'Build blocks'}</button>
     </footer>}

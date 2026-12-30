@@ -12,6 +12,8 @@ import {
 import { CATEGORIES } from './blocks';
 
 const icons: Record<string, LucideIcon> = {
+  'comp-data':Database, 'comp-prepare':Filter,'comp-split':Split,'comp-estimators':Boxes,
+  'comp-train':BrainCircuit,'comp-scores':CircleGauge,'comp-output':TableProperties,
   events: Flag, io: ArrowLeftRight, variables: Variable, control: GitBranch, operators: Split,
   math: Calculator, text: Type, lists: List, dictionaries: Braces, functions: FunctionSquare,
   files: Folder, data: Database, tables: TableProperties, preprocessing: Filter,

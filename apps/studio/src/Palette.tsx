@@ -26,11 +26,14 @@ export default function Palette({ workspace, onSpawned }: Props) {
     const words = query.toLowerCase().split(/[\s/_-]+/).filter(Boolean);
     if (!words.length) return null;
     const hits: { cat: CategoryDef; type: string; label: string }[] = [];
+    const seen=new Set<string>();
     for (const c of CATEGORIES) {
       for (const t of c.blocks) {
         const label = blockLabel(t);
-        const searchable = [label, t, c.label].join(' ').toLowerCase();
-        if (words.every(word => searchable.includes(word))) hits.push({ cat: c, type: t, label });
+        const searchable = [label,t,c.label,c.id.startsWith('comp-')?'competitions competitive ml kaggle sklearn scikit-learn':''].join(' ').toLowerCase();
+        if (!seen.has(t) && words.every(word => searchable.includes(word))) {
+          hits.push({cat:c,type:t,label});seen.add(t);
+        }
       }
     }
     return hits;
@@ -110,7 +113,23 @@ function blockLabel(type: string): string {
     eidovel_show: 'print / show …',
     eidovel_ask: 'ask for input → variable',
     eidovel_clear_terminal: 'clear terminal',
-    eidovel_cross_validate: 'cross-validate · folds · train · competition · ensemble',
+    eidovel_ml_task: 'target · classification / regression',
+    eidovel_ml_features:'feature columns · test ID',
+    eidovel_ml_prepare:'preprocessing · imputation scaling encoding',
+    eidovel_ml_folds:'cross-validation · K-fold stratified group time series',
+    eidovel_ml_fit:'fit estimator · train',
+    eidovel_ml_predict:'predict · labels / probability / values',
+    eidovel_ml_ensemble:'ensemble · blend fitted models',
+    eidovel_ml_oof:'out-of-fold predictions',
+    eidovel_ml_evaluate:'evaluate · validation metrics',
+    eidovel_ml_align:'align submission to sample · check IDs',
+    eidovel_ml_forest:'random forest',
+    eidovel_ml_tree:'decision tree',
+    eidovel_ml_linear:'logistic regression / ridge',
+    eidovel_ml_sgd:'linear SGD · stochastic gradient descent',
+    eidovel_ml_svm:'linear support vector machine · SVC',
+    eidovel_ml_knn:'K nearest neighbors · KNN',
+    eidovel_ml_dense:'dense · MLP',
     eidovel_submission: 'check submission · Kaggle template',
     eidovel_prediction_rows: 'table of predictions · test IDs',
     eidovel_score: 'score · ROC-AUC F1 precision recall RMSE R² IoU Dice mAP',

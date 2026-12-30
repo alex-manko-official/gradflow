@@ -1,6 +1,7 @@
 node_modules/
 dist/
 .vite/
+apps/studio/public/sklearn/
 *.log
 .DS_Store
 coverage/

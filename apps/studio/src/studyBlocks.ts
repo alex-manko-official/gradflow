@@ -1,3 +1,4 @@
+import { competitionDefs } from './competitionBlocks';
 import * as Blockly from 'blockly';
 import { classMetrics, continuousMetrics, estimators, foldMethods } from '@eidovel/core';
 import { COLORS } from './theme';
@@ -16,6 +17,8 @@ const weight = number('WEIGHT',.5,0,1);
 const op = (...choices:string[]) => dropdown('OP',choices);
 
 const defs = [
+  ...competitionDefs,
+  // Retain the old statement only to load custom legacy programs.
   {
     type:'eidovel_cross_validate',colour:COLORS.training,previousStatement:null,nextStatement:null,
     message0:'cross-validate %1 score %2', args0:[dropdown('MODEL',['Random forest',...estimators.filter(x=>x!=='Random forest')]),metrics],

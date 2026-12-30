@@ -50,6 +50,7 @@
 .data-main {min-width:0;}
 .data-sheet,.data-sources,.data-setup,.data-export {border:1px solid var(--rule);background:white;border-radius:9px;min-width:0;}
 .data-sheet {overflow:hidden;}
+.custom-sheet {margin-top:14px;}
 .data-sources,.data-fields {display:grid;align-items:end;gap:10px;grid-template-columns:repeat(3,minmax(0,1fr));}
 .data-sources {padding:14px;margin-bottom:14px;}
 .data-setup {padding:16px;}

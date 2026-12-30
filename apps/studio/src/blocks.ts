@@ -19,6 +19,7 @@ import { defineModuleBlocks, MODULE_CATEGORY } from './moduleBlocks';
 import { defineComponentBlocks, COMPONENT_CATEGORY } from './componentBlocks';
 import { defineFileBlocks, FILE_CATEGORY } from './fileBlocks';
 import { defineTensorBlocks, TENSOR_CATEGORIES } from './tensorBlocks';
+import { COMPETITION_CATEGORIES } from './competitionBlocks';
 import { defineStudyBlocks } from './studyBlocks';
 import { defineTableBlocks, TABLE_CATEGORIES } from './tableBlocks';
 
@@ -616,7 +617,6 @@ export const CATEGORIES: CategoryDef[] = [
       'eidovel_shuffle',
       'eidovel_split',
       'eidovel_three_way',
-      'eidovel_fold_rows',
       'eidovel_split_part',
       'eidovel_features',
       'eidovel_labels',
@@ -659,7 +659,6 @@ export const CATEGORIES: CategoryDef[] = [
     blocks: [
       'eidovel_compile_network',
       'eidovel_train',
-      'eidovel_cross_validate',
       'eidovel_resume',
       'eidovel_plot',
       'eidovel_last_report',
@@ -674,9 +673,10 @@ export const CATEGORIES: CategoryDef[] = [
     label: 'Evaluate',
     hint: 'Accuracy, loss, confusion, probabilities',
     colour: COLORS.evaluate,
-    blocks: ['eidovel_accuracy', 'eidovel_loss', 'eidovel_confusion', 'eidovel_predict', 'eidovel_show_probs', 'eidovel_score', 'eidovel_prediction_rows', 'eidovel_blend', 'eidovel_submission', 'eidovel_clear_visuals'],
+    blocks: ['eidovel_accuracy', 'eidovel_loss', 'eidovel_confusion', 'eidovel_predict', 'eidovel_show_probs', 'eidovel_clear_visuals'],
   },
   FIT_CATEGORY,
   INSPECT_CATEGORY,
   ...VISUAL_CATEGORIES,
+  ...COMPETITION_CATEGORIES,
 ];

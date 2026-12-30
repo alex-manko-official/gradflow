@@ -15,7 +15,7 @@ The workspace switches between **Blocks**, **Data** and **Network**. Data profil
 | Terminal | Default tab, recent output, errors and a prompt while the program waits for a reply |
 | Variables | Globals, current locals, recently changed values, collection items, tensor shapes and model summaries |
 | Visuals | Training curves, evaluation results, plots, images and network structure |
-| Python | A live PyTorch-style reading of the blocks |
+| Python | Runnable scikit-learn scripts and notebooks for competition programs, plus the PyTorch-style neural preview |
 
 **Files** in the top toolbar opens a left drawer for data previews, imports, snapshots and downloads. A file or image request opens the same drawer. A valid selection resumes execution. **Stop & close** or Escape cancels a pending request and stops the program.
 
@@ -41,7 +41,7 @@ The design follows DemoLab’s [Gemini Frontend Design](https://github.com/googl
 
 Terminal keeps up to 400 lines. Variables samples updates to avoid rendering on every loop iteration. Its previews bound depth and item counts and handle shared or cyclic collections. An unknown model dimension appears as `?` until enough shape information is available.
 
-The Python panel translates the workspace for study. It uses helper calls for operations such as image transforms, graph composition and training callbacks. Copying a preview may require supporting code and local data. The runner evaluates the original blocks and never executes the Python text.
+The Python panel translates the active stack. For competition workflows, `competitionPython.ts` emits a complete script with pandas and scikit-learn. The inspector disables downloads if a step cannot be translated. The neural preview uses helper calls for image transforms, graph composition and training callbacks. The interpreter evaluates blocks directly. The competition worker runs predefined Python routines with tables as input values and shares estimator, pipeline and split definitions with the exporter.
 
 ## Values and positions
 
@@ -66,7 +66,7 @@ Elementwise arithmetic broadcasts from the trailing axes. Matrix multiplication 
 
 **Tables.** CSV accepts comma, semicolon or tab separators and quoted fields. Headers must be distinct. JSON arrays and objects become lists and dictionaries. TXT produces text. A general table holds up to 200,000 rows, 4,096 columns and 2,000,000 cells. Fully numeric CSV inputs can contain up to 36,000,000 cells. Large numeric source tables stay in Files and skip duplicate automatic snapshots. Preserve the selected column order when preparing new examples.
 
-**Cross-validation.** Data generates file reads, a cross-validation statement and two file writes. The interpreter learns a fresh encoder inside each training fold, predicts held-out rows and averages test outputs. The Data exporter uses a portable study configuration for both Python and Jupyter. Its native estimators differ from the CPU implementations used in the browser. The [competition guide](docs/competitions.md) describes the scope and supported file layouts.
+**Competitions.** The expandable group in Blocks includes data selection, feature engineering, validation, estimators, fitting, prediction, scoring, blending and submissions. Data generates assignments using the same blocks. A fit without a validation plan uses all rows. With folds, each pipeline learns its preprocessing from the training partition and contributes equally to test predictions. Studio runs scikit-learn in a dedicated Pyodide worker. Stop can terminate an in-flight fit. The headless core has a lightweight CPU implementation for environments without a Python host. The [competition guide](docs/competitions.md) describes the scope and supported file layouts.
 
 **Preprocessing.** Drop incomplete rows, fill missing values with a constant or column mean, one-hot encode categories, standardize by population standard deviation or scale by the observed range. Use the training table as `fit on` for validation and test transformations. Unknown categories then produce zeroes in the training table's indicator columns.
 

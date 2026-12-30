@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { parseInput, type ChartSpec, type InputRequest, type InputType, type Value } from '@eidovel/core';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { pythonHeader, pythonNotebook, parseInput, type ChartSpec, type InputRequest, type InputType, type Value } from '@eidovel/core';
 import VisualsTab from './visuals';
 import type { NetworkCheck } from '@eidovel/core';
 import NetworkPreview from './NetworkPreview';
@@ -110,6 +110,26 @@ export default function Panel({
 
 function PythonTab({ code }: { code: string }) {
   const [copied, setCopied] = useState(false);
+  const sklearn=code.startsWith(pythonHeader);
+  const incomplete=code.startsWith('# Competition script incomplete');
+  const viewer=useRef<HTMLPreElement>(null);
+  const jump=(line:number)=>{
+    const pre=viewer.current;
+    const target=pre?.firstElementChild?.children[line] as HTMLElement|undefined;
+    if(pre && target)pre.scrollTop=target.offsetTop-2;
+  };
+  const lines=code.split('\n'), main=lines.indexOf('def main():');
+  const sections:[string,number][]=[['Imports',0],['Program',main],
+    ['Estimator',lines.findIndex(l=>l.includes('train_table(')&&!l.startsWith('def '))],
+    ['Fit',lines.findIndex(l=>l.includes('clone(pipeline).fit('))],
+    ['Predict',lines.findIndex(l=>l.startsWith('def predict_one('))]];
+  useLayoutEffect(()=>{jump(sklearn?main:0);},[sklearn,main]);
+  const save=(ext:'py'|'ipynb')=>{
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([ext==='py'?code:pythonNotebook(code)],{type:ext==='py'?'text/x-python':'application/x-ipynb+json'}));
+    a.download='eidovel-competition.'+ext;
+    a.click();window.setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  };
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(code);
@@ -123,13 +143,22 @@ function PythonTab({ code }: { code: string }) {
     <div className="python-tab">
       <div className="python-head">
         <p>
-          <strong>Python preview</strong><br/>Updated as you edit the blocks.
+          <strong>{sklearn?'Python · scikit-learn':incomplete?'Finish the program':'Python preview'}</strong><br/>
+          {sklearn?'Runnable with your input CSVs.':'Updated as you edit the blocks.'}
         </p>
-        <button type="button" className="small-btn" onClick={copy}>
-          {copied ? 'Copied' : 'Copy'}
-        </button>
+        <div className="python-actions">
+          <button type="button" className="small-btn" onClick={copy} disabled={incomplete}>{copied?'Copied':'Copy'}</button>
+          {sklearn&&<>
+            <button type="button" className="small-btn" aria-label="Download Python script" onClick={()=>save('py')}>.py</button>
+            <button type="button" className="small-btn" aria-label="Download notebook" onClick={()=>save('ipynb')}>.ipynb</button>
+          </>}
+        </div>
       </div>
-      <pre className="python-code" tabIndex={0}>
+      {sklearn && <nav className="python-jump" aria-label="Jump to Python code">
+        {sections.filter(([,line])=>line>=0).map(([label,line])=>
+          <button type="button" key={label} onClick={()=>jump(line)}>{label}</button>)}
+      </nav>}
+      <pre ref={viewer} className={'python-code'+(sklearn?' python-script':'')} tabIndex={0}>
         <code>{highlightPython(code)}</code>
       </pre>
     </div>

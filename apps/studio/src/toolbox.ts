@@ -42,7 +42,7 @@ export function buildPaletteToolbox(categories: CategoryDef[] = CATEGORIES) {
   const group = (name: string, children: CategoryDef[]) => ({
     kind: 'category',
     name,
-    expanded: true,
+    expanded: name !== 'Competitions',
     cssconfig: { row: 'blocklyTreeRow gf-group', label: 'blocklyTreeLabel gf-group-label' },
     contents: children.map((cat) => ({
       kind: 'category',
@@ -56,12 +56,15 @@ export function buildPaletteToolbox(categories: CategoryDef[] = CATEGORIES) {
         : { contents: cat.blocks.map((type) => ({ kind: 'block', ...paletteBlock(type) })) }),
     })),
   });
-  const split = categories.findIndex((c) => c.id === 'data');
+  const competition = categories.filter(c=>c.id.startsWith('comp-'));
+  const main=categories.filter(c=>!c.id.startsWith('comp-'));
+  const split = main.findIndex((c) => c.id === 'data');
   return {
     kind: 'categoryToolbox',
     contents: [
-      group('Programming', categories.slice(0, split)),
-      group('Machine learning', categories.slice(split)),
+      ...(competition.length?[group('Competitions',competition)]:[]),
+      group('Programming', main.slice(0, split)),
+      group('Machine learning', main.slice(split)),
     ],
   };
 }

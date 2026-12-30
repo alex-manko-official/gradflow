@@ -49,7 +49,7 @@ const numeric = (v: TableCell) => !blank(v) && Number.isFinite(Number(v));
 
 /** Learn all feature statistics on this fold's training indices only. Unknown categories map to zero.
  * High-cardinality columns use frequency encoding to bound memory. */
-function encoder(train: Table, test: Table, indices: number[], names: string[]) {
+export function encoder(train: Table, test: Table, indices: number[], names: string[]) {
   let width = 0;
   const specs = names.map(name => {
     const j = column(train,name), k = column(test,name), offset = width;

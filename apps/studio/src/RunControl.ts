@@ -5,6 +5,7 @@ export type RunState = 'idle' | 'running' | 'paused' | 'waiting' | 'done' | 'sto
 /** Each run owns its gates, so stopping one can never resume the next run. */
 export class RunControl implements PauseControl {
   private stopped = false;
+  readonly abort = new AbortController();
   private paused = false;
   private firstGate = true;
   private release?: () => void;
@@ -67,6 +68,7 @@ export class RunControl implements PauseControl {
 
   stop() {
     this.stopped = true;
+    this.abort.abort();
     this.input?.reject(new StopSignal());
     this.input = undefined;
     this.release?.();

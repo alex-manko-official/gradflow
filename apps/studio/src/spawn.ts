@@ -68,6 +68,8 @@ function shadow(type: string, name: string, checks: string[] | null): BlockState
   if (FILE_CATEGORY.blocks.includes(type)) return fileShadow(type, name);
   const num = (NUM: number) => ({ type: 'math_number', fields: { NUM } });
   const str = (TEXT: string) => ({ type: 'text', fields: { TEXT } });
+  if(type==='eidovel_ml_fit' && name==='MODEL')return {type:'eidovel_ml_forest'};
+  if(type==='eidovel_ml_fit' && name==='PREP')return {type:'eidovel_ml_prepare'};
   if (name === 'PROMPT') return str('Enter a value');
   if (type === 'eidovel_show') return str('Hello!');
   if (type === 'eidovel_change') return num(1);
