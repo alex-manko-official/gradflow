@@ -62,8 +62,8 @@ export function buildPaletteToolbox(categories: CategoryDef[] = CATEGORIES) {
   return {
     kind: 'categoryToolbox',
     contents: [
-      ...(competition.length?[group('Competitions',competition)]:[]),
       group('Programming', main.slice(0, split)),
+      ...(competition.length?[group('Competitions',competition)]:[]),
       group('Machine learning', main.slice(split)),
     ],
   };
